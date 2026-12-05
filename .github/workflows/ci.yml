@@ -108,6 +108,9 @@ jobs:
       - name: Cheque settlement + rent-charge reconciliation acceptance smoke
         run: pnpm --filter @workspace/api-server run smoke:acceptance
 
+      - name: Charge-basis smoke (annual division + regeneration after cancel)
+        run: pnpm --filter @workspace/api-server run smoke:basis
+
       - name: Ledger reconciliation (invariants + projections)
         run: pnpm --filter @workspace/scripts run reconcile:ledger
 
@@ -123,3 +126,112 @@ jobs:
         env:
           SESSION_SECRET: ci-endpoint-probe-secret
         run: pnpm --filter @workspace/api-server run smoke:endpoints
+
+  # -------------------------------------------------------------------------
+  # Apply the versioned migrations to PRODUCTION, on a push to main only.
+  #
+  # Until this existed there was no migration step in the deploy path at all:
+  # Vercel built and served the new code while the database stayed at whatever
+  # version someone had last migrated by hand. That is exactly how the app once
+  # shipped a commit querying columns its database did not have, and why
+  # migration 0010 had to be applied manually. The `ledger` job already proves
+  # the migrations apply cleanly to an empty database and that the journal and
+  # the schema agree; this job does the same thing to the real one.
+  #
+  # Ordering, stated plainly: Vercel starts its own build from the same push,
+  # so the new code can begin serving BEFORE this job finishes. That is safe
+  # only for a backward-compatible migration — one the previous code survives
+  # (add a column with a default, add an index, relax a constraint). For a
+  # breaking change (dropping or renaming a column still read by the running
+  # code, tightening a constraint), split it in two releases: ship the
+  # expanding migration first, deploy the code, then ship the contracting one.
+  # A single release that cannot be split needs the Vercel deploy paused, which
+  # is a decision for the operator, not something this job can do.
+  #
+  # It needs one repository secret: PRODUCTION_DATABASE_URL (Settings →
+  # Secrets and variables → Actions, inside the `production` environment).
+  # Without it the job SKIPS instead of failing, so the pipeline does not turn
+  # red before the secret is added — the skip is visible in the run summary.
+  # Scoping it to a GitHub environment also lets you require an approval before
+  # production is touched.
+  migrate-production:
+    needs: [verify, ledger]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    # Never two migrations against one database at once, and never cancel one
+    # half-way: a cancelled DDL transaction is the one failure mode that leaves
+    # the journal and the schema disagreeing.
+    concurrency:
+      group: migrate-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Check the secret is configured
+        id: guard
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "### Migrations NOT applied" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "The \`PRODUCTION_DATABASE_URL\` secret is not set, so this job skipped applying migrations to production. Add it under Settings → Secrets and variables → Actions (environment \`production\`)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.guard.outputs.configured == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # Read-only: prints which migrations production is missing before any DDL
+      # runs, so the run log records what this job was about to change. It exits
+      # non-zero precisely when there IS something to apply, which is the normal
+      # case here — hence `|| true`. The real gate is the check AFTER migrating.
+      - name: Plan (migrations production is missing)
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: pnpm --filter @workspace/scripts run check:schema || true
+
+      - name: Apply migrations to production
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: pnpm --filter @workspace/db run migrate
+
+      # The gate: after migrating, the journal and the live schema must agree.
+      # If they do not, this job fails loudly rather than leaving a half-migrated
+      # database to be discovered by a user.
+      - name: Verify production schema matches the journal
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: pnpm --filter @workspace/scripts run check:schema
+
+      # System accounts are idempotent and the app refuses to post without
+      # them, so provisioning them here keeps a fresh migration from leaving the
+      # ledger unable to accept its first entry.
+      - name: Provision system accounts
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: pnpm --filter @workspace/scripts run provision:accounts -- --apply
+
+      - name: Summary
+        if: steps.guard.outputs.configured == 'true'
+        run: |
+          echo "### Production migrations applied" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit \`${GITHUB_SHA:0:7}\` — the journal and the production schema agree." >> "$GITHUB_STEP_SUMMARY"
