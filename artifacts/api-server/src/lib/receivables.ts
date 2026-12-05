@@ -59,17 +59,23 @@ interface ContractLike {
 }
 
 /**
- * Generate rent charges for a contract, one per payment period, from its start
- * up to `upToDate` (and never past the contract end or its paymentCount). Each
- * charge is the contract's rent for that period. Idempotent: a period that
- * already has a charge is skipped (unique contract_id+period_start). Returns the
- * charges actually created.
+ * The payment periods of a contract from its start up to `upToDate`, never past
+ * the contract end or its paymentCount. Pure — reads nothing and writes
+ * nothing.
+ *
+ * Factored out so that generation and the "this contract has un-accrued
+ * periods" warning share one definition of what a period is. Had they each
+ * carried their own copy, the warning could disagree with the generator and
+ * either nag about periods generation would never create or stay silent about
+ * ones it would.
  */
-export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null) {
+export function enumerateChargePeriods(
+  contract: Pick<ContractLike, "startDate" | "endDate" | "paymentFrequency" | "paymentCount">,
+  upToDate: string,
+): Array<{ periodStart: string; periodEnd: string }> {
   const freqMonths = FREQ_MONTHS[contract.paymentFrequency] ?? 1;
-  const amount = String(contract.rentAmountILS);
   const maxCount = contract.paymentCount ?? Number.POSITIVE_INFINITY;
-  const created: Array<typeof rentChargesTable.$inferSelect> = [];
+  const periods: Array<{ periodStart: string; periodEnd: string }> = [];
 
   let periodStart = contract.startDate;
   let count = 0;
@@ -77,6 +83,25 @@ export async function generateChargesForContract(tx: Exec, contract: ContractLik
     const nextStart = addMonths(periodStart, freqMonths);
     let periodEnd = addDays(nextStart, -1);
     if (periodEnd > contract.endDate) periodEnd = contract.endDate;
+    periods.push({ periodStart, periodEnd });
+    periodStart = nextStart;
+    count++;
+  }
+  return periods;
+}
+
+/**
+ * Generate rent charges for a contract, one per payment period, from its start
+ * up to `upToDate` (and never past the contract end or its paymentCount). Each
+ * charge is the contract's rent for that period. Idempotent: a period that
+ * already has a charge is skipped (unique contract_id+period_start). Returns the
+ * charges actually created.
+ */
+export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null) {
+  const amount = String(contract.rentAmountILS);
+  const created: Array<typeof rentChargesTable.$inferSelect> = [];
+
+  for (const { periodStart, periodEnd } of enumerateChargePeriods(contract, upToDate)) {
     const [row] = await tx
       .insert(rentChargesTable)
       .values({
@@ -91,8 +116,6 @@ export async function generateChargesForContract(tx: Exec, contract: ContractLik
       .onConflictDoNothing({ target: [rentChargesTable.contractId, rentChargesTable.periodStart, rentChargesTable.kind] })
       .returning();
     if (row) created.push(row);
-    periodStart = nextStart;
-    count++;
   }
   return created;
 }

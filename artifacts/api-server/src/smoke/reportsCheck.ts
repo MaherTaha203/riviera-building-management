@@ -8,7 +8,7 @@ import { db, pool, accountsTable } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { syncChargeLedger } from "../lib/chargeLedger";
 import { syncVoucherLedger } from "../lib/voucherLedger";
-import { trialBalance, incomeStatement, balanceSheet } from "../lib/reports";
+import { trialBalance, incomeStatement, balanceSheet, agingReport } from "../lib/reports";
 import { resolveCashAccountId, SYSTEM_ACCOUNTS } from "../lib/accounts";
 
 async function main() {
@@ -25,9 +25,14 @@ async function main() {
   ] as const) {
     await db.execute(sql`insert into accounts (type, code, name, is_system, currency, opening_balance_ils, opening_source) values (${type}, ${code}, ${name}, true, 'ILS', '0', 'reports smoke') on conflict (code) do nothing`);
   }
-  // Accrue rent 900, then collect 500 cash.
-  await db.transaction((tx) => syncChargeLedger(tx, { chargeId: 1, tenantId: 1, amountILS: 900, txnDate: "2026-03-01", status: "open", createdBy: 1 }));
-  await db.transaction((tx) => syncVoucherLedger(tx, { kind: "receipt", voucherId: 1, paymentMethod: "cash", amountILS: 500, txnDate: "2026-03-05", tenantId: 1, createdBy: 1 }));
+  // Accrue rent 900, then collect 500 cash. The source ids are deliberately
+  // out of range of any real row (as in the ledger and closing smokes): this
+  // suite exercises the reports over the ledger alone and creates no charge or
+  // voucher rows, and ids 1/1 collided with rows another suite had created in
+  // the shared CI database, which made the per-charge bridge check in
+  // reconcile:ledger compare this suite's 900 against that charge's 1000.
+  await db.transaction((tx) => syncChargeLedger(tx, { chargeId: 970001, tenantId: 1, amountILS: 900, txnDate: "2026-03-01", status: "open", createdBy: 1 }));
+  await db.transaction((tx) => syncVoucherLedger(tx, { kind: "receipt", voucherId: 970001, paymentMethod: "cash", amountILS: 500, txnDate: "2026-03-05", tenantId: 1, createdBy: 1 }));
 
   const tb = await trialBalance(db);
   const is = await incomeStatement(db, "2026-01-01", "2026-12-31");
@@ -42,7 +47,35 @@ async function main() {
   chk("revenue = 900", Math.abs(is.totalRevenue - 900) < 0.005);
   chk("expenses = 0", Math.abs(is.totalExpenses) < 0.005);
   chk("net income = 900", Math.abs(is.netIncome - 900) < 0.005);
-  chk("assets = 500 cash + 400 receivable = 900", Math.abs(bs.totalAssets - 900) < 0.005);
+  // The tenant receivable is presented split, not netted: its asset half is
+  // what tenants still owe, its liability half is what they have paid in
+  // advance. Asserting a single total for assets only held while the two were
+  // offset against each other inside one control account — and it was that
+  // offsetting which let production show a NEGATIVE asset line of −106,676.43
+  // while the sub-ledger said +161,000 was owed.
+  //
+  // So this now asserts the split itself, which is both stronger and
+  // independent of what other suites have left in the shared database: the two
+  // halves must reconstruct the control balance exactly, neither half may be
+  // negative, and the sheet must still foot.
+  const split = bs.receivableSplit;
+  chk("receivable is presented split, not netted", split != null);
+  if (split) {
+    chk(
+      `split reconstructs the control balance (${split.grossReceivableILS} − ${split.tenantAdvancesILS} = ${split.controlBalanceILS})`,
+      Math.abs((split.grossReceivableILS - split.tenantAdvancesILS) - split.controlBalanceILS) < 0.005,
+    );
+    chk("neither half of the receivable is negative", split.grossReceivableILS >= -0.005 && split.tenantAdvancesILS >= -0.005);
+    chk("gross receivable ties to the aging report total", Math.abs(split.grossReceivableILS - (await agingReport(db)).totals.total) < 0.005);
+    // Un-netting must move the advances and nothing else: subtract them again
+    // and the asset total is exactly what it was before this change (900, the
+    // figure the previous single-total assertion pinned). That keeps the old
+    // coverage intact while pinning the size of the reclassification.
+    chk(
+      `assets less the reclassified advances is unchanged (${bs.totalAssets} − ${split.tenantAdvancesILS} = 900)`,
+      Math.abs(bs.totalAssets - split.tenantAdvancesILS - 900) < 0.005,
+    );
+  }
   chk("balance sheet balances", bs.balanced);
   chk("net income folded into equity side = 900", Math.abs(bs.netIncome - 900) < 0.005);
   console.log(fail === 0 ? "\n✓ reports check passed" : `\n✗ reports check failed (${fail})`);

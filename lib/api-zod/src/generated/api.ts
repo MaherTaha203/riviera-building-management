@@ -53,7 +53,10 @@ export const GetDashboardSummaryResponse = zod.object({
   "monthlyPaymentsILS": zod.number(),
   "cashBalanceILS": zod.number(),
   "totalBankBalanceILS": zod.number().optional(),
-  "pendingCheques": zod.number().optional()
+  "pendingCheques": zod.number().optional(),
+  "totalReceivableILS": zod.number().optional(),
+  "overdueReceivableILS": zod.number().optional(),
+  "unaccruedRentILS": zod.number().optional()
 })
 
 
@@ -81,7 +84,7 @@ export const GetDashboardLatestReceiptsResponse = zod.array(GetDashboardLatestRe
 
 
 export const GetDashboardNoticesResponseItem = zod.object({
-  "kind": zod.enum(['contract_expiring', 'cheque_due', 'cheque_bounced', 'tenant_overdue']),
+  "kind": zod.enum(['contract_expiring', 'cheque_due', 'cheque_bounced', 'tenant_overdue', 'charges_missing']),
   "refId": zod.number(),
   "num": zod.string().nullish(),
   "name": zod.string().nullish(),
@@ -880,6 +883,7 @@ export const ListAccountStatementsQueryParams = zod.object({
 export const ListAccountStatementsResponse = zod.object({
   "tenantId": zod.number().nullish(),
   "tenantName": zod.string().nullish(),
+  "basis": zod.enum(['receivable', 'cash']),
   "entries": zod.array(zod.object({
   "id": zod.number(),
   "date": zod.string(),
@@ -1405,9 +1409,21 @@ export const GetNoticesResponse = zod.object({
   "overdueILS": zod.number(),
   "totalDueILS": zod.number()
 })),
+  "contractsMissingCharges": zod.array(zod.object({
+  "contractId": zod.number(),
+  "contractNumber": zod.string(),
+  "tenantId": zod.number(),
+  "tenantName": zod.string().nullish(),
+  "periodsElapsed": zod.number(),
+  "periodsAccrued": zod.number(),
+  "expectedILS": zod.number(),
+  "accruedILS": zod.number(),
+  "missingILS": zod.number()
+})),
   "counts": zod.object({
   "expiring": zod.number(),
-  "overdue": zod.number()
+  "overdue": zod.number(),
+  "missingCharges": zod.number()
 })
 })
 

@@ -1,15 +1,41 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable } from "@workspace/db";
-import { eq, gte, lte, and, type SQL } from "drizzle-orm";
+import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable } from "@workspace/db";
+import { eq, lte, ne, and, type SQL } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 
 const router = Router();
+
+// ---------------------------------------------------------------------------
+// This endpoint serves two genuinely different documents, and conflating them
+// is what made it wrong:
+//
+//   · Filtered by tenant or contract → a RECEIVABLE statement. Debit is what
+//     the tenant was charged, credit is what they paid, and the balance is what
+//     they still owe. `basis: "receivable"`.
+//   · Unfiltered (whole building)    → a CASH journal. Credit is money in,
+//     debit is money out, and the balance is net cash. `basis: "cash"`.
+//
+// Until now the tenant view carried no rent charges at all — only receipts —
+// so it had credits and no debits, and its "balance" was simply the running
+// total of money received. A tenant charged 171,000 who had paid 10,000 read as
+// "+10,000" on the one document that gets printed and handed over, when he in
+// fact owed 161,000: off by the whole 171,000, with the sign inverted in
+// meaning. Rent charges are now debit rows in that view, and its balance is
+// Σ(debit − credit) — the amount owed.
+//
+// Accruals stay out of the whole-building view on purpose: that document is a
+// cash journal, and mixing non-cash accruals into it would corrupt its balance
+// exactly as building-level expenses corrupt a single tenant's (see below).
+// ---------------------------------------------------------------------------
 
 router.get("/account-statements", authMiddleware, async (req, res): Promise<void> => {
   const tenantId = req.query.tenantId ? parseInt(req.query.tenantId as string, 10) : null;
   const contractId = req.query.contractId ? parseInt(req.query.contractId as string, 10) : null;
   const from = req.query.from as string | undefined;
   const to = req.query.to as string | undefined;
+
+  /** A tenant/contract view is a receivable statement; the building view is a cash journal. */
+  const isReceivable = tenantId != null || contractId != null;
 
   // Linked cheque status per voucher — a cheque-method voucher's credit/debit
   // only becomes real once its linked cheque actually clears (settle-on-clear
@@ -23,19 +49,6 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
   const chequeStatusByReceipt = Object.fromEntries(cheques.filter(c => c.receiptVoucherId != null).map(c => [c.receiptVoucherId as number, c.status]));
   const chequeStatusByPayment = Object.fromEntries(cheques.filter(c => c.paymentVoucherId != null).map(c => [c.paymentVoucherId as number, c.status]));
 
-  // Receipt vouchers (credit entries)
-  const receiptConds: SQL[] = [];
-  if (tenantId) receiptConds.push(eq(receiptVouchersTable.tenantId, tenantId));
-  if (contractId) receiptConds.push(eq(receiptVouchersTable.contractId, contractId));
-  if (from) receiptConds.push(gte(receiptVouchersTable.date, from));
-  if (to) receiptConds.push(lte(receiptVouchersTable.date, to));
-
-  const receipts = await db
-    .select()
-    .from(receiptVouchersTable)
-    .where(receiptConds.length > 0 ? and(...receiptConds) : undefined)
-    .orderBy(receiptVouchersTable.date, receiptVouchersTable.id);
-
   type RowEntry = {
     date: string;
     credit: number;
@@ -45,10 +58,27 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
     referenceId: number;
     chequeStatus: string | null;
   };
-  const rows: RowEntry[] = receipts.map((v) => {
+  const rows: RowEntry[] = [];
+
+  // `from` is deliberately NOT pushed into these queries: everything before it
+  // is needed to compute a real opening balance (it used to be hardcoded to 0,
+  // so any date-filtered statement silently dropped the history that gave the
+  // period its starting point). Rows are partitioned by `from` below instead.
+  const receiptConds: SQL[] = [];
+  if (tenantId) receiptConds.push(eq(receiptVouchersTable.tenantId, tenantId));
+  if (contractId) receiptConds.push(eq(receiptVouchersTable.contractId, contractId));
+  if (to) receiptConds.push(lte(receiptVouchersTable.date, to));
+
+  const receipts = await db
+    .select()
+    .from(receiptVouchersTable)
+    .where(receiptConds.length > 0 ? and(...receiptConds) : undefined)
+    .orderBy(receiptVouchersTable.date, receiptVouchersTable.id);
+
+  for (const v of receipts) {
     const chequeStatus = v.paymentMethod === "cheque" ? (chequeStatusByReceipt[v.id] ?? "pending") : null;
     const settled = chequeStatus == null || chequeStatus === "cleared";
-    return {
+    rows.push({
       date: v.date,
       credit: settled ? Number(v.amountILS) : 0,
       debit: 0,
@@ -56,8 +86,38 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
       referenceType: "receipt_voucher",
       referenceId: v.id,
       chequeStatus,
-    };
-  });
+    });
+  }
+
+  // Rent charges (debit entries): the accrual that makes the rent a debt on the
+  // tenant, whatever they paid before or after it was generated. A cancelled
+  // charge is excluded — its ledger accrual is reversed, so it is no longer a
+  // debt. Only in the receivable view; see the header note.
+  if (isReceivable) {
+    const chargeConds: SQL[] = [ne(rentChargesTable.status, "cancelled")];
+    if (tenantId) chargeConds.push(eq(rentChargesTable.tenantId, tenantId));
+    if (contractId) chargeConds.push(eq(rentChargesTable.contractId, contractId));
+    if (to) chargeConds.push(lte(rentChargesTable.dueDate, to));
+
+    const charges = await db
+      .select()
+      .from(rentChargesTable)
+      .where(and(...chargeConds))
+      .orderBy(rentChargesTable.dueDate, rentChargesTable.id);
+
+    for (const c of charges) {
+      const label = c.kind === "late_fee" ? "رسوم تأخير" : "استحقاق إيجار";
+      rows.push({
+        date: c.dueDate,
+        credit: 0,
+        debit: Number(c.amountILS),
+        description: `${label} ${c.periodStart} — ${c.periodEnd}`,
+        referenceType: "rent_charge",
+        referenceId: c.id,
+        chequeStatus: null,
+      });
+    }
+  }
 
   // Payment vouchers (debit entries): these are building-level expenses with no
   // tenant/contract linkage at all (paymentVouchersTable has no tenantId column).
@@ -65,9 +125,8 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
   // specific tenant's or contract's statement would debit that tenant for
   // expenses that have nothing to do with them and corrupt their running
   // balance. Include them ONLY when no tenant/contract filter narrows the view.
-  if (!tenantId && !contractId) {
+  if (!isReceivable) {
     const paymentConds: SQL[] = [];
-    if (from) paymentConds.push(gte(paymentVouchersTable.date, from));
     if (to) paymentConds.push(lte(paymentVouchersTable.date, to));
 
     const payments = await db
@@ -91,24 +150,39 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
     }
   }
 
-  // Sort chronologically; same-date entries keep their natural DB order
+  // Chronological; same-date entries are ordered by kind then id so the
+  // sequence is deterministic. A period's charge is shown before the receipts
+  // that settle it when both fall on the same day, which is the order the money
+  // actually happens in.
+  const kindRank: Record<string, number> = { rent_charge: 0, receipt_voucher: 1, payment_voucher: 2 };
   rows.sort((a, b) => {
-    const dateCompare = a.date.localeCompare(b.date);
-    if (dateCompare !== 0) return dateCompare;
-    // Keep receipts before payments on the same date for determinism
-    if (a.referenceType !== b.referenceType) return a.referenceType === "receipt_voucher" ? -1 : 1;
+    const byDate = a.date.localeCompare(b.date);
+    if (byDate !== 0) return byDate;
+    const byKind = (kindRank[a.referenceType] ?? 9) - (kindRank[b.referenceType] ?? 9);
+    if (byKind !== 0) return byKind;
     return a.referenceId - b.referenceId;
   });
 
-  // Compute running balance (debit reduces, credit increases — tenant owes less when paying)
-  let balance = 0;
-  const entries = rows.map((row, i) => {
-    balance += row.credit - row.debit;
+  // Receivable basis: debit raises what the tenant owes, credit settles it, so
+  // the balance is Σ(debit − credit). Cash basis: credit is money in, debit is
+  // money out, so it is Σ(credit − debit). Same rows, opposite question.
+  const signedDelta = (r: RowEntry): number => (isReceivable ? r.debit - r.credit : r.credit - r.debit);
+
+  // Anything dated before `from` forms the opening balance instead of appearing
+  // as a row, so a date-filtered statement still starts from the truth.
+  const before = from ? rows.filter(r => r.date < from) : [];
+  const within = from ? rows.filter(r => r.date >= from) : rows;
+
+  const openingBalance = Number(before.reduce((s, r) => s + signedDelta(r), 0).toFixed(2));
+
+  let balance = openingBalance;
+  const entries = within.map((row, i) => {
+    balance = Number((balance + signedDelta(row)).toFixed(2));
     return { id: i + 1, ...row, balance };
   });
 
-  const totalCredit = entries.reduce((s, e) => s + e.credit, 0);
-  const totalDebit = entries.reduce((s, e) => s + e.debit, 0);
+  const totalCredit = Number(within.reduce((s, e) => s + e.credit, 0).toFixed(2));
+  const totalDebit = Number(within.reduce((s, e) => s + e.debit, 0).toFixed(2));
 
   let tenantName: string | null = null;
   if (tenantId) {
@@ -122,8 +196,11 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
   res.json({
     tenantId,
     tenantName,
+    // Tells the client which question the balance column answers, so it can
+    // label and colour it correctly instead of guessing from the sign.
+    basis: isReceivable ? "receivable" : "cash",
     entries,
-    openingBalance: 0,
+    openingBalance,
     closingBalance: balance,
     totalDebit,
     totalCredit,

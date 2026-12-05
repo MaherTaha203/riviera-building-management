@@ -80,6 +80,9 @@ export interface DashboardSummary {
   cashBalanceILS: number;
   totalBankBalanceILS?: number;
   pendingCheques?: number;
+  totalReceivableILS?: number;
+  overdueReceivableILS?: number;
+  unaccruedRentILS?: number;
 }
 
 export interface ActivityItem {
@@ -130,6 +133,7 @@ export const DashboardNoticeKind = {
   cheque_due: 'cheque_due',
   cheque_bounced: 'cheque_bounced',
   tenant_overdue: 'tenant_overdue',
+  charges_missing: 'charges_missing',
 } as const;
 
 export interface DashboardNotice {
@@ -1154,11 +1158,20 @@ export interface AccountStatementEntry {
   chequeStatus?: AccountStatementEntryChequeStatus;
 }
 
+export type AccountStatementResultBasis = typeof AccountStatementResultBasis[keyof typeof AccountStatementResultBasis];
+
+
+export const AccountStatementResultBasis = {
+  receivable: 'receivable',
+  cash: 'cash',
+} as const;
+
 export interface AccountStatementResult {
   /** @nullable */
   tenantId?: number | null;
   /** @nullable */
   tenantName?: string | null;
+  basis: AccountStatementResultBasis;
   entries: AccountStatementEntry[];
   openingBalance: number;
   closingBalance: number;
@@ -1635,9 +1648,23 @@ export interface OverdueTenant {
   totalDueILS: number;
 }
 
+export interface ContractMissingCharges {
+  contractId: number;
+  contractNumber: string;
+  tenantId: number;
+  /** @nullable */
+  tenantName?: string | null;
+  periodsElapsed: number;
+  periodsAccrued: number;
+  expectedILS: number;
+  accruedILS: number;
+  missingILS: number;
+}
+
 export type NoticesCounts = {
   expiring: number;
   overdue: number;
+  missingCharges: number;
 };
 
 export interface Notices {
@@ -1645,6 +1672,7 @@ export interface Notices {
   expiryHorizonDays: number;
   expiringContracts: ExpiringContract[];
   overdueTenants: OverdueTenant[];
+  contractsMissingCharges: ContractMissingCharges[];
   counts: NoticesCounts;
 }
 

@@ -1625,6 +1625,18 @@ components:
           type: number
         pendingCheques:
           type: integer
+        totalReceivableILS:
+          # What tenants owe in total, from the aging report — the same source
+          # as the arrears page, so the two cannot disagree.
+          type: number
+        overdueReceivableILS:
+          # The past-due slice of the above; excludes charges not yet due.
+          type: number
+        unaccruedRentILS:
+          # Rent that elapsed periods of active contracts should have accrued
+          # but never did. Not owed by anyone yet — issuing charges is manual —
+          # so it is reported apart from the receivable, never folded into it.
+          type: number
 
     ActivityItem:
       type: object
@@ -1670,7 +1682,9 @@ components:
       properties:
         kind:
           type: string
-          enum: [contract_expiring, cheque_due, cheque_bounced, tenant_overdue]
+          # charges_missing: an active contract whose elapsed payment periods
+          # were never accrued, so nothing is owed anywhere for them yet.
+          enum: [contract_expiring, cheque_due, cheque_bounced, tenant_overdue, charges_missing]
         refId:
           type: integer
         num:
@@ -2529,12 +2543,19 @@ components:
 
     AccountStatementResult:
       type: object
-      required: [entries, openingBalance, closingBalance, totalDebit, totalCredit]
+      required: [basis, entries, openingBalance, closingBalance, totalDebit, totalCredit]
       properties:
         tenantId:
           type: ["integer", "null"]
         tenantName:
           type: ["string", "null"]
+        basis:
+          # Which question the balance column answers. "receivable" (a tenant or
+          # contract view): debit is rent charged, credit is paid, balance is
+          # what is still owed. "cash" (the whole building): credit is money in,
+          # debit is money out, balance is net cash.
+          type: string
+          enum: [receivable, cash]
         entries:
           type: array
           items:
@@ -3082,9 +3103,22 @@ components:
         tenantName: { type: ["string", "null"] }
         overdueILS: { type: number }
         totalDueILS: { type: number }
+    ContractMissingCharges:
+      type: object
+      required: [contractId, contractNumber, tenantId, periodsElapsed, periodsAccrued, expectedILS, accruedILS, missingILS]
+      properties:
+        contractId: { type: integer }
+        contractNumber: { type: string }
+        tenantId: { type: integer }
+        tenantName: { type: ["string", "null"] }
+        periodsElapsed: { type: integer }
+        periodsAccrued: { type: integer }
+        expectedILS: { type: number }
+        accruedILS: { type: number }
+        missingILS: { type: number }
     Notices:
       type: object
-      required: [asOf, expiryHorizonDays, expiringContracts, overdueTenants, counts]
+      required: [asOf, expiryHorizonDays, expiringContracts, overdueTenants, contractsMissingCharges, counts]
       properties:
         asOf: { type: string }
         expiryHorizonDays: { type: integer }
@@ -3096,12 +3130,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OverdueTenant"
+        contractsMissingCharges:
+          # Active contracts with elapsed periods that were never accrued.
+          # Issuing charges is a manual act, so a contract can sit active for
+          # months with nothing owed anywhere; this is what says so.
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractMissingCharges"
         counts:
           type: object
-          required: [expiring, overdue]
+          required: [expiring, overdue, missingCharges]
           properties:
             expiring: { type: integer }
             overdue: { type: integer }
+            missingCharges: { type: integer }
 
     ClosingLine:
       type: object
