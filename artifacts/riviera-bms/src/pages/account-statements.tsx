@@ -44,6 +44,19 @@ export default function AccountStatements() {
   const entries = (statement as any)?.entries ?? [];
   const print = usePrint();
   const isBuilding = !(statement as any)?.tenantName;
+
+  // A tenant statement answers "what does he owe?" — debit is rent charged,
+  // credit is paid, and a positive balance is a debt. The whole-building
+  // statement answers "how much cash moved?", where a positive balance is a
+  // surplus. The same number therefore means opposite things, so the server
+  // states which basis it used rather than leaving the client to guess from
+  // the sign — and a debt is never coloured as though it were money in hand.
+  const isReceivable = (statement as any)?.basis === "receivable";
+  const owes = isReceivable && Number((statement as any)?.closingBalance ?? 0) > 0.005;
+  const balanceTone = (v: number): string =>
+    isReceivable
+      ? (v > 0.005 ? "text-rose-600" : "text-emerald-600")
+      : (v >= 0 ? "text-emerald-600" : "text-rose-600");
   const printStatement = () => print(
     <AccountStatementDoc statement={statement} from={queryParams.from} to={queryParams.to} />,
     { title: isBuilding ? "كشف حساب العمارة" : `كشف حساب: ${(statement as any).tenantName}` },
@@ -82,18 +95,22 @@ export default function AccountStatements() {
       </Card>
 
       {statement && (
-        <div className="grid grid-cols-3 gap-4">
-          <Card className="bg-emerald-50 dark:bg-emerald-950/20 border-emerald-100 dark:border-emerald-900/30">
-            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">إجمالي المقبوضات</p>
-              <p className="text-xl font-bold text-emerald-600 ltr-nums">{formatAmount(Number((statement as any).totalCredit), "ILS")}</p></CardContent>
-          </Card>
+        <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
           <Card className="bg-rose-50 dark:bg-rose-950/20 border-rose-100 dark:border-rose-900/30">
-            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">إجمالي المدفوعات</p>
+            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">{isReceivable ? "إجمالي المستحقات" : "إجمالي المدفوعات"}</p>
               <p className="text-xl font-bold text-rose-600 ltr-nums">{formatAmount(Number((statement as any).totalDebit), "ILS")}</p></CardContent>
           </Card>
+          <Card className="bg-emerald-50 dark:bg-emerald-950/20 border-emerald-100 dark:border-emerald-900/30">
+            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">{isReceivable ? "إجمالي المسدَّد" : "إجمالي المقبوضات"}</p>
+              <p className="text-xl font-bold text-emerald-600 ltr-nums">{formatAmount(Number((statement as any).totalCredit), "ILS")}</p></CardContent>
+          </Card>
           <Card>
-            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">الرصيد الختامي</p>
-              <p className={`text-xl font-bold ltr-nums ${Number((statement as any).closingBalance) >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatAmount(Number((statement as any).closingBalance), "ILS")}</p></CardContent>
+            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">الرصيد الافتتاحي</p>
+              <p className={`text-xl font-bold ltr-nums ${balanceTone(Number((statement as any).openingBalance))}`}>{formatAmount(Number((statement as any).openingBalance), "ILS")}</p></CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">{isReceivable ? (owes ? "المستحق على المستأجر" : "الرصيد لصالح المستأجر") : "الرصيد الختامي"}</p>
+              <p className={`text-xl font-bold ltr-nums ${balanceTone(Number((statement as any).closingBalance))}`}>{formatAmount(Math.abs(Number((statement as any).closingBalance)), "ILS")}</p></CardContent>
           </Card>
         </div>
       )}
@@ -109,9 +126,9 @@ export default function AccountStatements() {
                     <TableHead>#</TableHead>
                     <TableHead>التاريخ</TableHead>
                     <TableHead>البيان</TableHead>
-                    <TableHead>مدين</TableHead>
-                    <TableHead>دائن</TableHead>
-                    <TableHead>الرصيد</TableHead>
+                    <TableHead>{isReceivable ? "مدين (استحقاق)" : "مدين"}</TableHead>
+                    <TableHead>{isReceivable ? "دائن (سداد)" : "دائن"}</TableHead>
+                    <TableHead>{isReceivable ? "الرصيد المستحق" : "الرصيد"}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -130,7 +147,7 @@ export default function AccountStatements() {
                       </TableCell>
                       <TableCell className="text-rose-600 ltr-nums">{e.debit > 0 ? formatAmount(e.debit, "ILS") : "-"}</TableCell>
                       <TableCell className="text-emerald-600 ltr-nums">{e.credit > 0 ? formatAmount(e.credit, "ILS") : "-"}</TableCell>
-                      <TableCell className={`font-bold ltr-nums ${e.balance >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatAmount(e.balance, "ILS")}</TableCell>
+                      <TableCell className={`font-bold ltr-nums ${balanceTone(e.balance)}`}>{formatAmount(e.balance, "ILS")}</TableCell>
                     </TableRow>
                   ))}
                   {entries.length === 0 && <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">لا توجد حركات</TableCell></TableRow>}

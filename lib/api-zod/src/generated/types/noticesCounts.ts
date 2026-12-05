@@ -9,4 +9,5 @@
 export type NoticesCounts = {
   expiring: number;
   overdue: number;
+  missingCharges: number;
 };

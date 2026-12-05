@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable } from "@workspace/db";
-import { desc, and, eq, gte, lte, lt } from "drizzle-orm";
+import { desc, and, eq, lte } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 import { smark } from "../lib/diag";
 import { cashBalanceILS, resolveBankBalances } from "../lib/accounts";
+import { computeNotices } from "../lib/notices";
 
 const router = Router();
 
@@ -66,6 +67,14 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     resolveBankBalances(db, banks),
   ]);
   const totalBankBalance = [...bankBalances.values()].reduce((s, v) => s + v, 0);
+
+  // Receivables. The dashboard previously reported cash, banks, cheques and
+  // the month's collections but nothing at all about what tenants owe — the
+  // one number a landlord opens this screen for. Both figures come from the
+  // aging report via computeNotices, the same source the arrears page and the
+  // bell use, so the headline can never disagree with the page it links to.
+  const notices = await computeNotices(db, { expiryHorizonDays: 30 });
+  const unaccruedILS = Math.round(notices.contractsMissingCharges.reduce((s, c) => s + c.missingILS, 0) * 100) / 100;
   smark("summary_computed");
 
   res.json({
@@ -80,6 +89,13 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     cashBalanceILS: cashBalance,
     totalBankBalanceILS: totalBankBalance,
     pendingCheques: Number(cheques[0]?.pending ?? 0),
+    totalReceivableILS: notices.receivables.totalILS,
+    overdueReceivableILS: notices.receivables.overdueILS,
+    // Rent that elapsed periods of active contracts should have accrued but
+    // never did. Not a receivable — nothing is owed until a charge exists —
+    // which is exactly why it has to be shown separately rather than folded
+    // into the figure above or left invisible.
+    unaccruedRentILS: unaccruedILS,
   });
 });
 
@@ -125,34 +141,37 @@ router.get("/dashboard/latest-receipts", authMiddleware, async (_req, res): Prom
 
 // Server-computed "attention" items for the header bell + dashboard rail.
 // Previously the client pulled the ENTIRE contracts, cheques and tenants lists
-// on every page just to derive these few items; this returns only the items,
-// from four small filtered queries run in parallel.
+// on every page just to derive these few items; this returns only the items.
+//
+// Overdue tenants and expiring contracts now come from computeNotices — the
+// same aging-based source the arrears page uses — instead of being derived
+// here a second way. The old test was `tenants.balance < 0`, but that column
+// is only ever incremented by receipts and never touched by rent-charge
+// generation: it counts money collected, not what is owed. So generating a
+// charge could not produce a notice at all, and a tenant charged 171,000 who
+// had paid 10,000 sat at +10,000 and raised nothing while owing 161,000. Two
+// implementations of "overdue" that disagreed is one too many.
 router.get("/dashboard/notices", authMiddleware, async (_req, res): Promise<void> => {
-  const today = new Date().toISOString().split("T")[0];
-  const in30 = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
   const in7 = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
 
-  const [expiring, dueCheques, bouncedCheques, overdue] = await Promise.all([
-    db.select({ id: contractsTable.id, num: contractsTable.contractNumber, date: contractsTable.endDate, name: tenantsTable.name })
-      .from(contractsTable)
-      .leftJoin(tenantsTable, eq(contractsTable.tenantId, tenantsTable.id))
-      .where(and(eq(contractsTable.status, "active"), gte(contractsTable.endDate, today), lte(contractsTable.endDate, in30))),
+  const [notices, dueCheques, bouncedCheques] = await Promise.all([
+    computeNotices(db, { expiryHorizonDays: 30 }),
     db.select({ id: chequesTable.id, num: chequesTable.chequeNumber, date: chequesTable.dueDate, name: chequesTable.drawerName })
       .from(chequesTable)
       .where(and(eq(chequesTable.status, "pending"), lte(chequesTable.dueDate, in7))),
     db.select({ id: chequesTable.id, num: chequesTable.chequeNumber, name: chequesTable.drawerName })
       .from(chequesTable)
       .where(eq(chequesTable.status, "bounced")),
-    db.select({ id: tenantsTable.id, name: tenantsTable.name, amount: tenantsTable.balance })
-      .from(tenantsTable)
-      .where(lt(tenantsTable.balance, "0")),
   ]);
 
   res.json([
-    ...expiring.map(c => ({ kind: "contract_expiring", refId: c.id, num: c.num, name: c.name ?? "", date: c.date })),
+    ...notices.expiringContracts.map(c => ({ kind: "contract_expiring", refId: c.contractId, num: c.contractNumber, name: c.tenantName ?? "", date: c.endDate })),
     ...dueCheques.map(c => ({ kind: "cheque_due", refId: c.id, num: c.num, name: c.name, date: c.date })),
     ...bouncedCheques.map(c => ({ kind: "cheque_bounced", refId: c.id, num: c.num, name: c.name })),
-    ...overdue.map(t => ({ kind: "tenant_overdue", refId: t.id, name: t.name, amount: Number(t.amount) })),
+    // amount is the past-due slice, not the whole outstanding: a charge that is
+    // merely not yet due is not something to chase anyone about.
+    ...notices.overdueTenants.map(t => ({ kind: "tenant_overdue", refId: t.tenantId, name: t.tenantName ?? "", amount: t.overdueILS })),
+    ...notices.contractsMissingCharges.map(c => ({ kind: "charges_missing", refId: c.contractId, num: c.contractNumber, name: c.tenantName ?? "", amount: c.missingILS })),
   ]);
 });
 

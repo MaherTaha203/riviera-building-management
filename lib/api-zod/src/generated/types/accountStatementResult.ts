@@ -6,12 +6,14 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AccountStatementEntry } from './accountStatementEntry';
+import type { AccountStatementResultBasis } from './accountStatementResultBasis';
 
 export interface AccountStatementResult {
   /** @nullable */
   tenantId?: number | null;
   /** @nullable */
   tenantName?: string | null;
+  basis: AccountStatementResultBasis;
   entries: AccountStatementEntry[];
   openingBalance: number;
   closingBalance: number;

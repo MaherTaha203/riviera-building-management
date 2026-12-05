@@ -59,6 +59,13 @@ function readProbes(tenantId: number): Array<[string, string]> {
     ["GET", "/transfers"],
     ["GET", "/rent-charges"],
     ["GET", "/reports/trial-balance"],
+    ["GET", "/reports/income-statement"],
+    // The balance sheet and the aging report are the two financial statements
+    // the receivable reclassification changed; probing them over HTTP is what
+    // catches the assembled app disagreeing with the database, which no
+    // function-level suite can.
+    ["GET", "/reports/balance-sheet"],
+    ["GET", "/reports/aging"],
     ["GET", "/ledger/accounts"],
   ];
 }

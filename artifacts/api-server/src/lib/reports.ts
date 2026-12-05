@@ -181,6 +181,50 @@ export interface BalanceSheet {
   netIncome: number;            // current earnings not yet closed to equity
   totalLiabilitiesAndEquity: number;
   balanced: boolean;
+  /** Set when the tenant receivable was reclassified; see reclassifyReceivable. */
+  receivableSplit?: { grossReceivableILS: number; tenantAdvancesILS: number; controlBalanceILS: number };
+}
+
+/**
+ * The tenant receivable (1100) is a control account carrying both signs at
+ * once, and presenting it raw is wrong in both directions.
+ *
+ * Every rent charge credits it and every tenant receipt debits it — including
+ * receipts taken before any charge exists to absorb them. So in production it
+ * held +171,000 of real receivables against −277,676.43 of collections and
+ * netted to −106,676.43: a single asset line showing NEGATIVE, while the
+ * receivables sub-ledger said +161,000 was owed. Money a tenant has paid in
+ * advance is not a negative asset, it is a liability — rent owed as occupancy,
+ * not cash owed back — and netting the two understates both the asset and the
+ * liability on the face of the balance sheet.
+ *
+ * This splits the control balance for presentation, the way a reclassification
+ * entry would at a reporting date:
+ *
+ *   asset     = Σ outstanding non-cancelled charges  (what tenants still owe)
+ *   liability = asset − control balance              (tenant advances)
+ *
+ * The liability is deliberately the RESIDUAL rather than an independent sum of
+ * unallocated receipts. That keeps the split exact by construction, so the
+ * sheet still foots no matter what else sits in the account — a receipt
+ * recorded against no tenant at all, for instance, which no per-tenant sum
+ * would ever see. The reconciler reports those separately instead.
+ *
+ * Nothing is re-posted: the ledger is untouched and remains the record. Only
+ * the presentation stops offsetting an asset against a liability.
+ */
+async function reclassifyReceivable(exec: Exec, asOf: string | undefined, controlBalance: number): Promise<{ asset: number; liability: number }> {
+  const [row] = await exec
+    .select({
+      due: sql<string>`coalesce(sum(${rentChargesTable.amountILS} - ${rentChargesTable.allocatedILS}), 0)`,
+    })
+    .from(rentChargesTable)
+    .where(and(
+      ne(rentChargesTable.status, "cancelled"),
+      ...(asOf ? [lte(rentChargesTable.dueDate, asOf)] : []),
+    ));
+  const asset = round2(Number(row?.due ?? 0));
+  return { asset, liability: round2(asset - controlBalance) };
 }
 
 /**
@@ -198,9 +242,25 @@ export async function balanceSheet(exec: Exec = db, asOf?: string): Promise<Bala
   const liabilities: StatementLine[] = [];
   const equity: StatementLine[] = [];
   let totalAssets = 0, totalLiabilities = 0, totalEquity = 0, netIncome = 0;
+  let receivableSplit: BalanceSheet["receivableSplit"];
   for (const a of accounts) {
     const b = balances.get(a.id) ?? 0;
     if (a.type === "asset") {
+      // The tenant receivable is split into its asset and liability halves
+      // rather than shown netted; see reclassifyReceivable.
+      if (a.code === SYSTEM_ACCOUNTS.RECEIVABLE) {
+        const split = await reclassifyReceivable(exec, asOf, b);
+        receivableSplit = { grossReceivableILS: split.asset, tenantAdvancesILS: split.liability, controlBalanceILS: round2(b) };
+        if (Math.abs(split.asset) >= 0.005) {
+          assets.push({ accountId: a.id, code: a.code, name: a.name, amount: split.asset });
+          totalAssets = round2(totalAssets + split.asset);
+        }
+        if (Math.abs(split.liability) >= 0.005) {
+          liabilities.push({ accountId: a.id, code: a.code, name: "دفعات مقدمة من مستأجرين", amount: split.liability });
+          totalLiabilities = round2(totalLiabilities + split.liability);
+        }
+        continue;
+      }
       if (b === 0) continue;
       assets.push({ accountId: a.id, code: a.code, name: a.name, amount: b });
       totalAssets = round2(totalAssets + b);
@@ -226,6 +286,7 @@ export async function balanceSheet(exec: Exec = db, asOf?: string): Promise<Bala
     totalAssets, totalLiabilities, totalEquity, netIncome,
     totalLiabilitiesAndEquity,
     balanced: Math.abs(totalAssets - totalLiabilitiesAndEquity) < 0.005,
+    receivableSplit,
   };
 }
 

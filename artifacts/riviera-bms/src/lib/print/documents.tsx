@@ -187,6 +187,9 @@ export function ContractDoc({ c, attachments }: { c: any; attachments?: any[] })
 const txTypeLabels: Record<string, { label: string; cls: string }> = {
   receipt_voucher: { label: "سند قبض", cls: "t-pos" },
   payment_voucher: { label: "سند صرف", cls: "t-neg" },
+  // A rent charge is the accrual that makes the rent a debt on the tenant; it
+  // carries no voucher number, so splitDesc leaves that column empty.
+  rent_charge: { label: "استحقاق", cls: "t-neg" },
 };
 
 // The statement description is stored as "<voucherNumber> - <name>"; split it
@@ -201,6 +204,11 @@ export function AccountStatementDoc({ statement, from, to }: { statement: any; f
   const entries: any[] = statement?.entries ?? [];
   const tenantName = statement?.tenantName;
   const periodLabel = (from || to) ? `${from ? fmtDate(from) : "البداية"} — ${to ? fmtDate(to) : "النهاية"}` : "كل الفترات";
+  // A tenant statement is a receivable account: debit is rent charged, credit
+  // is paid, and the closing balance is the debt. The building statement is a
+  // cash journal. The server says which, so the printed document — the one
+  // actually handed to a tenant or an owner — names what its columns mean.
+  const isReceivable = statement?.basis === "receivable";
   return (
     <div>
       <div className="print-ctx cols-2">
@@ -220,9 +228,9 @@ export function AccountStatementDoc({ statement, from, to }: { statement: any; f
             <th>نوع الحركة</th>
             <th>رقم السند</th>
             <th>البيان</th>
-            <th className="r">مدين</th>
-            <th className="r">دائن</th>
-            <th className="r col-bal">الرصيد الجاري</th>
+            <th className="r">{isReceivable ? "مدين (استحقاق)" : "مدين"}</th>
+            <th className="r">{isReceivable ? "دائن (سداد)" : "دائن"}</th>
+            <th className="r col-bal">{isReceivable ? "الرصيد المستحق" : "الرصيد الجاري"}</th>
           </tr>
         </thead>
         <tbody>
@@ -246,7 +254,7 @@ export function AccountStatementDoc({ statement, from, to }: { statement: any; f
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={4}>الإجماليات والرصيد الحالي</td>
+            <td colSpan={4}>{isReceivable ? "الإجماليات والمستحق الحالي" : "الإجماليات والرصيد الحالي"}</td>
             <td className="r ltr-nums">{fmtNum(statement?.totalDebit)}</td>
             <td className="r ltr-nums">{fmtNum(statement?.totalCredit)}</td>
             <td className="r col-bal ltr-nums">{fmtNum(statement?.closingBalance)}</td>

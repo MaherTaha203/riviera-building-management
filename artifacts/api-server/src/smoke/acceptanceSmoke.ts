@@ -25,17 +25,18 @@
 // ---------------------------------------------------------------------------
 import {
   db, pool, accountsTable, bankAccountsTable, tenantsTable, unitsTable, contractsTable,
-  receiptVouchersTable, chequesTable,
+  receiptVouchersTable, chequesTable, financialMovementsTable,
 } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   generateChargesForContract, tenantAmountDueILS, tenantUnallocatedReceipts,
   reconcileTenantCredit, allocateReceiptFIFO, deallocateReceipt, lockTenantReceivables,
 } from "../lib/receivables";
 import { applyBankDelta, chequeBankContribution } from "../lib/bank";
 import { syncVoucherLedger } from "../lib/voucherLedger";
+import { syncChargeLedger } from "../lib/chargeLedger";
 import { syncChequeLedger } from "../lib/chequeLedger";
-import { mirrorBankAccount } from "../lib/accounts";
+import { mirrorBankAccount, SYSTEM_ACCOUNTS } from "../lib/accounts";
 import { accountBalanceILS } from "../lib/ledger";
 
 const USER = 1;
@@ -50,8 +51,62 @@ function chequeSettlesReceivable(c: { type: string; status: string; tenantId: nu
   return c.type === "incoming" && c.status === "cleared" && c.tenantId != null && c.receiptVoucherId != null;
 }
 
+/**
+ * Signed balance (credit +, debit −) of the tenant receivable control account,
+ * restricted to one tenant via the movements' related party.
+ */
+async function receivableControlForTenant(tenantId: number): Promise<number> {
+  const [row] = await db
+    .select({
+      bal: sql<string>`coalesce(sum(case when ${financialMovementsTable.direction} = 'credit' then ${financialMovementsTable.amountILS} else -${financialMovementsTable.amountILS} end), 0)`,
+    })
+    .from(financialMovementsTable)
+    .innerJoin(accountsTable, eq(accountsTable.id, financialMovementsTable.accountId))
+    .where(and(
+      eq(accountsTable.code, SYSTEM_ACCOUNTS.RECEIVABLE),
+      eq(financialMovementsTable.status, "posted"),
+      eq(financialMovementsTable.relatedPartyType, "tenant"),
+      eq(financialMovementsTable.relatedPartyId, tenantId),
+    ));
+  return Number(row?.bal ?? 0);
+}
+
+/**
+ * The invariant that nothing checked until the receivable control account was
+ * found sitting at −106,676.43 in production while its sub-ledger said +161,000
+ * was owed:
+ *
+ *   control balance = outstanding charges − unallocated tenant credit
+ *
+ * Both signs legitimately live in that one account — charges credit it, receipts
+ * debit it, including receipts taken before any charge exists — so the identity,
+ * not the sign, is what must hold. It is asserted here rather than in
+ * reconcile-ledger because this scenario is built coherently through the real
+ * lib functions, whereas the unit-level suites post against synthetic voucher
+ * ids on purpose; the reconciler reports the same figures on any database
+ * instead of asserting them.
+ *
+ * Computed on both sides rather than compared to hardcoded amounts, so it
+ * cannot be quietly wrong about what a phase should produce.
+ */
+async function assertControlTiesToSubLedger(tenantId: number, phase: string): Promise<void> {
+  const control = await receivableControlForTenant(tenantId);
+  const due = await tenantAmountDueILS(db, tenantId);
+  const credit = (await tenantUnallocatedReceipts(db, tenantId)).reduce((s, r) => s + r.leftoverILS, 0);
+  assertEq(`${phase} — receivable control ties to its sub-ledger`, control, Math.round((due - credit) * 100) / 100);
+}
+
 async function main() {
   await db.execute(sql`insert into users (id,username,password_hash,name,role) values (${USER},'acc','x','Smoke','admin') on conflict (id) do nothing`);
+  // The charge accrual needs its two system accounts. Seeded idempotently so
+  // this suite runs on a freshly migrated database on its own, not only after
+  // whichever earlier suite happened to create them.
+  for (const [type, code, name] of [
+    ["asset", SYSTEM_ACCOUNTS.RECEIVABLE, "ذمم مدينة — مستأجرون"],
+    ["income", SYSTEM_ACCOUNTS.RENT_INCOME, "إيراد الإيجار"],
+  ] as const) {
+    await db.execute(sql`insert into accounts (type, code, name, is_system, currency, opening_balance_ils, opening_source) values (${type}, ${code}, ${name}, true, 'ILS', '0', 'acceptance smoke') on conflict (code) do nothing`);
+  }
   const [t] = await db.insert(tenantsTable).values({ name: "مستأجر القبول", phone: "0" }).returning();
   const [u] = await db.insert(unitsTable).values({ unitNumber: "ACC-A1", type: "apartment", area: "80", floor: "2", status: "occupied" } as typeof unitsTable.$inferInsert).returning();
   const [c] = await db.insert(contractsTable).values({
@@ -101,11 +156,21 @@ async function main() {
   const created = await db.transaction(async (tx) => {
     await lockTenantReceivables(tx, t.id);
     const rows = await generateChargesForContract(tx, c, "2026-02-01", USER);
+    // The route posts the accrual entry (DR income / CR receivable) for each
+    // new charge before reconciling (rentCharges.ts POST /generate). This
+    // scenario used to skip that loop, so the charge side of the ledger was
+    // never exercised here and the receivable control account stayed empty
+    // while the sub-ledger filled up — the exact divergence the assertion
+    // below exists to catch. Mirror the route.
+    for (const row of rows) {
+      await syncChargeLedger(tx, { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: USER });
+    }
     await reconcileTenantCredit(tx, t.id);
     return rows;
   });
   assertEq("two monthly charges generated", created.length, 2);
   assertEq("due after generation: charge 1 settled, charge 2 settled by 100 → 400 left", await tenantAmountDueILS(db, t.id), 400);
+  await assertControlTiesToSubLedger(t.id, "after generation");
 
   // --- 3. the cheque clears -------------------------------------------------
   await db.transaction(async (tx) => {
@@ -129,6 +194,7 @@ async function main() {
   const creditsAfterClear = await tenantUnallocatedReceipts(db, t.id);
   assertEq("exactly one unallocated receipt remains (the cheque's 100 ILS advance)", creditsAfterClear.length, 1);
   assertEq("that advance is 100 ILS", creditsAfterClear[0]?.leftoverILS ?? -1, 100);
+  await assertControlTiesToSubLedger(t.id, "after the cheque clears");
 
   // --- 4. the cheque bounces AFTER having cleared --------------------------
   await db.transaction(async (tx) => {
@@ -151,6 +217,7 @@ async function main() {
   assertEq("receivable reverts to exactly 400 (only the cheque's own 400 unwinds)", await tenantAmountDueILS(db, t.id), 400);
   const creditsAfterBounce = await tenantUnallocatedReceipts(db, t.id);
   assertEq("the 100 ILS advance disappears (the bounced cheque's receipt is no longer live)", creditsAfterBounce.length, 0);
+  await assertControlTiesToSubLedger(t.id, "after the bounce");
 
   console.log(failures === 0 ? "\n✓ acceptance smoke passed" : `\n✗ acceptance smoke failed (${failures})`);
   await pool.end();

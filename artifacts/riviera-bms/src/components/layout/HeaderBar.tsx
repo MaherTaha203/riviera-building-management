@@ -10,7 +10,7 @@ import { pmark } from "@/lib/perf";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  Search, Bell, Users, Home, FileText, Receipt, CreditCard, Files, Landmark, Menu,
+  Search, Bell, Users, Home, FileText, Receipt, CreditCard, Files, Landmark, Menu, CalendarClock,
 } from "lucide-react";
 import { formatDate } from "@/lib/format";
 
@@ -183,7 +183,13 @@ export function useNotices(): { notices: Notice[]; failed: boolean } {
           out.push({ key: `cb${n.refId}`, icon: Files, path: "/cheques", tone: "danger", text: `شيك ${n.num} مرتجع`, detail: n.name ?? "" });
           break;
         case "tenant_overdue":
-          out.push({ key: `tb${n.refId}`, icon: Users, path: "/tenants", tone: "danger", text: `${n.name} — رصيد متأخر`, detail: `${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS` });
+          // amount is now the past-due slice of the aging report, not the
+          // legacy tenants.balance column (which counted money collected and
+          // so could never flag a tenant who simply had not paid).
+          out.push({ key: `tb${n.refId}`, icon: Users, path: "/arrears", tone: "danger", text: `${n.name} — متأخرات`, detail: `${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS` });
+          break;
+        case "charges_missing":
+          out.push({ key: `cm${n.refId}`, icon: CalendarClock, path: "/receivables", tone: "warn", text: `عقد ${n.num} — فترات بلا استحقاقات`, detail: `${n.name ?? ""} — لم يُولَّد ما قيمته ${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS` });
           break;
       }
     }

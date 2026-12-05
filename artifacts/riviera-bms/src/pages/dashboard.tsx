@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { formatAmount, formatDate } from "@/lib/format";
-import { Building2, Users, FileText, Activity, AlertTriangle, AlertCircle, RefreshCw } from "lucide-react";
+import { Building2, Users, FileText, Activity, AlertTriangle, AlertCircle, RefreshCw, Wallet } from "lucide-react";
 import { useNotices } from "@/components/layout/HeaderBar";
 
 // Approved dashboard design — Concept 4 "خط السيولة":
@@ -142,7 +142,30 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-5 items-start">
         <div className="space-y-5 min-w-0">
           {/* KPI row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Receivables. What tenants owe is the number this screen exists
+                to answer, and it was the one figure missing: the dashboard
+                reported cash, banks, cheques and the month's collections, so a
+                building owed 161,000 looked settled. Sourced from the aging
+                report, the same as the arrears page it links to. */}
+            <Card className="transition-colors hover:border-primary/30">
+              <CardContent className="pt-3.5 pb-3.5 px-4">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><Wallet size={14} />المستحقات على المستأجرين</div>
+                <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(formatAmount(Number(s.totalReceivableILS ?? 0), "ILS"), <Sk className="h-6 w-24" />)}</div>
+                <div className="text-[11px] text-muted-foreground mt-2">
+                  {slot(
+                    <>
+                      <span className={`font-medium ltr-nums ${Number(s.overdueReceivableILS ?? 0) > 0.005 ? "text-rose-600" : "text-emerald-600"}`}>
+                        {formatAmount(Number(s.overdueReceivableILS ?? 0), "ILS")}
+                      </span> متأخرة
+                      {Number(s.unaccruedRentILS ?? 0) > 0.005 && (
+                        <> · <span className="text-amber-600 font-medium ltr-nums">{formatAmount(Number(s.unaccruedRentILS), "ILS")}</span> بلا استحقاقات</>
+                      )}
+                    </>,
+                    <Sk className="h-3 w-32" />)}
+                </div>
+              </CardContent>
+            </Card>
             <Card className="transition-colors hover:border-primary/30">
               <CardContent className="pt-3.5 pb-3.5 px-4">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><Building2 size={14} />الإشغال</div>
