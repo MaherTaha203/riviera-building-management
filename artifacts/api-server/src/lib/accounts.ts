@@ -6,6 +6,7 @@
 // ---------------------------------------------------------------------------
 import { db, accountsTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
+import { accountBalanceILS, accountPostedMovementCount } from "./ledger";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -90,4 +91,52 @@ export async function requireSystemAccountId(tx: Exec, code: string): Promise<nu
   const id = await resolveSystemAccountId(tx, code);
   if (id == null) throw new Error(`system account ${code} not provisioned — run provision:accounts`);
   return id;
+}
+
+/**
+ * Authoritative cash balance (read-cutover, Phase 1): the ledger projection of
+ * the main cash account once it has any posted movement, else `legacyBalance`
+ * (the caller's pre-ledger figure, e.g. Σ cash receipts − Σ cash payments) as a
+ * self-guarding fallback so a balance is never wrongly shown as zero before the
+ * ledger is populated. Single source shared by every reader of the cash
+ * balance (cash-fund page, dashboard KPI, …) so they can never drift apart —
+ * that drift (one reader on the ledger projection, another still on a legacy
+ * sum that ignores transfers) is exactly how this figure broke before.
+ */
+export async function cashBalanceILS(exec: Exec, legacyBalance: number): Promise<number> {
+  const cashAccId = await resolveCashAccountId(exec);
+  if (cashAccId != null && (await accountPostedMovementCount(exec, cashAccId)) > 0) {
+    return accountBalanceILS(exec, cashAccId);
+  }
+  return legacyBalance;
+}
+
+/** A legacy bank_accounts row, as far as resolveBankBalances needs it. */
+export interface LegacyBankBalance {
+  id: number;
+  balanceILS: string | number;
+}
+
+/**
+ * Authoritative balance of every given bank account (read-cutover, Phase 1),
+ * keyed by its legacy bank_accounts id: the ledger projection of its mirror
+ * once that mirror has posted movements, else its legacy stored balance_ils.
+ * Single source shared by every reader of bank balances (bank-accounts page,
+ * dashboard KPI, …): a reader that instead summed `balance_ils` directly would
+ * miss every account-to-account transfer, which only ever posts to the ledger
+ * mirror — exactly the drift that used to make the dashboard's bank total
+ * disagree with the Bank Accounts page after any transfer.
+ */
+export async function resolveBankBalances(exec: Exec, banks: LegacyBankBalance[]): Promise<Map<number, number>> {
+  const mirrors = await exec.select({ id: accountsTable.id, legacyId: accountsTable.legacyBankAccountId }).from(accountsTable);
+  const mirrorByLegacy = new Map(mirrors.filter((m) => m.legacyId != null).map((m) => [m.legacyId as number, m.id]));
+  const out = new Map<number, number>();
+  for (const b of banks) {
+    const mirrorId = mirrorByLegacy.get(b.id);
+    const balance = mirrorId != null && (await accountPostedMovementCount(exec, mirrorId)) > 0
+      ? await accountBalanceILS(exec, mirrorId)
+      : Number(b.balanceILS);
+    out.set(b.id, balance);
+  }
+  return out;
 }

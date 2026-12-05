@@ -80,21 +80,35 @@ export default function Tenants() {
   );
 
   const print = usePrint();
+  // "balance" is a cumulative total of every receipt ever recorded for the
+  // tenant (it only ever increases) — NOT what they currently owe. That is
+  // amountDueILS, derived from their rent charges. Keeping the two on separate
+  // columns/reports (and never under the ambiguous word "الرصيد" alone) avoids
+  // the exact confusion that made a tenant look "settled" while still owing rent.
   const tenantColumns = [
     { label: "الاسم", render: (t: any) => t.name },
     { label: "النوع", render: (t: any) => (t.type === "company" ? "شركة" : "فرد") },
     { label: "الهاتف", render: (t: any) => <span className="ltr-nums">{t.phone}</span> },
-    { label: "الرصيد (شيكل)", render: (t: any) => <span className="ltr-nums">{fmtMoney(t.balance, "ILS")}</span> },
+    { label: "إجمالي المقبوضات (شيكل)", render: (t: any) => <span className="ltr-nums">{fmtMoney(t.balance, "ILS")}</span> },
+  ];
+  const dueColumns = [
+    { label: "الاسم", render: (t: any) => t.name },
+    { label: "النوع", render: (t: any) => (t.type === "company" ? "شركة" : "فرد") },
+    { label: "الهاتف", render: (t: any) => <span className="ltr-nums">{t.phone}</span> },
+    { label: "المستحق عليه (شيكل)", render: (t: any) => <span className="ltr-nums">{fmtMoney(t.amountDueILS ?? 0, "ILS")}</span> },
   ];
   const printList = () => print(
     <ReportTable columns={tenantColumns} rows={filtered} />,
     { title: "قائمة المستأجرين" },
   );
   const printOutstanding = () => {
-    const owing = (tenants as any[]).filter((t: any) => Number(t.balance) !== 0);
+    // Outstanding = amountDueILS (unsettled rent charges), never `balance`
+    // (historical receipts) — a report titled "outstanding dues" must show
+    // what is still owed, not what has already been paid.
+    const owing = (tenants as any[]).filter((t: any) => Number(t.amountDueILS ?? 0) > 0);
     print(
-      <ReportTable columns={tenantColumns} rows={owing} emptyText="لا توجد أرصدة مستحقة"
-        footer={<tr><td colSpan={4}>الإجمالي: {fmtMoney(owing.reduce((s, t) => s + Number(t.balance), 0), "ILS")}</td></tr>} />,
+      <ReportTable columns={dueColumns} rows={owing} emptyText="لا توجد مبالغ مستحقة"
+        footer={<tr><td colSpan={4}>الإجمالي: {fmtMoney(owing.reduce((s, t) => s + Number(t.amountDueILS ?? 0), 0), "ILS")}</td></tr>} />,
       { title: "تقرير الأرصدة المستحقة" },
     );
   };
@@ -114,8 +128,8 @@ export default function Tenants() {
               { label: "طباعة القائمة", onClick: printList },
               { label: "الأرصدة المستحقة", onClick: printOutstanding },
             ]}
-            exportSpec={{ filename: "tenants", headers: ["الاسم","النوع","الهاتف","البريد","رقم الهوية","الرصيد (شيكل)"],
-              getRows: () => (tenants as any[]).map((t: any) => [t.name, t.type, t.phone ?? "", t.email ?? "", t.idNumber ?? "", Number(t.balance)]) }}
+            exportSpec={{ filename: "tenants", headers: ["الاسم","النوع","الهاتف","البريد","رقم الهوية","إجمالي المقبوضات (شيكل)","المستحق عليه (شيكل)"],
+              getRows: () => (tenants as any[]).map((t: any) => [t.name, t.type, t.phone ?? "", t.email ?? "", t.idNumber ?? "", Number(t.balance), Number(t.amountDueILS ?? 0)]) }}
           />
           <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة مستأجر</Button>
         </div>
@@ -156,7 +170,8 @@ export default function Tenants() {
                 <div className="flex items-center gap-2 text-sm text-muted-foreground"><Phone size={13} /><span className="ltr-nums">{t.phone}</span></div>
                 {t.email && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Mail size={13} /><span>{t.email}</span></div>}
                 <div className="flex items-center gap-2 text-sm"><CreditCard size={13} />
-                  <span className={`font-medium ltr-nums ${Number(t.balance) >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                  <span className="text-muted-foreground">إجمالي المقبوضات:</span>
+                  <span className="font-medium ltr-nums">
                     {formatAmount(Number(t.balance), "ILS")}
                   </span>
                 </div>

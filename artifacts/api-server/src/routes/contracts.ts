@@ -97,6 +97,37 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
   // Fetch existing to get current rentAmount / exchangeRate for ILS recomputation
   const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
   if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
+
+  // Re-validate the lease period whenever a change could affect it: the POST
+  // overlap guard only protects contract creation, so editing the dates or
+  // reviving a terminated contract into "active" must re-check here too —
+  // otherwise two active contracts can end up double-booking the same unit.
+  const effectiveStart = startDate ?? existing.startDate;
+  const effectiveEnd = endDate ?? existing.endDate;
+  const effectiveStatus = status ?? existing.status;
+  if (String(effectiveStart) > String(effectiveEnd)) {
+    res.status(400).json({ error: "تاريخ بداية العقد يجب أن يسبق تاريخ انتهائه أو يساويه" });
+    return;
+  }
+  if (effectiveStatus !== "terminated") {
+    const unitContracts = await db.select({
+      id: contractsTable.id,
+      startDate: contractsTable.startDate,
+      endDate: contractsTable.endDate,
+      status: contractsTable.status,
+    }).from(contractsTable).where(eq(contractsTable.unitId, existing.unitId));
+    const overlapping = unitContracts.find(c =>
+      c.id !== id &&
+      c.status !== "terminated" &&
+      String(c.startDate) <= String(effectiveEnd) &&
+      String(c.endDate) >= String(effectiveStart)
+    );
+    if (overlapping) {
+      res.status(409).json({ error: "لا يمكن حفظ التعديل: التواريخ الجديدة تتداخل مع مدة عقد آخر نشط لهذه الوحدة." });
+      return;
+    }
+  }
+
   const updates: Record<string, unknown> = {};
   if (startDate != null) updates.startDate = startDate;
   if (endDate != null) updates.endDate = endDate;
