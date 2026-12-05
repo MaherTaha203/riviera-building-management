@@ -13,7 +13,8 @@
     "smoke:reports": "tsx src/smoke/reportsCheck.ts",
     "smoke:latefees": "tsx src/smoke/lateFeesSmoke.ts",
     "smoke:closing": "tsx src/smoke/closingSmoke.ts",
-    "smoke:acceptance": "tsx src/smoke/acceptanceSmoke.ts"
+    "smoke:acceptance": "tsx src/smoke/acceptanceSmoke.ts",
+    "smoke:endpoints": "tsx src/smoke/prodSimProbe.ts"
   },
   "dependencies": {
     "@node-rs/bcrypt": "^1.10.7",

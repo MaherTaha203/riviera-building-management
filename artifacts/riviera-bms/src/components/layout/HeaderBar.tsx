@@ -158,13 +158,18 @@ export interface Notice {
   tone: "warn" | "danger";
 }
 
-export function useNotices(): Notice[] {
+export function useNotices(): { notices: Notice[]; failed: boolean } {
   // Server-computed (one small request) instead of pulling three full lists on
   // every page. The item shape is minimal data; the icon/path/text are mapped
   // here so the display is identical to before.
-  const { data: items = [] } = useGetDashboardNotices();
+  //
+  // `failed` is returned alongside the list because an empty list and a failed
+  // request are not the same thing: callers used to render "no alerts" (and a
+  // zero badge) for both, which quietly reports an all-clear for a building
+  // whose overdue tenants and bounced cheques simply could not be fetched.
+  const { data: items = [], isError: failed } = useGetDashboardNotices();
 
-  return useMemo(() => {
+  const notices = useMemo(() => {
     const out: Notice[] = [];
     for (const n of items as any[]) {
       switch (n.kind) {
@@ -184,12 +189,14 @@ export function useNotices(): Notice[] {
     }
     return out;
   }, [items]);
+
+  return { notices, failed };
 }
 
 function NotificationsBell() {
   const [, navigate] = useLocation();
   const [open, setOpen] = useState(false);
-  const notices = useNotices();
+  const { notices, failed: noticesFailed } = useNotices();
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -207,9 +214,11 @@ function NotificationsBell() {
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-0" dir="rtl">
-        <div className="px-3 py-2 border-b text-sm font-semibold">التنبيهات ({notices.length})</div>
+        <div className="px-3 py-2 border-b text-sm font-semibold">التنبيهات ({noticesFailed ? "—" : notices.length})</div>
         <div className="max-h-80 overflow-y-auto">
-          {notices.length === 0 ? (
+          {noticesFailed ? (
+            <div className="p-6 text-center text-sm font-bold text-destructive">تعذّر تحميل التنبيهات</div>
+          ) : notices.length === 0 ? (
             <div className="p-6 text-center text-sm text-muted-foreground">لا توجد تنبيهات</div>
           ) : notices.slice(0, 50).map(n => {
             const Icon = n.icon;
