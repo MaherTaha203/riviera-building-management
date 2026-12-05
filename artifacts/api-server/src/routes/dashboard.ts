@@ -4,6 +4,7 @@ import { desc, and, eq, gte, lte, lt } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 import { smark } from "../lib/diag";
+import { cashBalanceILS, resolveBankBalances } from "../lib/accounts";
 
 const router = Router();
 
@@ -37,9 +38,19 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
       cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)`,
     }).from(paymentVouchersTable),
     db.select({ pending: sql<number>`count(*) filter (where status = 'pending')` }).from(chequesTable),
-    db.select({ bal: sql<number>`coalesce(sum(balance_ils), 0)` }).from(bankAccountsTable),
+    db.select({ id: bankAccountsTable.id, balanceILS: bankAccountsTable.balanceILS }).from(bankAccountsTable),
   ]);
-  const cashBalance = Number(receipts[0]?.cash ?? 0) - Number(payments[0]?.cash ?? 0);
+  const legacyCashBalance = Number(receipts[0]?.cash ?? 0) - Number(payments[0]?.cash ?? 0);
+  // Authoritative balances (same source as the Cash Fund / Bank Accounts
+  // pages): the ledger projection once populated, else the legacy figure. Using
+  // the raw legacy sums here would under-report both the moment any
+  // account-to-account transfer is recorded, since a transfer only ever posts
+  // to the ledger mirror — never to the legacy cash/bank sums above.
+  const [cashBalance, bankBalances] = await Promise.all([
+    cashBalanceILS(db, legacyCashBalance),
+    resolveBankBalances(db, banks),
+  ]);
+  const totalBankBalance = [...bankBalances.values()].reduce((s, v) => s + v, 0);
   smark("summary_computed");
 
   res.json({
@@ -52,7 +63,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     monthlyReceiptsILS: Number(receipts[0]?.monthly ?? 0),
     monthlyPaymentsILS: Number(payments[0]?.monthly ?? 0),
     cashBalanceILS: cashBalance,
-    totalBankBalanceILS: Number(banks[0]?.bal ?? 0),
+    totalBankBalanceILS: totalBankBalance,
     pendingCheques: Number(cheques[0]?.pending ?? 0),
   });
 });

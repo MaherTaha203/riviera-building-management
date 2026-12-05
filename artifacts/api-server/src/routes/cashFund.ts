@@ -2,8 +2,7 @@ import { Router } from "express";
 import { db, receiptVouchersTable, paymentVouchersTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
-import { accountBalanceILS, accountPostedMovementCount } from "../lib/ledger";
-import { resolveCashAccountId } from "../lib/accounts";
+import { cashBalanceILS } from "../lib/accounts";
 
 const router = Router();
 
@@ -17,10 +16,7 @@ router.get("/cash-fund", authMiddleware, async (_req, res): Promise<void> => {
   const [cashOut] = await db.select({ total: sql<number>`coalesce(sum(amount_ils), 0)` }).from(paymentVouchersTable).where(eq(paymentVouchersTable.paymentMethod, "cash"));
   const legacy = Number(cashIn.total) - Number(cashOut.total);
 
-  const cashAccId = await resolveCashAccountId(db);
-  const balance = (cashAccId != null && (await accountPostedMovementCount(db, cashAccId)) > 0)
-    ? await accountBalanceILS(db, cashAccId)
-    : legacy;
+  const balance = await cashBalanceILS(db, legacy);
   res.json({ balanceILS: balance, lastUpdated: new Date().toISOString() });
 });
 
