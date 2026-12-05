@@ -52,7 +52,18 @@ export default function Receivables() {
     try {
       const created = await generate.mutateAsync({ data: { contractId: Number(genForm.contractId), upToDate: genForm.upToDate } });
       invalidateFinancial(qc);
-      toast({ title: created.length ? `تم توليد ${created.length} استحقاق` : "لا استحقاقات جديدة (كلها مولّدة مسبقاً)" });
+      // Charge generation auto-settles any credit the tenant already had on
+      // hand (a cash deposit or a cleared cheque with no charge yet to absorb
+      // it) against the charges just created — surfaced here so a charge that
+      // shows "مسدَّد" moments after being generated doesn't read as a bug.
+      const settledFromCredit = (created as any[]).reduce((s, c) => s + Number(c.allocatedILS), 0);
+      if (!created.length) {
+        toast({ title: "لا استحقاقات جديدة (كلها مولّدة مسبقاً)" });
+      } else if (settledFromCredit > 0.005) {
+        toast({ title: `تم توليد ${created.length} استحقاق`, description: `تمت تسوية ${formatAmount(settledFromCredit)} منها تلقائياً من رصيد محصّل سابقاً لدى المستأجر` });
+      } else {
+        toast({ title: `تم توليد ${created.length} استحقاق` });
+      }
       setGenOpen(false);
       setGenForm({ contractId: "", upToDate: new Date().toISOString().split("T")[0] });
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }

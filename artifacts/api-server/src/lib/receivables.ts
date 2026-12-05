@@ -6,8 +6,8 @@
 //
 //   tenant amount due = Σ (amount − allocated) over their non-cancelled charges
 // ---------------------------------------------------------------------------
-import { db, rentChargesTable, receiptAllocationsTable } from "@workspace/db";
-import { and, eq, lte, ne, sql, asc } from "drizzle-orm";
+import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable } from "@workspace/db";
+import { and, eq, lte, ne, sql, asc, inArray } from "drizzle-orm";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -166,6 +166,100 @@ export async function deallocateReceipt(tx: Exec, receiptVoucherId: number): Pro
     }
     await tx.delete(receiptAllocationsTable).where(eq(receiptAllocationsTable.id, a.id));
   }
+}
+
+/**
+ * A tenant's already-collected-but-unallocated money: for every receipt that
+ * has a live cash effect (any non-cheque method, or a cheque-method receipt
+ * whose linked cheque has actually cleared — never a pending/bounced one,
+ * matching the settle-on-clear rule elsewhere), the slice of its amount not
+ * yet consumed by receipt_allocations. Oldest receipt first (FIFO on the
+ * credit side, mirroring FIFO on the charge side in reconcileTenantCredit).
+ */
+export async function tenantUnallocatedReceipts(
+  exec: Exec, tenantId: number,
+): Promise<Array<{ receiptVoucherId: number; leftoverILS: number }>> {
+  const receipts = await exec
+    .select({
+      id: receiptVouchersTable.id, amountILS: receiptVouchersTable.amountILS,
+      paymentMethod: receiptVouchersTable.paymentMethod, chequeStatus: chequesTable.status,
+    })
+    .from(receiptVouchersTable)
+    .leftJoin(chequesTable, eq(chequesTable.receiptVoucherId, receiptVouchersTable.id))
+    .where(eq(receiptVouchersTable.tenantId, tenantId))
+    .orderBy(asc(receiptVouchersTable.date), asc(receiptVouchersTable.id));
+  const live = receipts.filter((r) => r.paymentMethod !== "cheque" || r.chequeStatus === "cleared");
+  if (live.length === 0) return [];
+
+  const sums = await exec
+    .select({ receiptVoucherId: receiptAllocationsTable.receiptVoucherId, total: sql<string>`sum(${receiptAllocationsTable.amountILS})` })
+    .from(receiptAllocationsTable)
+    .where(inArray(receiptAllocationsTable.receiptVoucherId, live.map((r) => r.id)))
+    .groupBy(receiptAllocationsTable.receiptVoucherId);
+  const allocatedOf = Object.fromEntries(sums.map((s) => [s.receiptVoucherId, Number(s.total)]));
+
+  return live
+    .map((r) => ({ receiptVoucherId: r.id, leftoverILS: round2(Number(r.amountILS) - (allocatedOf[r.id] ?? 0)) }))
+    .filter((r) => r.leftoverILS > 0.005);
+}
+
+/**
+ * Reconcile a tenant's unallocated credit against their currently open rent
+ * charges — FIFO on both sides at once (oldest open charge first, drawn from
+ * the oldest leftover-bearing receipt first). Rent-charge issuance stays a
+ * manual, managerial decision (freeze: generation date is never automatic),
+ * but once a charge exists, money the tenant already paid — before that
+ * charge existed to absorb it — settles it immediately, instead of sitting
+ * unnoticed until staff happen to re-check the account. Idempotent: a
+ * receipt/charge pair once recorded in receipt_allocations is never
+ * revisited, so calling this again (or after a generation call that created
+ * no new charge) is a no-op. Posts no ledger entry of its own — the charge's
+ * accrual and the receipt's cash-in each already posted their own balanced
+ * entry against the same receivable account when they were created; this
+ * only updates the FIFO/aging view in rent_charges + receipt_allocations.
+ * Concurrency-safe only if the caller holds lockTenantReceivables(tx, tenantId)
+ * for this tenant (every call site below does).
+ */
+export async function reconcileTenantCredit(tx: Exec, tenantId: number): Promise<number> {
+  const credits = await tenantUnallocatedReceipts(tx, tenantId);
+  if (credits.length === 0) return 0;
+
+  const open = await tx
+    .select()
+    .from(rentChargesTable)
+    .where(and(eq(rentChargesTable.tenantId, tenantId), eq(rentChargesTable.status, "open")))
+    .orderBy(asc(rentChargesTable.dueDate), asc(rentChargesTable.id));
+  if (open.length === 0) return 0;
+
+  let ci = 0;
+  let totalApplied = 0;
+  for (const charge of open) {
+    if (ci >= credits.length) break;
+    let chargeRemaining = round2(Number(charge.amountILS) - Number(charge.allocatedILS));
+    if (chargeRemaining <= 0.005) continue;
+    let appliedToCharge = 0;
+    while (chargeRemaining > 0.005 && ci < credits.length) {
+      const credit = credits[ci];
+      if (credit.leftoverILS <= 0.005) { ci++; continue; }
+      const alloc = round2(Math.min(chargeRemaining, credit.leftoverILS));
+      await tx.insert(receiptAllocationsTable).values({
+        receiptVoucherId: credit.receiptVoucherId, rentChargeId: charge.id, amountILS: alloc.toFixed(2),
+      });
+      chargeRemaining = round2(chargeRemaining - alloc);
+      credit.leftoverILS = round2(credit.leftoverILS - alloc);
+      appliedToCharge = round2(appliedToCharge + alloc);
+      if (credit.leftoverILS <= 0.005) ci++;
+    }
+    if (appliedToCharge > 0) {
+      const newAllocated = round2(Number(charge.allocatedILS) + appliedToCharge);
+      await tx.update(rentChargesTable).set({
+        allocatedILS: newAllocated.toFixed(2),
+        status: newAllocated >= Number(charge.amountILS) - 0.005 ? "settled" : "open",
+      }).where(eq(rentChargesTable.id, charge.id));
+      totalApplied = round2(totalApplied + appliedToCharge);
+    }
+  }
+  return totalApplied;
 }
 
 // ─── Late fees (Phase 2, slice 9) ────────────────────────────────────────────

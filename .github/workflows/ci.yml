@@ -98,5 +98,8 @@ jobs:
       - name: Period-end closing smoke
         run: pnpm --filter @workspace/api-server run smoke:closing
 
+      - name: Cheque settlement + rent-charge reconciliation acceptance smoke
+        run: pnpm --filter @workspace/api-server run smoke:acceptance
+
       - name: Ledger reconciliation (invariants + projections)
         run: pnpm --filter @workspace/scripts run reconcile:ledger

@@ -1,11 +1,11 @@
 import { Router } from "express";
 import { db, rentChargesTable, contractsTable, tenantsTable, settingsTable } from "@workspace/db";
-import { and, eq, sql, asc } from "drizzle-orm";
+import { and, eq, sql, asc, inArray } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { validateBody } from "../lib/validate";
 import { GenerateRentChargesBody, UpdateRentChargeBody } from "@workspace/api-zod";
-import { generateChargesForContract, tenantAmountDueILS, computeLateFees, applyLateFees, type LateFeePolicy } from "../lib/receivables";
+import { generateChargesForContract, tenantAmountDueILS, computeLateFees, applyLateFees, reconcileTenantCredit, lockTenantReceivables, type LateFeePolicy } from "../lib/receivables";
 import { syncChargeLedger, clearChargeLedger } from "../lib/chargeLedger";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -56,6 +56,11 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
   if (!contract) { res.status(404).json({ error: "Contract not found" }); return; }
 
   const created = await db.transaction(async (tx) => {
+    // Serializes against any other write that can touch this tenant's open
+    // charges / allocations (a receipt being saved, a cheque clearing or
+    // bouncing, another generate call for a different contract of the same
+    // tenant) — required for reconcileTenantCredit below to be race-free.
+    await lockTenantReceivables(tx, contract.tenantId);
     const rows = await generateChargesForContract(tx, {
       id: contract.id, tenantId: contract.tenantId, startDate: contract.startDate, endDate: contract.endDate,
       rentAmountILS: contract.rentAmountILS, paymentFrequency: contract.paymentFrequency, paymentCount: contract.paymentCount,
@@ -64,7 +69,15 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
     for (const row of rows) {
       await syncChargeLedger(tx, { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId });
     }
-    return rows;
+    // Charge issuance stays a manual decision, but once a charge exists, money
+    // the tenant already paid before it existed to absorb — e.g. a cash
+    // deposit or a cleared cheque with no open charge yet — settles it now,
+    // instead of sitting as an unnoticed credit until staff re-check the
+    // account. No-op if there is no such leftover credit.
+    await reconcileTenantCredit(tx, contract.tenantId);
+    if (rows.length === 0) return rows;
+    // Re-read: reconciliation may have just settled some of these in place.
+    return await tx.select().from(rentChargesTable).where(inArray(rentChargesTable.id, rows.map((r) => r.id))).orderBy(asc(rentChargesTable.dueDate));
   });
   if (created.length) await logAction(user, "CREATE", "rent_charge", contractId);
   res.status(201).json(created.map((c) => shape(c)));
@@ -89,7 +102,16 @@ router.post("/rent-charges/late-fees/apply", authMiddleware, async (req, res): P
     for (const row of rows) {
       await syncChargeLedger(tx, { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId });
     }
-    return rows;
+    // A fresh late-fee charge is itself a newly generated charge — reconcile
+    // per affected tenant too (sorted, so concurrent sweeps touching the same
+    // two tenants always lock them in the same order). Ascending sort avoids
+    // a lock-ordering deadlock against another transaction doing the same.
+    for (const tid of [...new Set(rows.map((r) => r.tenantId))].sort((a, b) => a - b)) {
+      await lockTenantReceivables(tx, tid);
+      await reconcileTenantCredit(tx, tid);
+    }
+    if (rows.length === 0) return rows;
+    return await tx.select().from(rentChargesTable).where(inArray(rentChargesTable.id, rows.map((r) => r.id)));
   });
   if (created.length) await logAction(user, "CREATE", "rent_charge");
   res.status(201).json({ asOf, count: created.length, totalFeeILS: created.reduce((s, c) => s + Number(c.amountILS), 0), created: created.map((c) => shape(c)) });
@@ -100,6 +122,14 @@ router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeB
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const updated = await db.transaction(async (tx) => {
+    const [pre] = await tx.select({ tenantId: rentChargesTable.tenantId }).from(rentChargesTable).where(eq(rentChargesTable.id, id));
+    if (!pre) return null;
+    // Serializes against reconcileTenantCredit and the FIFO allocators, which
+    // also read-then-write this same charge's allocatedILS/status for this
+    // tenant — then re-read, so the decision below never acts on a value a
+    // concurrent reconciliation already made stale between the lookup above
+    // and the lock.
+    await lockTenantReceivables(tx, pre.tenantId);
     const [existing] = await tx.select().from(rentChargesTable).where(eq(rentChargesTable.id, id));
     if (!existing) return null;
     const updates: Record<string, unknown> = {};
@@ -125,6 +155,12 @@ router.post("/rent-charges/:id/cancel", authMiddleware, async (req, res): Promis
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const result = await db.transaction(async (tx) => {
+    const [pre] = await tx.select({ tenantId: rentChargesTable.tenantId }).from(rentChargesTable).where(eq(rentChargesTable.id, id));
+    if (!pre) return { notFound: true as const };
+    // Same race as the PATCH handler above: lock, then re-read, so a
+    // concurrent reconciliation can't allocate credit to this charge in the
+    // gap between our first lookup and the lock, unnoticed by the check below.
+    await lockTenantReceivables(tx, pre.tenantId);
     const [existing] = await tx.select().from(rentChargesTable).where(eq(rentChargesTable.id, id));
     if (!existing) return { notFound: true as const };
     if (Number(existing.allocatedILS) > 0.005) return { conflict: true as const };
