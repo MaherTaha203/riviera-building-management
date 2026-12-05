@@ -53,3 +53,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# One-off restore dumps taken before a destructive data operation. They hold
+# real production rows (tenant ids, amounts), so they are kept out of git and
+# live only where the operator stores them.
+.purge-backup/
