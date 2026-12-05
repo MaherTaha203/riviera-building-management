@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
-import { useListContracts, useCreateContract, useUpdateContract, useDeleteContract, useListTenants, useListUnits, useGetExchangeRates, useListDocuments, useCreateDocument, useDeleteDocument } from "@workspace/api-client-react";
+import { useListContracts, useCreateContract, useUpdateContract, useDeleteContract, useListTenants, useListUnits, useGetExchangeRates, useListDocuments, useCreateDocument, useDeleteDocument, useGetContractChargeSchedule } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +28,7 @@ const statusLabels: Record<string, { label: string; variant: "default" | "second
   terminated: { label: "ملغى", variant: "destructive" },
 };
 
-const empty = { tenantId: "", unitId: "", startDate: "", endDate: "", rentAmount: "", currency: "ILS", exchangeRate: "1", paymentFrequency: "monthly", notes: "", depositAmount: "", paymentCount: "", paymentMethod: "", additionalTerms: "" };
+const empty = { tenantId: "", unitId: "", startDate: "", endDate: "", rentAmount: "", currency: "ILS", exchangeRate: "1", paymentFrequency: "monthly", rentBasis: "per_period", notes: "", depositAmount: "", paymentCount: "", paymentMethod: "", additionalTerms: "" };
 
 const payMethodLabels: Record<string, string> = { cash: "نقداً", cheque: "شيك", bank_transfer: "تحويل بنكي" };
 
@@ -144,6 +144,26 @@ export default function Contracts() {
 
   const amountILS = Number(form.rentAmount) * Number(form.exchangeRate);
 
+  // What the server WILL charge for this draft, asked of the server itself.
+  // The division rule for an annual amount lives in one place only (the
+  // receivables lib); re-deriving it here would create a second definition of
+  // the same money, and a form that quietly disagrees with generation is how
+  // the 48,000-a-month contract came about in the first place.
+  const canPreview = !!form.startDate && !!form.endDate && Number(form.rentAmount) > 0;
+  const { data: schedule } = useGetContractChargeSchedule(
+    {
+      startDate: form.startDate,
+      endDate: form.endDate,
+      rentAmountILS: amountILS,
+      paymentFrequency: form.paymentFrequency as never,
+      paymentCount: form.paymentCount !== "" ? Number(form.paymentCount) : null,
+      rentBasis: form.rentBasis as never,
+    },
+    { query: { enabled: open && canPreview } } as any,
+  );
+  const perPeriodILS = schedule?.periods?.[0]?.amountILS ?? null;
+  const lastPeriodILS = schedule?.periods?.length ? schedule.periods[schedule.periods.length - 1].amountILS : null;
+
   const openNew = () => { setEditing(null); setForm({ ...empty }); reset(); setOpen(true); };
   const openEdit = (c: any) => {
     setEditing(c.id);
@@ -152,6 +172,7 @@ export default function Contracts() {
       startDate: c.startDate, endDate: c.endDate,
       rentAmount: String(c.rentAmount), currency: c.currency,
       exchangeRate: String(c.exchangeRate), paymentFrequency: c.paymentFrequency,
+      rentBasis: (c as any).rentBasis ?? "per_period",
       notes: c.notes ?? "",
       depositAmount: c.depositAmount != null ? String(c.depositAmount) : "",
       paymentCount: c.paymentCount != null ? String(c.paymentCount) : "",
@@ -373,17 +394,54 @@ export default function Contracts() {
             {form.currency !== "ILS" && (
               <p className="text-sm text-muted-foreground ltr-nums">المبلغ بالشيقل: {formatAmount(amountILS, "ILS")}</p>
             )}
-            <div>
-              <Label>دورية الدفع</Label>
-              <Select value={form.paymentFrequency} onValueChange={v => setForm(f => ({ ...f, paymentFrequency: v }))}>
-                <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="monthly">شهري</SelectItem>
-                  <SelectItem value="quarterly">ربع سنوي</SelectItem>
-                  <SelectItem value="annually">سنوي</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label>دورية الدفع</Label>
+                <Select value={form.paymentFrequency} onValueChange={v => setForm(f => ({ ...f, paymentFrequency: v }))}>
+                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="monthly">شهري</SelectItem>
+                    <SelectItem value="quarterly">ربع سنوي</SelectItem>
+                    <SelectItem value="annually">سنوي</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>المبلغ المُدخَل يمثّل</Label>
+                <Select value={form.rentBasis} onValueChange={v => setForm(f => ({ ...f, rentBasis: v }))}>
+                  <SelectTrigger className="mt-1" data-testid="select-rent-basis"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="per_period">إيجار الفترة الواحدة</SelectItem>
+                    <SelectItem value="annual">إيجار كامل مدة العقد (يُقسَّم)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
+            {/* The one line that makes the meaning of the amount visible before
+                it is saved, computed by the server that will generate the
+                charges — not re-derived here. */}
+            {canPreview && schedule != null && (
+              <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="text-schedule-preview">
+                {schedule.totalPeriods === 0 ? (
+                  <span className="text-amber-700">لن يُولَّد أي استحقاق — راجع التواريخ وعدد الدفعات.</span>
+                ) : form.rentBasis === "annual" ? (
+                  <>
+                    <span className="font-medium">سيُقسَّم المبلغ على {schedule.totalPeriods} فترة:</span>{" "}
+                    <span className="ltr-nums">{formatAmount(perPeriodILS ?? 0, "ILS")}</span> لكل فترة
+                    {lastPeriodILS != null && perPeriodILS != null && Math.abs(lastPeriodILS - perPeriodILS) >= 0.005 && (
+                      <> (والأخيرة <span className="ltr-nums">{formatAmount(lastPeriodILS, "ILS")}</span> لاستيعاب الكسور)</>
+                    )}
+                    {" — "}الإجمالي <span className="ltr-nums">{formatAmount(schedule.totalILS, "ILS")}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium">{schedule.totalPeriods} فترة</span> ×{" "}
+                    <span className="ltr-nums">{formatAmount(perPeriodILS ?? 0, "ILS")}</span>
+                    {" — "}الإجمالي <span className="ltr-nums">{formatAmount(schedule.totalILS, "ILS")}</span>
+                  </>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div><Label>مبلغ التأمين</Label><Input type="number" value={form.depositAmount} onChange={e => setForm(f => ({ ...f, depositAmount: e.target.value }))} className="mt-1 ltr-nums" /></div>
               <div><Label>عدد الدفعات</Label><Input type="number" value={form.paymentCount} onChange={e => setForm(f => ({ ...f, paymentCount: e.target.value }))} className="mt-1 ltr-nums" /></div>

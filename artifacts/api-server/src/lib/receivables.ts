@@ -55,7 +55,22 @@ interface ContractLike {
   rentAmountILS: string | number;
   paymentFrequency: string;
   paymentCount?: number | null;
+  /** 'per_period' (default) | 'annual' — see contractChargeSchedule. */
+  rentBasis?: string | null;
   status?: string;
+}
+
+/** The shape the schedule needs: no id, so it can be computed for an unsaved contract. */
+export type ScheduleInput = Pick<
+  ContractLike,
+  "startDate" | "endDate" | "rentAmountILS" | "paymentFrequency" | "paymentCount" | "rentBasis"
+>;
+
+export interface ChargePeriod {
+  periodStart: string;
+  periodEnd: string;
+  /** What this period costs, already resolved from the contract's rent basis. */
+  amountILS: number;
 }
 
 /**
@@ -91,33 +106,91 @@ export function enumerateChargePeriods(
 }
 
 /**
+ * The contract's charge schedule up to `upToDate`: every payment period with
+ * the amount that period costs. THE one definition of what a tenant is charged,
+ * shared by generation, the un-accrued warning and the over-accrual warning, so
+ * none of them can disagree about what a period should cost.
+ *
+ * The amount depends on what the contract's recorded rent MEANS (rent_basis):
+ *
+ *   'per_period' — it is the rent for one period: every period costs it.
+ *   'annual'     — it is the rent for the whole contract term: divide it across
+ *                  the term's payment periods. A one-year monthly contract of
+ *                  61,200 charges 5,100 a month; the same amount quarterly
+ *                  charges 15,300; a six-month monthly contract divides by 6.
+ *
+ * Division is over the periods of the FULL term, never over the slice up to
+ * `upToDate` — otherwise the amount of a period would depend on the day it
+ * happened to be generated, and generating month by month would charge the
+ * whole year's rent every month. The remainder of an amount that does not
+ * divide evenly lands on the last period of the term, so the periods always
+ * sum to exactly the recorded amount instead of losing agorot to rounding.
+ *
+ * Pure: reads nothing, writes nothing, needs no contract id.
+ */
+export function contractChargeSchedule(contract: ScheduleInput, upToDate: string): ChargePeriod[] {
+  // Enumerate the full term, so period amounts never depend on `upToDate`.
+  const term = enumerateChargePeriods(contract, contract.endDate);
+  const total = round2(Number(contract.rentAmountILS));
+  const n = term.length;
+
+  let amountOf: (index: number) => number;
+  if (contract.rentBasis === "annual" && n > 0) {
+    // Floor the even share so the last period absorbs the remainder rather
+    // than the total overshooting.
+    const share = Math.floor((total / n) * 100) / 100;
+    amountOf = (i) => (i === n - 1 ? round2(total - share * (n - 1)) : share);
+  } else {
+    amountOf = () => total;
+  }
+
+  return term
+    .map((p, i) => ({ ...p, amountILS: amountOf(i) }))
+    .filter((p) => p.periodStart <= upToDate);
+}
+
+/**
  * Generate rent charges for a contract, one per payment period, from its start
  * up to `upToDate` (and never past the contract end or its paymentCount). Each
- * charge is the contract's rent for that period. Idempotent: a period that
- * already has a charge is skipped (unique contract_id+period_start). Returns the
- * charges actually created.
+ * charge is what that period costs under the contract's rent basis — see
+ * contractChargeSchedule. Returns the charges actually created.
+ *
+ * Idempotent: a period that already has a LIVE charge is skipped. The caller
+ * holds the tenant receivables lock (every caller does — see
+ * lockTenantReceivables), which is what makes reading the existing periods and
+ * then inserting race-free; the partial unique index on rent_charges is the
+ * backstop, and it deliberately ignores cancelled rows so a voided period can
+ * be generated again.
  */
 export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null) {
-  const amount = String(contract.rentAmountILS);
-  const created: Array<typeof rentChargesTable.$inferSelect> = [];
+  const schedule = contractChargeSchedule(contract, upToDate);
+  if (schedule.length === 0) return [];
 
-  for (const { periodStart, periodEnd } of enumerateChargePeriods(contract, upToDate)) {
-    const [row] = await tx
-      .insert(rentChargesTable)
-      .values({
-        contractId: contract.id,
-        tenantId: contract.tenantId,
-        periodStart,
-        periodEnd,
-        dueDate: periodStart,
-        amountILS: amount,
-        createdBy: createdBy ?? null,
-      })
-      .onConflictDoNothing({ target: [rentChargesTable.contractId, rentChargesTable.periodStart, rentChargesTable.kind] })
-      .returning();
-    if (row) created.push(row);
-  }
-  return created;
+  const live = await tx
+    .select({ periodStart: rentChargesTable.periodStart })
+    .from(rentChargesTable)
+    .where(and(
+      eq(rentChargesTable.contractId, contract.id),
+      eq(rentChargesTable.kind, "rent"),
+      ne(rentChargesTable.status, "cancelled"),
+    ));
+  const taken = new Set(live.map((r) => r.periodStart));
+
+  const pending = schedule.filter((p) => !taken.has(p.periodStart));
+  if (pending.length === 0) return [];
+
+  return await tx
+    .insert(rentChargesTable)
+    .values(pending.map((p) => ({
+      contractId: contract.id,
+      tenantId: contract.tenantId,
+      periodStart: p.periodStart,
+      periodEnd: p.periodEnd,
+      dueDate: p.periodStart,
+      amountILS: String(p.amountILS),
+      createdBy: createdBy ?? null,
+    })))
+    .returning();
 }
 
 /** Σ (amount − allocated) over a tenant's non-cancelled charges (what they owe). */

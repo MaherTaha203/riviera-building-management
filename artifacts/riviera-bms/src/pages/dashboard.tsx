@@ -161,6 +161,12 @@ export default function Dashboard() {
                       {Number(s.unaccruedRentILS ?? 0) > 0.005 && (
                         <> · <span className="text-amber-600 font-medium ltr-nums">{formatAmount(Number(s.unaccruedRentILS), "ILS")}</span> بلا استحقاقات</>
                       )}
+                      {/* Over-accrual is inside the headline figure above and
+                          inflates it, so it is shown in the same place rather
+                          than left to be discovered on a tenant's statement. */}
+                      {Number((s as any).overAccruedRentILS ?? 0) > 0.005 && (
+                        <> · <span className="text-rose-600 font-medium ltr-nums">{formatAmount(Number((s as any).overAccruedRentILS), "ILS")}</span> تحميل زائد</>
+                      )}
                     </>,
                     <Sk className="h-3 w-32" />)}
                 </div>

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ContractMissingCharges } from './contractMissingCharges';
+import type { ContractOverAccrued } from './contractOverAccrued';
 import type { ExpiringContract } from './expiringContract';
 import type { NoticesCounts } from './noticesCounts';
 import type { OverdueTenant } from './overdueTenant';
@@ -16,5 +17,6 @@ export interface Notices {
   expiringContracts: ExpiringContract[];
   overdueTenants: OverdueTenant[];
   contractsMissingCharges: ContractMissingCharges[];
+  contractsOverAccrued: ContractOverAccrued[];
   counts: NoticesCounts;
 }

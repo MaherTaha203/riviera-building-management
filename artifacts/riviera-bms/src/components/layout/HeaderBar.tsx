@@ -10,7 +10,7 @@ import { pmark } from "@/lib/perf";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  Search, Bell, Users, Home, FileText, Receipt, CreditCard, Files, Landmark, Menu, CalendarClock,
+  Search, Bell, Users, Home, FileText, Receipt, CreditCard, Files, Landmark, Menu, CalendarClock, AlertTriangle,
 } from "lucide-react";
 import { formatDate } from "@/lib/format";
 
@@ -190,6 +190,12 @@ export function useNotices(): { notices: Notice[]; failed: boolean } {
           break;
         case "charges_missing":
           out.push({ key: `cm${n.refId}`, icon: CalendarClock, path: "/receivables", tone: "warn", text: `عقد ${n.num} — فترات بلا استحقاقات`, detail: `${n.name ?? ""} — لم يُولَّد ما قيمته ${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS` });
+          break;
+        // The opposite error, and the dangerous direction: a charge asking for
+        // more than its period costs overstates what the tenant owes, so it is
+        // flagged as a problem, not a reminder.
+        case "charges_over":
+          out.push({ key: `co${n.refId}`, icon: AlertTriangle, path: "/receivables", tone: "danger", text: `عقد ${n.num} — تحميل زائد على المستأجر`, detail: `${n.name ?? ""} — ${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS فوق قيمة الفترات` });
           break;
       }
     }

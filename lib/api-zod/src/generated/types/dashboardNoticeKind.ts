@@ -15,4 +15,5 @@ export const DashboardNoticeKind = {
   cheque_bounced: 'cheque_bounced',
   tenant_overdue: 'tenant_overdue',
   charges_missing: 'charges_missing',
+  charges_over: 'charges_over',
 } as const;

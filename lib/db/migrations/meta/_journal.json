@@ -71,6 +71,13 @@
       "when": 1796456016355,
       "tag": "0009_cheque_voucher_links",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796476208927,
+      "tag": "0010_rent_basis_and_live_period_uq",
+      "breakpoints": true
     }
   ]
 }
