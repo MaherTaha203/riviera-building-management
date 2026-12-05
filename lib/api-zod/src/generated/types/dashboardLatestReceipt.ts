@@ -5,6 +5,7 @@
  * Riviera Building Management System API
  * OpenAPI spec version: 0.1.0
  */
+import type { DashboardLatestReceiptChequeStatus } from './dashboardLatestReceiptChequeStatus';
 
 export interface DashboardLatestReceipt {
   id: number;
@@ -13,4 +14,9 @@ export interface DashboardLatestReceipt {
   payerName: string;
   amountILS: number;
   paymentMethod: string;
+  /**
+     * Set only for a cheque-method voucher — its linked cheque's current status.
+     * @nullable
+     */
+  chequeStatus?: DashboardLatestReceiptChequeStatus;
 }

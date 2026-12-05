@@ -93,6 +93,21 @@ export interface ActivityItem {
   createdAt: string;
 }
 
+/**
+ * Set only for a cheque-method voucher — its linked cheque's current status.
+ * @nullable
+ */
+export type DashboardLatestReceiptChequeStatus = typeof DashboardLatestReceiptChequeStatus[keyof typeof DashboardLatestReceiptChequeStatus] | null;
+
+
+export const DashboardLatestReceiptChequeStatus = {
+  pending: 'pending',
+  deposited: 'deposited',
+  cleared: 'cleared',
+  bounced: 'bounced',
+  cancelled: 'cancelled',
+} as const;
+
 export interface DashboardLatestReceipt {
   id: number;
   voucherNumber: string;
@@ -100,6 +115,11 @@ export interface DashboardLatestReceipt {
   payerName: string;
   amountILS: number;
   paymentMethod: string;
+  /**
+     * Set only for a cheque-method voucher — its linked cheque's current status.
+     * @nullable
+     */
+  chequeStatus?: DashboardLatestReceiptChequeStatus;
 }
 
 export type DashboardNoticeKind = typeof DashboardNoticeKind[keyof typeof DashboardNoticeKind];
@@ -483,6 +503,21 @@ export const ReceiptVoucherPaymentMethod = {
   cheque: 'cheque',
 } as const;
 
+/**
+ * The linked cheque's current status. The receivable this voucher represents settles only once this reaches "cleared" (settle-on-clear).
+ * @nullable
+ */
+export type ReceiptVoucherChequeStatus = typeof ReceiptVoucherChequeStatus[keyof typeof ReceiptVoucherChequeStatus] | null;
+
+
+export const ReceiptVoucherChequeStatus = {
+  pending: 'pending',
+  deposited: 'deposited',
+  cleared: 'cleared',
+  bounced: 'bounced',
+  cancelled: 'cancelled',
+} as const;
+
 export interface ReceiptVoucher {
   id: number;
   voucherNumber: string;
@@ -522,6 +557,16 @@ export interface ReceiptVoucher {
   /** @nullable */
   notes?: string | null;
   createdAt?: string;
+  /**
+     * The cheque auto-created for this voucher, when paymentMethod is "cheque".
+     * @nullable
+     */
+  chequeId?: number | null;
+  /**
+     * The linked cheque's current status. The receivable this voucher represents settles only once this reaches "cleared" (settle-on-clear).
+     * @nullable
+     */
+  chequeStatus?: ReceiptVoucherChequeStatus;
 }
 
 export type ReceiptVoucherInputCurrency = typeof ReceiptVoucherInputCurrency[keyof typeof ReceiptVoucherInputCurrency];
@@ -591,6 +636,10 @@ export const ReceiptVoucherUpdatePaymentMethod = {
 export interface ReceiptVoucherUpdate {
   date?: string;
   payerName?: string;
+  /** @nullable */
+  tenantId?: number | null;
+  /** @nullable */
+  contractId?: number | null;
   amount?: number;
   currency?: ReceiptVoucherUpdateCurrency;
   exchangeRate?: number;
@@ -630,6 +679,21 @@ export const PaymentVoucherPaymentMethod = {
   cheque: 'cheque',
 } as const;
 
+/**
+ * The linked cheque's current status. The bank debit this voucher represents posts only once this reaches "cleared" (settle-on-clear).
+ * @nullable
+ */
+export type PaymentVoucherChequeStatus = typeof PaymentVoucherChequeStatus[keyof typeof PaymentVoucherChequeStatus] | null;
+
+
+export const PaymentVoucherChequeStatus = {
+  pending: 'pending',
+  deposited: 'deposited',
+  cleared: 'cleared',
+  bounced: 'bounced',
+  cancelled: 'cancelled',
+} as const;
+
 export interface PaymentVoucher {
   id: number;
   voucherNumber: string;
@@ -654,6 +718,16 @@ export interface PaymentVoucher {
   /** @nullable */
   notes?: string | null;
   createdAt?: string;
+  /**
+     * The cheque auto-created for this voucher, when paymentMethod is "cheque".
+     * @nullable
+     */
+  chequeId?: number | null;
+  /**
+     * The linked cheque's current status. The bank debit this voucher represents posts only once this reaches "cleared" (settle-on-clear).
+     * @nullable
+     */
+  chequeStatus?: PaymentVoucherChequeStatus;
 }
 
 export type PaymentVoucherInputCurrency = typeof PaymentVoucherInputCurrency[keyof typeof PaymentVoucherInputCurrency];
@@ -861,6 +935,21 @@ export interface Cheque {
   bankAccountId?: number | null;
   /** @nullable */
   tenantName?: string | null;
+  /**
+     * The receipt voucher this cheque was auto-created from, if any. A linked cheque's amount/currency/type/tenant are locked — correct them on the voucher, not here (see ChequeUpdate).
+     * @nullable
+     */
+  receiptVoucherId?: number | null;
+  /**
+     * The payment voucher this cheque was auto-created from, if any.
+     * @nullable
+     */
+  paymentVoucherId?: number | null;
+  /**
+     * The linked receipt/payment voucher's number, if any.
+     * @nullable
+     */
+  voucherNumber?: string | null;
   /** @nullable */
   notes?: string | null;
   createdAt?: string;
@@ -953,6 +1042,102 @@ export interface ChequeUpdate {
   bankAccountId?: number | null;
 }
 
+export type LegacyUnlinkedReceiptVoucherVoucherType = typeof LegacyUnlinkedReceiptVoucherVoucherType[keyof typeof LegacyUnlinkedReceiptVoucherVoucherType];
+
+
+export const LegacyUnlinkedReceiptVoucherVoucherType = {
+  receipt: 'receipt',
+} as const;
+
+export interface LegacyUnlinkedReceiptVoucher {
+  id: number;
+  voucherNumber: string;
+  date: string;
+  payerName: string;
+  /** @nullable */
+  tenantId?: number | null;
+  /** @nullable */
+  tenantName?: string | null;
+  amountILS: number;
+  /** @nullable */
+  chequeNumber?: string | null;
+  /** @nullable */
+  bankName?: string | null;
+  /** @nullable */
+  chequeDate?: string | null;
+  /** @nullable */
+  dueDate?: string | null;
+  voucherType: LegacyUnlinkedReceiptVoucherVoucherType;
+}
+
+export type LegacyUnlinkedPaymentVoucherVoucherType = typeof LegacyUnlinkedPaymentVoucherVoucherType[keyof typeof LegacyUnlinkedPaymentVoucherVoucherType];
+
+
+export const LegacyUnlinkedPaymentVoucherVoucherType = {
+  payment: 'payment',
+} as const;
+
+export interface LegacyUnlinkedPaymentVoucher {
+  id: number;
+  voucherNumber: string;
+  date: string;
+  beneficiaryName: string;
+  amountILS: number;
+  /** @nullable */
+  chequeNumber?: string | null;
+  /** @nullable */
+  bankName?: string | null;
+  /** @nullable */
+  chequeDate?: string | null;
+  /** @nullable */
+  dueDate?: string | null;
+  voucherType: LegacyUnlinkedPaymentVoucherVoucherType;
+}
+
+/**
+ * Cheque-method receipt/payment vouchers recorded before the cheque↔voucher link existed, with no linked cheque row yet — candidates for /cheques/legacy-link.
+ */
+export interface LegacyUnlinkedChequesResult {
+  receipts: LegacyUnlinkedReceiptVoucher[];
+  payments: LegacyUnlinkedPaymentVoucher[];
+}
+
+export type LegacyLinkChequeInputVoucherType = typeof LegacyLinkChequeInputVoucherType[keyof typeof LegacyLinkChequeInputVoucherType];
+
+
+export const LegacyLinkChequeInputVoucherType = {
+  receipt: 'receipt',
+  payment: 'payment',
+} as const;
+
+/**
+ * Backfills a cheque row for a legacy cheque-method voucher that has genuinely already cleared at the bank — only the missing bank-balance and ledger effect is posted (the receivable/payable side was already recognized when the voucher was first saved, under the pre-redesign flow). Use only for a cheque confirmed cleared; one still outstanding needs a manual correcting entry instead.
+ */
+export interface LegacyLinkChequeInput {
+  voucherType: LegacyLinkChequeInputVoucherType;
+  voucherId: number;
+  /**
+     * Settlement account to use; defaults to the voucher's own bankAccountId if set.
+     * @nullable
+     */
+  bankAccountId?: number | null;
+}
+
+/**
+ * Set only for a cheque-method voucher: its linked cheque's status. While not "cleared" this entry's debit/credit is zeroed (shown pending — "قيد التحصيل" / "قيد الصرف" — the balance stays open).
+ * @nullable
+ */
+export type AccountStatementEntryChequeStatus = typeof AccountStatementEntryChequeStatus[keyof typeof AccountStatementEntryChequeStatus] | null;
+
+
+export const AccountStatementEntryChequeStatus = {
+  pending: 'pending',
+  deposited: 'deposited',
+  cleared: 'cleared',
+  bounced: 'bounced',
+  cancelled: 'cancelled',
+} as const;
+
 export interface AccountStatementEntry {
   id: number;
   date: string;
@@ -962,6 +1147,11 @@ export interface AccountStatementEntry {
   balance: number;
   referenceType: string;
   referenceId: number;
+  /**
+     * Set only for a cheque-method voucher: its linked cheque's status. While not "cleared" this entry's debit/credit is zeroed (shown pending — "قيد التحصيل" / "قيد الصرف" — the balance stays open).
+     * @nullable
+     */
+  chequeStatus?: AccountStatementEntryChequeStatus;
 }
 
 export interface AccountStatementResult {

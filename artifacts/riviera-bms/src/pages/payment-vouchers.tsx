@@ -50,6 +50,11 @@ const payMethodLabels: Record<string, string> = {
 
 const categories = ["رواتب", "صيانة", "خدمات", "ضرائب", "تأمين", "كهرباء", "ماء", "نظافة", "أخرى"];
 
+// Settle-on-clear redesign: a cheque payment's bank-balance effect posts only
+// once its auto-created cheque actually clears — mirrored here as a badge.
+const chequeStatusLabels: Record<string, string> = { pending: "قيد الصرف", deposited: "قيد الصرف", cleared: "مصروف", bounced: "مرتجع", cancelled: "ملغى" };
+const chequeStatusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = { pending: "secondary", deposited: "secondary", cleared: "default", bounced: "destructive", cancelled: "outline" };
+
 export default function PaymentVouchers() {
   const { data: vouchers = [], isLoading } = useListPaymentVouchers();
   const { data: rates } = useGetExchangeRates();
@@ -63,6 +68,10 @@ export default function PaymentVouchers() {
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
+  // Locked once the linked cheque has actually cleared or bounced (settled) —
+  // amount/currency/payment-method must then be corrected via a new voucher,
+  // matching the server-side guard in paymentVouchers.ts's PATCH.
+  const [editingLocked, setEditingLocked] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...emptyForm });
 
@@ -88,6 +97,7 @@ export default function PaymentVouchers() {
 
   const openNew = () => {
     setEditing(null);
+    setEditingLocked(false);
     setForm({ ...emptyForm });
     reset();
     setOpen(true);
@@ -95,6 +105,7 @@ export default function PaymentVouchers() {
 
   const openEdit = (v: any) => {
     setEditing(v.id);
+    setEditingLocked(v.chequeStatus != null && v.chequeStatus !== "pending");
     setForm({
       date: v.date,
       beneficiaryName: v.beneficiaryName,
@@ -119,12 +130,19 @@ export default function PaymentVouchers() {
 
   const handleSave = async () => {
     const isTransfer = form.paymentMethod === "bank_transfer";
+    const isCheque = form.paymentMethod === "cheque";
+    // A cheque payment needs the same four physical-cheque fields the server
+    // requires to create its linked cheque row (lib/bank.ts's missingChequeFields).
     if (!validate({
       date: !form.date ? "التاريخ مطلوب" : "",
       beneficiaryName: !form.beneficiaryName.trim() ? "اسم المستفيد مطلوب" : "",
       amount: !(Number(form.amount) > 0) ? "أدخل مبلغاً أكبر من صفر" : "",
       category: !form.category.trim() ? "البند مطلوب" : "",
       bankAccountId: isTransfer && !form.bankAccountId ? "اختر الحساب البنكي" : "",
+      chequeNumber: isCheque && !form.chequeNumber.trim() ? "رقم الشيك مطلوب" : "",
+      bankName: isCheque && !form.bankName.trim() ? "بنك الساحب مطلوب" : "",
+      chequeDate: isCheque && !form.chequeDate ? "تاريخ الشيك مطلوب" : "",
+      dueDate: isCheque && !form.dueDate ? "تاريخ الاستحقاق مطلوب" : "",
     })) {
       toast({ title: "يرجى إكمال الحقول المطلوبة", variant: "destructive" });
       return;
@@ -132,25 +150,36 @@ export default function PaymentVouchers() {
     // A bank_transfer payment draws money from a chosen account (by id); mirror
     // its name into bankName for display. Otherwise keep the free-text bankName.
     const selectedBank = (bankAccounts as any[]).find(b => String(b.id) === form.bankAccountId);
-    const payload = {
-      ...form,
-      amount: Number(form.amount),
-      exchangeRate: Number(form.exchangeRate),
-      amountILS,
-      bankAccountId: isTransfer && form.bankAccountId ? Number(form.bankAccountId) : undefined,
-      chequeNumber: form.chequeNumber || undefined,
-      bankName: (isTransfer ? selectedBank?.bankName : form.bankName) || undefined,
-      chequeDate: form.chequeDate || undefined,
-      dueDate: form.dueDate || undefined,
+    const payload: Record<string, unknown> = {
+      date: form.date,
+      beneficiaryName: form.beneficiaryName,
+      category: form.category,
+      // A cheque's settlement account (ours, debited on clearing) is
+      // collected here too — distinct from bankName below, the DRAWER's bank.
+      bankAccountId: (isTransfer || isCheque) && form.bankAccountId ? Number(form.bankAccountId) : undefined,
+      chequeNumber: isCheque ? (form.chequeNumber || undefined) : undefined,
+      bankName: isCheque ? (form.bankName || undefined) : (isTransfer ? selectedBank?.bankName : undefined),
+      chequeDate: isCheque ? (form.chequeDate || undefined) : undefined,
+      dueDate: isCheque ? (form.dueDate || undefined) : undefined,
       notes: form.notes || undefined,
-    } as any;
+    };
+    // Once the linked cheque has actually cleared/bounced, these fields are
+    // locked server-side — omit them so re-saving unrelated fields (e.g.
+    // notes) never trips that guard (the inputs are disabled too; see below).
+    if (!editingLocked) {
+      payload.paymentMethod = form.paymentMethod;
+      payload.amount = Number(form.amount);
+      payload.currency = form.currency;
+      payload.exchangeRate = Number(form.exchangeRate);
+      payload.amountILS = amountILS;
+    }
 
     try {
       if (editing) {
-        await update.mutateAsync({ id: editing, data: payload });
+        await update.mutateAsync({ id: editing, data: payload as any });
         toast({ title: "تم التحديث" });
       } else {
-        await create.mutateAsync({ data: payload });
+        await create.mutateAsync({ data: payload as any });
         toast({ title: "تم إصدار سند الصرف" });
       }
       invalidateFinancial(qc);
@@ -240,13 +269,22 @@ export default function PaymentVouchers() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((v: any) => (
+              {filtered.map((v: any) => {
+                const chequeLocked = v.chequeStatus != null && v.chequeStatus !== "pending";
+                return (
                 <TableRow key={v.id}>
                   <TableCell className="font-mono text-sm ltr-nums">{v.voucherNumber}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                   <TableCell>{v.beneficiaryName}</TableCell>
                   <TableCell><Badge variant="outline">{v.category}</Badge></TableCell>
-                  <TableCell>{payMethodLabels[v.paymentMethod] ?? v.paymentMethod}</TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-1">
+                      <span>{payMethodLabels[v.paymentMethod] ?? v.paymentMethod}</span>
+                      {v.chequeStatus != null && (
+                        <Badge variant={chequeStatusColors[v.chequeStatus] ?? "outline"}>{chequeStatusLabels[v.chequeStatus] ?? v.chequeStatus}</Badge>
+                      )}
+                    </div>
+                  </TableCell>
                   <TableCell className="ltr-nums font-semibold text-rose-600">{formatAmount(v.amountILS, "ILS")}</TableCell>
                   <TableCell className="text-muted-foreground text-sm">{v.notes ?? "—"}</TableCell>
                   <TableCell>
@@ -257,13 +295,19 @@ export default function PaymentVouchers() {
                       <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>
                         <Pencil size={14} />
                       </Button>
-                      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(v.id)}>
+                      <Button
+                        size="sm" variant="ghost" className="text-destructive"
+                        title={chequeLocked ? "تعذّر الحذف: الشيك المرتبط تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" : "حذف"}
+                        disabled={chequeLocked}
+                        onClick={() => setDeleteId(v.id)}
+                      >
                         <Trash2 size={14} />
                       </Button>
                     </div>
                   </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
               {vouchers.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={8} className="text-center py-12">
@@ -287,6 +331,11 @@ export default function PaymentVouchers() {
           <DialogHeader>
             <DialogTitle>{editing ? "تعديل سند الصرف" : "إصدار سند صرف جديد"}</DialogTitle>
           </DialogHeader>
+          {editingLocked && (
+            <p className="text-xs rounded-md bg-muted px-3 py-2 text-muted-foreground">
+              الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً — لا يمكن تعديل المبلغ أو العملة أو طريقة الدفع؛ صحّح ذلك بسند جديد. التاريخ والملاحظات وتفاصيل الشيك تبقى قابلة للتعديل.
+            </p>
+          )}
           <div className="grid gap-3 py-2 max-h-[60vh] overflow-y-auto">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -296,7 +345,7 @@ export default function PaymentVouchers() {
               </div>
               <div>
                 <Label>طريقة الدفع *</Label>
-                <Select value={form.paymentMethod} onValueChange={v => setForm(f => ({ ...f, paymentMethod: v }))}>
+                <Select value={form.paymentMethod} onValueChange={v => setForm(f => ({ ...f, paymentMethod: v }))} disabled={editingLocked}>
                   <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(payMethodLabels).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
@@ -324,7 +373,7 @@ export default function PaymentVouchers() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label>العملة *</Label>
-                <Select value={form.currency} onValueChange={c => setForm(f => ({ ...f, currency: c, exchangeRate: String(rateForCurrency(c)) }))}>
+                <Select value={form.currency} onValueChange={c => setForm(f => ({ ...f, currency: c, exchangeRate: String(rateForCurrency(c)) }))} disabled={editingLocked}>
                   <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ILS">₪ ILS</SelectItem>
@@ -335,12 +384,12 @@ export default function PaymentVouchers() {
               </div>
               <div>
                 <Label>المبلغ *</Label>
-                <Input id="amount" type="number" value={form.amount} onChange={e => { setForm(f => ({ ...f, amount: e.target.value })); clear("amount"); }} aria-invalid={!!errors.amount} className={`mt-1 ltr-nums ${errors.amount ? "border-destructive" : ""}`} />
+                <Input id="amount" type="number" disabled={editingLocked} value={form.amount} onChange={e => { setForm(f => ({ ...f, amount: e.target.value })); clear("amount"); }} aria-invalid={!!errors.amount} className={`mt-1 ltr-nums ${errors.amount ? "border-destructive" : ""}`} />
                 <FieldError msg={errors.amount} />
               </div>
               <div>
                 <Label>سعر الصرف</Label>
-                <Input type="number" step="0.0001" value={form.exchangeRate} onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value }))} className="mt-1 ltr-nums" />
+                <Input type="number" step="0.0001" disabled={editingLocked} value={form.exchangeRate} onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value }))} className="mt-1 ltr-nums" />
               </div>
             </div>
             {form.currency !== "ILS" && (
@@ -363,11 +412,24 @@ export default function PaymentVouchers() {
             )}
             {form.paymentMethod === "cheque" && (
               <div className="grid gap-3 p-3 border rounded-lg">
+                <p className="text-sm font-medium">
+                  بيانات الشيك — لن يُخصم من رصيد البنك إلا عند صرف الشيك فعلياً من صفحة الشيكات
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div><Label>رقم الشيك</Label><Input value={form.chequeNumber} onChange={e => setForm(f => ({ ...f, chequeNumber: e.target.value }))} className="mt-1 ltr-nums" /></div>
-                  <div><Label>البنك</Label><Input value={form.bankName} onChange={e => setForm(f => ({ ...f, bankName: e.target.value }))} className="mt-1" /></div>
-                  <div><Label>تاريخ الشيك</Label><SmartDateInput value={form.chequeDate} onChange={v => setForm(f => ({ ...f, chequeDate: v }))} className="mt-1" /></div>
-                  <div><Label>تاريخ الاستحقاق</Label><SmartDateInput value={form.dueDate} onChange={v => setForm(f => ({ ...f, dueDate: v }))} className="mt-1" /></div>
+                  <div><Label>رقم الشيك *</Label><Input value={form.chequeNumber} onChange={e => { setForm(f => ({ ...f, chequeNumber: e.target.value })); clear("chequeNumber"); }} aria-invalid={!!errors.chequeNumber} className={`mt-1 ltr-nums ${errors.chequeNumber ? "border-destructive" : ""}`} /><FieldError msg={errors.chequeNumber} /></div>
+                  <div><Label>بنك الساحب *</Label><Input value={form.bankName} onChange={e => { setForm(f => ({ ...f, bankName: e.target.value })); clear("bankName"); }} aria-invalid={!!errors.bankName} className={`mt-1 ${errors.bankName ? "border-destructive" : ""}`} /><FieldError msg={errors.bankName} /></div>
+                  <div><Label>تاريخ الشيك *</Label><SmartDateInput value={form.chequeDate} onChange={v => { setForm(f => ({ ...f, chequeDate: v })); clear("chequeDate"); }} className="mt-1" invalid={!!errors.chequeDate} /><FieldError msg={errors.chequeDate} /></div>
+                  <div><Label>تاريخ الاستحقاق *</Label><SmartDateInput value={form.dueDate} onChange={v => { setForm(f => ({ ...f, dueDate: v })); clear("dueDate"); }} className="mt-1" invalid={!!errors.dueDate} /><FieldError msg={errors.dueDate} /></div>
+                </div>
+                <div>
+                  <Label>حساب التسوية (يُخصم عند الصرف)</Label>
+                  <SearchableSelect
+                    className="mt-1"
+                    value={form.bankAccountId}
+                    onChange={v => setForm(f => ({ ...f, bankAccountId: v }))}
+                    options={(bankAccounts as any[]).map((b: any) => ({ value: String(b.id), label: `${b.bankName} — ${b.accountName}` }))}
+                    placeholder="الحساب الذي يُخصم منه عند الصرف (يمكن تحديده لاحقاً من صفحة الشيكات)"
+                  />
                 </div>
               </div>
             )}

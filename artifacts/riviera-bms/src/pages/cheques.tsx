@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
-import { useListCheques, useCreateCheque, useUpdateCheque, useDeleteCheque, useListTenants, useGetExchangeRates, useListBankAccounts } from "@workspace/api-client-react";
+import { useListCheques, useCreateCheque, useUpdateCheque, useDeleteCheque, useListTenants, useGetExchangeRates, useListBankAccounts, useListLegacyUnlinkedCheques, useLegacyLinkCheque } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,7 @@ import { invalidateFinancial } from "@/lib/invalidate";
 import { useToast } from "@/hooks/use-toast";
 import { useFormErrors } from "@/lib/useFormErrors";
 import { FieldError } from "@/components/ui/field-error";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Link2 } from "lucide-react";
 import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
 import { ReportTable } from "@/lib/print/documents";
 import { formatAmount, formatDate } from "@/lib/format";
@@ -54,8 +54,31 @@ export default function Cheques() {
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
+  const [editingLinked, setEditingLinked] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...emptyForm });
+
+  // Legacy reconciliation (settle-on-clear redesign): cheque-method vouchers
+  // saved before this cheque↔voucher link existed, with no cheque row yet.
+  const [legacyOpen, setLegacyOpen] = useState(false);
+  const { data: legacy, isLoading: legacyLoading } = useListLegacyUnlinkedCheques();
+  const legacyLink = useLegacyLinkCheque();
+  const [legacyBankAccountId, setLegacyBankAccountId] = useState<Record<string, string>>({});
+  const legacyCount = (legacy?.receipts?.length ?? 0) + (legacy?.payments?.length ?? 0);
+
+  const handleLegacyLink = async (voucherType: "receipt" | "payment", voucherId: number, fallbackBankAccountId: number | null) => {
+    const key = `${voucherType}-${voucherId}`;
+    const chosen = legacyBankAccountId[key] ? Number(legacyBankAccountId[key]) : (fallbackBankAccountId ?? null);
+    if (!chosen) {
+      toast({ title: "اختر حساب التسوية (البنكي) لهذا الشيك أولاً", variant: "destructive" });
+      return;
+    }
+    try {
+      await legacyLink.mutateAsync({ data: { voucherType, voucherId, bankAccountId: chosen } as any });
+      invalidateFinancial(qc);
+      toast({ title: "تم ربط الشيك وتحديث رصيد البنك" });
+    } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
+  };
 
   // Advanced combinable filters (V1.1 §8) — combined with the type buttons above.
   const [view, setView, resetFilters] = usePersistedView("cheques", "filters",
@@ -85,15 +108,29 @@ export default function Cheques() {
       toast({ title: "يرجى إكمال الحقول المطلوبة", variant: "destructive" });
       return;
     }
-    const payload = {
-      ...form,
-      amount: Number(form.amount),
-      exchangeRate: Number(form.exchangeRate),
-      amountILS,
-      tenantId: form.tenantId ? Number(form.tenantId) : null,
+    // A cheque linked to the voucher it was auto-created from locks its
+    // amount/currency/exchangeRate/type/tenant: the voucher is the single
+    // source of truth for those (correct them there instead). Omitting the
+    // keys entirely (not just leaving the fields disabled) keeps the PATCH
+    // payload itself from tripping the server's same guard on an edit that
+    // only touches, say, the settlement account or notes.
+    const payload: Record<string, unknown> = {
+      chequeNumber: form.chequeNumber,
+      bankName: form.bankName,
+      chequeDate: form.chequeDate,
+      dueDate: form.dueDate,
+      drawerName: form.drawerName,
       bankAccountId: form.bankAccountId ? Number(form.bankAccountId) : null,
       notes: form.notes || null,
     };
+    if (!editingLinked) {
+      payload.type = form.type;
+      payload.amount = Number(form.amount);
+      payload.currency = form.currency;
+      payload.exchangeRate = Number(form.exchangeRate);
+      payload.amountILS = amountILS;
+      payload.tenantId = form.tenantId ? Number(form.tenantId) : null;
+    }
     try {
       if (editing != null) {
         await update.mutateAsync({ id: editing, data: payload as any });
@@ -105,12 +142,14 @@ export default function Cheques() {
       invalidateFinancial(qc);
       setOpen(false);
       setEditing(null);
+      setEditingLinked(false);
       setForm({ ...emptyForm });
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };
 
   const openEdit = (c: any) => {
     setEditing(c.id);
+    setEditingLinked(!!(c.receiptVoucherId || c.paymentVoucherId));
     reset();
     setForm({
       chequeNumber: c.chequeNumber ?? "",
@@ -175,7 +214,10 @@ export default function Cheques() {
             exportSpec={{ filename: "cheques", headers: ["رقم الشيك","النوع","الساحب","البنك","تاريخ الاستحقاق","المبلغ (شيكل)","الحالة"],
               getRows: () => filtered.map((c: any) => [c.chequeNumber, c.type, c.drawerName, c.bankName, c.dueDate, Number(c.amountILS), c.status]) }}
           />
-          <Button onClick={() => { setEditing(null); setForm({ ...emptyForm }); reset(); setOpen(true); }} className="flex items-center gap-2"><Plus size={16} />إضافة شيك</Button>
+          <Button variant="outline" onClick={() => setLegacyOpen(true)} className="flex items-center gap-2">
+            <Link2 size={16} />ربط شيكات قديمة{legacyCount > 0 ? ` (${legacyCount})` : ""}
+          </Button>
+          <Button onClick={() => { setEditing(null); setEditingLinked(false); setForm({ ...emptyForm }); reset(); setOpen(true); }} className="flex items-center gap-2"><Plus size={16} />إضافة شيك</Button>
         </div>
       </div>
 
@@ -208,6 +250,7 @@ export default function Cheques() {
                 <TableHead>النوع</TableHead>
                 <TableHead>المسحوب عليه/المستفيد</TableHead>
                 <TableHead>البنك</TableHead>
+                <TableHead>السند المرتبط</TableHead>
                 <TableHead>تاريخ الاستحقاق</TableHead>
                 <TableHead>المبلغ</TableHead>
                 <TableHead>الحالة</TableHead>
@@ -215,12 +258,15 @@ export default function Cheques() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((c: any) => (
+              {filtered.map((c: any) => {
+                const isLinked = !!(c.receiptVoucherId || c.paymentVoucherId);
+                return (
                 <TableRow key={c.id}>
                   <TableCell className="font-mono ltr-nums text-sm">{c.chequeNumber}</TableCell>
                   <TableCell><Badge variant={c.type === "incoming" ? "default" : "outline"}>{typeLabels[c.type]}</Badge></TableCell>
                   <TableCell>{c.drawerName}{c.tenantName ? ` (${c.tenantName})` : ""}</TableCell>
                   <TableCell>{c.bankName}</TableCell>
+                  <TableCell className="font-mono ltr-nums text-xs text-muted-foreground">{c.voucherNumber ?? "—"}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(c.dueDate)}</TableCell>
                   <TableCell className="font-semibold ltr-nums">{formatAmount(c.amountILS, "ILS")}</TableCell>
                   <TableCell><Badge variant={statusColors[c.status] ?? "outline"}>{statusLabels[c.status] ?? c.status}</Badge></TableCell>
@@ -233,12 +279,18 @@ export default function Cheques() {
                         </>
                       )}
                       <Button size="sm" variant="ghost" title="تعديل" onClick={() => openEdit(c)}><Pencil size={14} /></Button>
-                      <Button size="sm" variant="ghost" title="حذف" className="text-destructive" onClick={() => setDeleteId(c.id)}><Trash2 size={14} /></Button>
+                      <Button
+                        size="sm" variant="ghost" className="text-destructive"
+                        title={isLinked ? "لا يمكن حذف شيك مرتبط بسند مباشرة؛ احذف أو عدّل السند الأصلي" : "حذف"}
+                        disabled={isLinked}
+                        onClick={() => setDeleteId(c.id)}
+                      ><Trash2 size={14} /></Button>
                     </div>
                   </TableCell>
                 </TableRow>
-              ))}
-              {cheques.length === 0 && <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">لا توجد شيكات</TableCell></TableRow>}
+                );
+              })}
+              {cheques.length === 0 && <TableRow><TableCell colSpan={9} className="text-center py-8 text-muted-foreground">لا توجد شيكات</TableCell></TableRow>}
             </TableBody>
           </Table>
         </CardContent>
@@ -247,12 +299,17 @@ export default function Cheques() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg" dir="rtl">
           <DialogHeader><DialogTitle>{editing != null ? "تعديل الشيك" : "إضافة شيك جديد"}</DialogTitle></DialogHeader>
+          {editingLinked && (
+            <p className="text-xs rounded-md bg-muted px-3 py-2 text-muted-foreground">
+              هذا الشيك مرتبط بسند؛ عدّل المبلغ أو العملة أو النوع أو المستأجر من السند نفسه. الحقول الأخرى (الحالة، حساب التسوية، تفاصيل الشيك) تبقى قابلة للتعديل هنا.
+            </p>
+          )}
           <div className="grid gap-3 py-2 max-h-[60vh] overflow-y-auto">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div><Label>رقم الشيك *</Label><Input id="chequeNumber" value={form.chequeNumber} onChange={e => { setForm(f => ({ ...f, chequeNumber: e.target.value })); clear("chequeNumber"); }} aria-invalid={!!errors.chequeNumber} className={`mt-1 ltr-nums ${errors.chequeNumber ? "border-destructive" : ""}`} /><FieldError msg={errors.chequeNumber} /></div>
               <div>
                 <Label>النوع *</Label>
-                <Select value={form.type} onValueChange={v => setForm(f => ({ ...f, type: v }))}>
+                <Select value={form.type} onValueChange={v => setForm(f => ({ ...f, type: v }))} disabled={editingLinked}>
                   <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="incoming">وارد</SelectItem><SelectItem value="outgoing">صادر</SelectItem></SelectContent>
                 </Select>
@@ -269,18 +326,19 @@ export default function Cheques() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label>العملة *</Label>
-                <Select value={form.currency} onValueChange={c => setForm(f => ({ ...f, currency: c, exchangeRate: String(rateForCurrency(c)) }))}>
+                <Select value={form.currency} onValueChange={c => setForm(f => ({ ...f, currency: c, exchangeRate: String(rateForCurrency(c)) }))} disabled={editingLinked}>
                   <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="ILS">₪ ILS</SelectItem><SelectItem value="USD">$ USD</SelectItem><SelectItem value="JOD">JD JOD</SelectItem></SelectContent>
                 </Select>
               </div>
-              <div><Label>المبلغ *</Label><Input id="amount" type="number" value={form.amount} onChange={e => { setForm(f => ({ ...f, amount: e.target.value })); clear("amount"); }} aria-invalid={!!errors.amount} className={`mt-1 ltr-nums ${errors.amount ? "border-destructive" : ""}`} /><FieldError msg={errors.amount} /></div>
-              <div><Label>سعر الصرف</Label><Input type="number" step="0.0001" value={form.exchangeRate} onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value }))} className="mt-1 ltr-nums" /></div>
+              <div><Label>المبلغ *</Label><Input id="amount" type="number" disabled={editingLinked} value={form.amount} onChange={e => { setForm(f => ({ ...f, amount: e.target.value })); clear("amount"); }} aria-invalid={!!errors.amount} className={`mt-1 ltr-nums ${errors.amount ? "border-destructive" : ""}`} /><FieldError msg={errors.amount} /></div>
+              <div><Label>سعر الصرف</Label><Input type="number" step="0.0001" disabled={editingLinked} value={form.exchangeRate} onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value }))} className="mt-1 ltr-nums" /></div>
             </div>
             <div>
               <Label>المستأجر (إن وجد)</Label>
               <SearchableSelect
                 className="mt-1"
+                disabled={editingLinked}
                 value={form.tenantId}
                 onChange={v => setForm(f => ({ ...f, tenantId: v }))}
                 options={(tenants as any[]).map((t: any) => ({ value: String(t.id), label: t.name }))}
@@ -318,6 +376,80 @@ export default function Cheques() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={legacyOpen} onOpenChange={setLegacyOpen}>
+        <DialogContent className="sm:max-w-2xl" dir="rtl">
+          <DialogHeader>
+            <DialogTitle>ربط شيكات قديمة</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            سندات قبض/صرف سُجّلت بطريقة الدفع «شيك» قبل اعتماد ربط الشيكات بالسندات، وليس لها سجل شيك بعد.
+            استخدم هذا فقط للشيك الذي تحصّل أو صُرف فعلياً — فالربط يسجّل أثره على رصيد البنك فوراً كـ«محصّل».
+            أما الشيك الذي ما زال معلّقاً فعلياً فيحتاج تصحيحاً يدوياً بدل ذلك.
+          </p>
+          <div className="grid gap-3 py-2 max-h-[60vh] overflow-y-auto">
+            {legacyLoading && <p className="text-sm text-muted-foreground text-center py-4">جاري التحميل...</p>}
+            {!legacyLoading && legacyCount === 0 && (
+              <p className="text-sm text-muted-foreground text-center py-6">لا توجد سندات شيك قديمة بحاجة إلى ربط.</p>
+            )}
+            {!!legacy?.receipts?.length && (
+              <div>
+                <h3 className="text-sm font-semibold mb-2">سندات قبض ({legacy.receipts.length})</h3>
+                <div className="space-y-2">
+                  {legacy.receipts.map((v: any) => {
+                    const key = `receipt-${v.id}`;
+                    return (
+                      <div key={key} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-md border p-2">
+                        <div className="flex-1 text-sm">
+                          <div className="font-mono ltr-nums">{v.voucherNumber} — {formatDate(v.date)}</div>
+                          <div className="text-muted-foreground">{v.payerName}{v.tenantName ? ` (${v.tenantName})` : ""} · شيك #{v.chequeNumber} · {v.bankName} · <span className="font-semibold ltr-nums">{formatAmount(v.amountILS, "ILS")}</span></div>
+                        </div>
+                        <SearchableSelect
+                          className="w-full sm:w-56"
+                          value={legacyBankAccountId[key] ?? ""}
+                          onChange={val => setLegacyBankAccountId(m => ({ ...m, [key]: val }))}
+                          options={(bankAccounts as any[]).map((b: any) => ({ value: String(b.id), label: `${b.bankName} — ${b.accountName}` }))}
+                          placeholder="حساب التسوية"
+                        />
+                        <Button size="sm" disabled={legacyLink.isPending} onClick={() => handleLegacyLink("receipt", v.id, null)}>ربط كمحصّل</Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {!!legacy?.payments?.length && (
+              <div>
+                <h3 className="text-sm font-semibold mb-2">سندات صرف ({legacy.payments.length})</h3>
+                <div className="space-y-2">
+                  {legacy.payments.map((v: any) => {
+                    const key = `payment-${v.id}`;
+                    return (
+                      <div key={key} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-md border p-2">
+                        <div className="flex-1 text-sm">
+                          <div className="font-mono ltr-nums">{v.voucherNumber} — {formatDate(v.date)}</div>
+                          <div className="text-muted-foreground">{v.beneficiaryName} · شيك #{v.chequeNumber} · {v.bankName} · <span className="font-semibold ltr-nums">{formatAmount(v.amountILS, "ILS")}</span></div>
+                        </div>
+                        <SearchableSelect
+                          className="w-full sm:w-56"
+                          value={legacyBankAccountId[key] ?? ""}
+                          onChange={val => setLegacyBankAccountId(m => ({ ...m, [key]: val }))}
+                          options={(bankAccounts as any[]).map((b: any) => ({ value: String(b.id), label: `${b.bankName} — ${b.accountName}` }))}
+                          placeholder="حساب التسوية"
+                        />
+                        <Button size="sm" disabled={legacyLink.isPending} onClick={() => handleLegacyLink("payment", v.id, null)}>ربط كمصروف</Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLegacyOpen(false)}>إغلاق</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

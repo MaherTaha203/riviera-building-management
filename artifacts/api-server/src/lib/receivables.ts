@@ -13,6 +13,22 @@ type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+// Advisory-lock namespace for serializing every operation that can mutate a
+// tenant's open rent-charge allocations (a cash/bank receipt's immediate FIFO
+// apply, a cheque clearing/bouncing, and rent-charge generation's leftover-
+// credit reconciliation). Without this, two concurrent requests for the SAME
+// tenant (e.g. a double-click, or two staff racing from different devices)
+// could both read the same open charge / unallocated credit and double-apply
+// it. Distinct from the RV/PV/CTR sequence locks in lib/vouchers.ts
+// (1_101_001..003). Two-key form scopes the lock to one tenant at a time
+// instead of serializing every tenant in the system.
+const LOCK_TENANT_RECEIVABLES_NS = 1_101_004;
+
+/** Serialize receivable-affecting writes for one tenant within the caller's transaction. */
+export async function lockTenantReceivables(tx: Exec, tenantId: number): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${LOCK_TENANT_RECEIVABLES_NS}, ${tenantId})`);
+}
+
 const FREQ_MONTHS: Record<string, number> = { monthly: 1, quarterly: 3, annually: 12 };
 
 /** Add n months to a YYYY-MM-DD date (UTC), returning YYYY-MM-DD. */

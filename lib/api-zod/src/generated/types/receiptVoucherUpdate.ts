@@ -11,6 +11,10 @@ import type { ReceiptVoucherUpdatePaymentMethod } from './receiptVoucherUpdatePa
 export interface ReceiptVoucherUpdate {
   date?: string;
   payerName?: string;
+  /** @nullable */
+  tenantId?: number | null;
+  /** @nullable */
+  contractId?: number | null;
   amount?: number;
   currency?: ReceiptVoucherUpdateCurrency;
   exchangeRate?: number;
