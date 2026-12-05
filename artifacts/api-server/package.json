@@ -12,7 +12,8 @@
     "smoke:receivables": "tsx src/smoke/receivablesSmoke.ts",
     "smoke:reports": "tsx src/smoke/reportsCheck.ts",
     "smoke:latefees": "tsx src/smoke/lateFeesSmoke.ts",
-    "smoke:closing": "tsx src/smoke/closingSmoke.ts"
+    "smoke:closing": "tsx src/smoke/closingSmoke.ts",
+    "smoke:acceptance": "tsx src/smoke/acceptanceSmoke.ts"
   },
   "dependencies": {
     "@node-rs/bcrypt": "^1.10.7",
