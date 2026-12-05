@@ -11,6 +11,7 @@
     "reset:data": "tsx ./src/reset-data.ts",
     "reconcile:ledger": "tsx ./src/reconcile-ledger.ts",
     "provision:accounts": "tsx ./src/provision-accounts.ts",
+    "check:schema": "tsx ./src/check-schema-version.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
