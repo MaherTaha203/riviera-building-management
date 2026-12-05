@@ -337,6 +337,47 @@ paths:
               schema:
                 $ref: "#/components/schemas/Contract"
 
+  /contracts/charge-schedule:
+    get:
+      operationId: getContractChargeSchedule
+      tags: [contracts]
+      summary: What generation would charge for a draft contract (computed, nothing stored)
+      description: >-
+        Returns the contract's payment periods and the amount of each under its
+        rent basis. Exists so the contract form can show the per-period amount
+        as it is typed without re-implementing the division rule in the client.
+      parameters:
+        - name: startDate
+          in: query
+          required: true
+          schema: { type: string }
+        - name: endDate
+          in: query
+          required: true
+          schema: { type: string }
+        - name: rentAmountILS
+          in: query
+          required: true
+          schema: { type: number }
+        - name: paymentFrequency
+          in: query
+          schema: { type: string, enum: [monthly, quarterly, annually] }
+        - name: paymentCount
+          in: query
+          schema: { type: ["integer", "null"] }
+        - name: rentBasis
+          in: query
+          schema: { type: string, enum: [per_period, annual] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractChargeSchedule"
+        "400":
+          description: Invalid or missing parameters
+
   /contracts/{id}:
     get:
       operationId: getContract
@@ -1637,6 +1678,12 @@ components:
           # but never did. Not owed by anyone yet — issuing charges is manual —
           # so it is reported apart from the receivable, never folded into it.
           type: number
+        overAccruedRentILS:
+          # The mirror image: rent charged BEYOND what those periods cost under
+          # the contract's schedule — typically a stale rent left on an
+          # already-generated charge after the contract was corrected. Unlike
+          # the figure above this one IS inside the receivable, overstating it.
+          type: number
 
     ActivityItem:
       type: object
@@ -1684,7 +1731,9 @@ components:
           type: string
           # charges_missing: an active contract whose elapsed payment periods
           # were never accrued, so nothing is owed anywhere for them yet.
-          enum: [contract_expiring, cheque_due, cheque_bounced, tenant_overdue, charges_missing]
+          # charges_over: an active contract charged MORE than its periods cost
+          # — `amount` is the excess, which is overstating what the tenant owes.
+          enum: [contract_expiring, cheque_due, cheque_bounced, tenant_overdue, charges_missing, charges_over]
         refId:
           type: integer
         num:
@@ -1859,6 +1908,12 @@ components:
         paymentFrequency:
           type: string
           enum: [monthly, quarterly, yearly]
+        rentBasis:
+          # What rentAmount MEANS. per_period: the rent for one payment period.
+          # annual: the rent for the whole contract term, divided across its
+          # payment periods (the last one absorbs any rounding remainder).
+          type: string
+          enum: [per_period, annual]
         status:
           type: string
           enum: [active, expired, terminated]
@@ -1875,6 +1930,30 @@ components:
           enum: [cash, cheque, bank_transfer, null]
         createdAt:
           type: string
+
+    ContractChargePeriod:
+      type: object
+      required: [periodStart, periodEnd, amountILS]
+      properties:
+        periodStart: { type: string }
+        periodEnd: { type: string }
+        amountILS:
+          # Already resolved from the contract's rent basis — for an annual
+          # basis this is the divided share, not the recorded amount.
+          type: number
+    ContractChargeSchedule:
+      type: object
+      required: [periods, totalPeriods, totalILS]
+      properties:
+        periods:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractChargePeriod"
+        totalPeriods: { type: integer }
+        totalILS:
+          # Σ of the periods' amounts. For an annual basis this equals the
+          # recorded amount exactly — the last period absorbs the remainder.
+          type: number
 
     ContractInput:
       type: object
@@ -1898,6 +1977,12 @@ components:
         paymentFrequency:
           type: string
           enum: [monthly, quarterly, yearly]
+        rentBasis:
+          # What rentAmount MEANS. per_period: the rent for one payment period.
+          # annual: the rent for the whole contract term, divided across its
+          # payment periods (the last one absorbs any rounding remainder).
+          type: string
+          enum: [per_period, annual]
         notes:
           type: ["string", "null"]
         depositAmount:
@@ -1927,6 +2012,12 @@ components:
         paymentFrequency:
           type: string
           enum: [monthly, quarterly, yearly]
+        rentBasis:
+          # What rentAmount MEANS. per_period: the rent for one payment period.
+          # annual: the rent for the whole contract term, divided across its
+          # payment periods (the last one absorbs any rounding remainder).
+          type: string
+          enum: [per_period, annual]
         status:
           type: string
           enum: [active, expired, terminated]
@@ -3116,9 +3207,30 @@ components:
         expectedILS: { type: number }
         accruedILS: { type: number }
         missingILS: { type: number }
+    ContractOverAccrued:
+      type: object
+      required: [contractId, contractNumber, tenantId, chargedILS, scheduledILS, excessILS, mismatchedPeriods, unscheduledPeriods]
+      properties:
+        contractId: { type: integer }
+        contractNumber: { type: string }
+        tenantId: { type: integer }
+        tenantName: { type: ["string", "null"] }
+        chargedILS:
+          # Σ of the contract's live rent charges.
+          type: number
+        scheduledILS:
+          # Σ of what the contract's own schedule says those same periods cost.
+          type: number
+        excessILS: { type: number }
+        mismatchedPeriods:
+          # Charges whose amount differs from their period's scheduled amount.
+          type: integer
+        unscheduledPeriods:
+          # Charges for a period the contract's schedule does not contain.
+          type: integer
     Notices:
       type: object
-      required: [asOf, expiryHorizonDays, expiringContracts, overdueTenants, contractsMissingCharges, counts]
+      required: [asOf, expiryHorizonDays, expiringContracts, overdueTenants, contractsMissingCharges, contractsOverAccrued, counts]
       properties:
         asOf: { type: string }
         expiryHorizonDays: { type: integer }
@@ -3137,13 +3249,21 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ContractMissingCharges"
+        contractsOverAccrued:
+          # Active contracts charged more than their periods cost. Measured per
+          # period against that period's scheduled amount, so a charge issued
+          # ahead of time is not mistaken for an over-accrual.
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractOverAccrued"
         counts:
           type: object
-          required: [expiring, overdue, missingCharges]
+          required: [expiring, overdue, missingCharges, overAccrued]
           properties:
             expiring: { type: integer }
             overdue: { type: integer }
             missingCharges: { type: integer }
+            overAccrued: { type: integer }
 
     ClosingLine:
       type: object

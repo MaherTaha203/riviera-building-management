@@ -56,7 +56,8 @@ export const GetDashboardSummaryResponse = zod.object({
   "pendingCheques": zod.number().optional(),
   "totalReceivableILS": zod.number().optional(),
   "overdueReceivableILS": zod.number().optional(),
-  "unaccruedRentILS": zod.number().optional()
+  "unaccruedRentILS": zod.number().optional(),
+  "overAccruedRentILS": zod.number().optional()
 })
 
 
@@ -84,7 +85,7 @@ export const GetDashboardLatestReceiptsResponse = zod.array(GetDashboardLatestRe
 
 
 export const GetDashboardNoticesResponseItem = zod.object({
-  "kind": zod.enum(['contract_expiring', 'cheque_due', 'cheque_bounced', 'tenant_overdue', 'charges_missing']),
+  "kind": zod.enum(['contract_expiring', 'cheque_due', 'cheque_bounced', 'tenant_overdue', 'charges_missing', 'charges_over']),
   "refId": zod.number(),
   "num": zod.string().nullish(),
   "name": zod.string().nullish(),
@@ -257,6 +258,7 @@ export const ListContractsResponseItem = zod.object({
   "exchangeRate": zod.number().optional(),
   "rentAmountILS": zod.number().optional(),
   "paymentFrequency": zod.enum(['monthly', 'quarterly', 'yearly']).optional(),
+  "rentBasis": zod.enum(['per_period', 'annual']).optional(),
   "status": zod.enum(['active', 'expired', 'terminated']),
   "notes": zod.string().nullish(),
   "depositAmount": zod.number().nullish(),
@@ -277,11 +279,36 @@ export const CreateContractBody = zod.object({
   "currency": zod.enum(['ILS', 'USD', 'JOD']),
   "exchangeRate": zod.number().optional(),
   "paymentFrequency": zod.enum(['monthly', 'quarterly', 'yearly']),
+  "rentBasis": zod.enum(['per_period', 'annual']).optional(),
   "notes": zod.string().nullish(),
   "depositAmount": zod.number().nullish(),
   "paymentCount": zod.number().nullish(),
   "additionalTerms": zod.string().nullish(),
   "paymentMethod": zod.union([zod.literal('cash'),zod.literal('cheque'),zod.literal('bank_transfer'),zod.literal(null)]).nullish()
+})
+
+
+/**
+ * Returns the contract's payment periods and the amount of each under its rent basis. Exists so the contract form can show the per-period amount as it is typed without re-implementing the division rule in the client.
+ * @summary What generation would charge for a draft contract (computed, nothing stored)
+ */
+export const GetContractChargeScheduleQueryParams = zod.object({
+  "startDate": zod.coerce.string(),
+  "endDate": zod.coerce.string(),
+  "rentAmountILS": zod.coerce.number(),
+  "paymentFrequency": zod.enum(['monthly', 'quarterly', 'annually']).optional(),
+  "paymentCount": zod.coerce.number().nullish(),
+  "rentBasis": zod.enum(['per_period', 'annual']).optional()
+})
+
+export const GetContractChargeScheduleResponse = zod.object({
+  "periods": zod.array(zod.object({
+  "periodStart": zod.string(),
+  "periodEnd": zod.string(),
+  "amountILS": zod.number()
+})),
+  "totalPeriods": zod.number(),
+  "totalILS": zod.number()
 })
 
 
@@ -303,6 +330,7 @@ export const GetContractResponse = zod.object({
   "exchangeRate": zod.number().optional(),
   "rentAmountILS": zod.number().optional(),
   "paymentFrequency": zod.enum(['monthly', 'quarterly', 'yearly']).optional(),
+  "rentBasis": zod.enum(['per_period', 'annual']).optional(),
   "status": zod.enum(['active', 'expired', 'terminated']),
   "notes": zod.string().nullish(),
   "depositAmount": zod.number().nullish(),
@@ -324,6 +352,7 @@ export const UpdateContractBody = zod.object({
   "currency": zod.enum(['ILS', 'USD', 'JOD']).optional(),
   "exchangeRate": zod.number().optional(),
   "paymentFrequency": zod.enum(['monthly', 'quarterly', 'yearly']).optional(),
+  "rentBasis": zod.enum(['per_period', 'annual']).optional(),
   "status": zod.enum(['active', 'expired', 'terminated']).optional(),
   "notes": zod.string().nullish(),
   "depositAmount": zod.number().nullish(),
@@ -346,6 +375,7 @@ export const UpdateContractResponse = zod.object({
   "exchangeRate": zod.number().optional(),
   "rentAmountILS": zod.number().optional(),
   "paymentFrequency": zod.enum(['monthly', 'quarterly', 'yearly']).optional(),
+  "rentBasis": zod.enum(['per_period', 'annual']).optional(),
   "status": zod.enum(['active', 'expired', 'terminated']),
   "notes": zod.string().nullish(),
   "depositAmount": zod.number().nullish(),
@@ -1420,10 +1450,22 @@ export const GetNoticesResponse = zod.object({
   "accruedILS": zod.number(),
   "missingILS": zod.number()
 })),
+  "contractsOverAccrued": zod.array(zod.object({
+  "contractId": zod.number(),
+  "contractNumber": zod.string(),
+  "tenantId": zod.number(),
+  "tenantName": zod.string().nullish(),
+  "chargedILS": zod.number(),
+  "scheduledILS": zod.number(),
+  "excessILS": zod.number(),
+  "mismatchedPeriods": zod.number(),
+  "unscheduledPeriods": zod.number()
+})),
   "counts": zod.object({
   "expiring": zod.number(),
   "overdue": zod.number(),
-  "missingCharges": zod.number()
+  "missingCharges": zod.number(),
+  "overAccrued": zod.number()
 })
 })
 

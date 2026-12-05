@@ -83,6 +83,7 @@ export interface DashboardSummary {
   totalReceivableILS?: number;
   overdueReceivableILS?: number;
   unaccruedRentILS?: number;
+  overAccruedRentILS?: number;
 }
 
 export interface ActivityItem {
@@ -134,6 +135,7 @@ export const DashboardNoticeKind = {
   cheque_bounced: 'cheque_bounced',
   tenant_overdue: 'tenant_overdue',
   charges_missing: 'charges_missing',
+  charges_over: 'charges_over',
 } as const;
 
 export interface DashboardNotice {
@@ -330,6 +332,14 @@ export const ContractPaymentFrequency = {
   yearly: 'yearly',
 } as const;
 
+export type ContractRentBasis = typeof ContractRentBasis[keyof typeof ContractRentBasis];
+
+
+export const ContractRentBasis = {
+  per_period: 'per_period',
+  annual: 'annual',
+} as const;
+
 export type ContractStatus = typeof ContractStatus[keyof typeof ContractStatus];
 
 
@@ -365,6 +375,7 @@ export interface Contract {
   exchangeRate?: number;
   rentAmountILS?: number;
   paymentFrequency?: ContractPaymentFrequency;
+  rentBasis?: ContractRentBasis;
   status: ContractStatus;
   /** @nullable */
   notes?: string | null;
@@ -377,6 +388,18 @@ export interface Contract {
   /** @nullable */
   paymentMethod?: ContractPaymentMethod;
   createdAt?: string;
+}
+
+export interface ContractChargePeriod {
+  periodStart: string;
+  periodEnd: string;
+  amountILS: number;
+}
+
+export interface ContractChargeSchedule {
+  periods: ContractChargePeriod[];
+  totalPeriods: number;
+  totalILS: number;
 }
 
 export type ContractInputCurrency = typeof ContractInputCurrency[keyof typeof ContractInputCurrency];
@@ -395,6 +418,14 @@ export const ContractInputPaymentFrequency = {
   monthly: 'monthly',
   quarterly: 'quarterly',
   yearly: 'yearly',
+} as const;
+
+export type ContractInputRentBasis = typeof ContractInputRentBasis[keyof typeof ContractInputRentBasis];
+
+
+export const ContractInputRentBasis = {
+  per_period: 'per_period',
+  annual: 'annual',
 } as const;
 
 /**
@@ -418,6 +449,7 @@ export interface ContractInput {
   currency: ContractInputCurrency;
   exchangeRate?: number;
   paymentFrequency: ContractInputPaymentFrequency;
+  rentBasis?: ContractInputRentBasis;
   /** @nullable */
   notes?: string | null;
   /** @nullable */
@@ -448,6 +480,14 @@ export const ContractUpdatePaymentFrequency = {
   yearly: 'yearly',
 } as const;
 
+export type ContractUpdateRentBasis = typeof ContractUpdateRentBasis[keyof typeof ContractUpdateRentBasis];
+
+
+export const ContractUpdateRentBasis = {
+  per_period: 'per_period',
+  annual: 'annual',
+} as const;
+
 export type ContractUpdateStatus = typeof ContractUpdateStatus[keyof typeof ContractUpdateStatus];
 
 
@@ -476,6 +516,7 @@ export interface ContractUpdate {
   currency?: ContractUpdateCurrency;
   exchangeRate?: number;
   paymentFrequency?: ContractUpdatePaymentFrequency;
+  rentBasis?: ContractUpdateRentBasis;
   status?: ContractUpdateStatus;
   /** @nullable */
   notes?: string | null;
@@ -1661,10 +1702,24 @@ export interface ContractMissingCharges {
   missingILS: number;
 }
 
+export interface ContractOverAccrued {
+  contractId: number;
+  contractNumber: string;
+  tenantId: number;
+  /** @nullable */
+  tenantName?: string | null;
+  chargedILS: number;
+  scheduledILS: number;
+  excessILS: number;
+  mismatchedPeriods: number;
+  unscheduledPeriods: number;
+}
+
 export type NoticesCounts = {
   expiring: number;
   overdue: number;
   missingCharges: number;
+  overAccrued: number;
 };
 
 export interface Notices {
@@ -1673,6 +1728,7 @@ export interface Notices {
   expiringContracts: ExpiringContract[];
   overdueTenants: OverdueTenant[];
   contractsMissingCharges: ContractMissingCharges[];
+  contractsOverAccrued: ContractOverAccrued[];
   counts: NoticesCounts;
 }
 
@@ -1761,6 +1817,35 @@ export interface FinancialPeriodInput {
   startDate: string;
   endDate: string;
 }
+
+export type GetContractChargeScheduleParams = {
+startDate: string;
+endDate: string;
+rentAmountILS: number;
+paymentFrequency?: GetContractChargeSchedulePaymentFrequency;
+/**
+ * @nullable
+ */
+paymentCount?: number | null;
+rentBasis?: GetContractChargeScheduleRentBasis;
+};
+
+export type GetContractChargeSchedulePaymentFrequency = typeof GetContractChargeSchedulePaymentFrequency[keyof typeof GetContractChargeSchedulePaymentFrequency];
+
+
+export const GetContractChargeSchedulePaymentFrequency = {
+  monthly: 'monthly',
+  quarterly: 'quarterly',
+  annually: 'annually',
+} as const;
+
+export type GetContractChargeScheduleRentBasis = typeof GetContractChargeScheduleRentBasis[keyof typeof GetContractChargeScheduleRentBasis];
+
+
+export const GetContractChargeScheduleRentBasis = {
+  per_period: 'per_period',
+  annual: 'annual',
+} as const;
 
 export type ListChequesParams = {
 type?: ListChequesType;

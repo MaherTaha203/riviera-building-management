@@ -64,6 +64,7 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
     const rows = await generateChargesForContract(tx, {
       id: contract.id, tenantId: contract.tenantId, startDate: contract.startDate, endDate: contract.endDate,
       rentAmountILS: contract.rentAmountILS, paymentFrequency: contract.paymentFrequency, paymentCount: contract.paymentCount,
+      rentBasis: contract.rentBasis,
     }, upToDate, user.userId);
     // Post the accrual entry (DR income / CR receivable) for each new charge.
     for (const row of rows) {

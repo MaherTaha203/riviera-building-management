@@ -1,4 +1,5 @@
-import { pgTable, text, serial, timestamp, numeric, integer, date, index, unique, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, numeric, integer, date, index, unique, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { contractsTable } from "./contracts";
@@ -31,9 +32,20 @@ export const rentChargesTable = pgTable("rent_charges", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (t) => [
-  // One charge per contract per period per kind — keeps rent generation idempotent
-  // while allowing a late-fee charge to share a period with its rent charge.
-  unique("rent_charges_contract_period_kind_uq").on(t.contractId, t.periodStart, t.kind),
+  // One LIVE charge per contract per period per kind — keeps rent generation
+  // idempotent while allowing a late-fee charge to share a period with its rent
+  // charge.
+  //
+  // Partial, excluding cancelled rows, and that is the whole point: as a plain
+  // unique constraint it also reserved the period for charges that had been
+  // cancelled, so once a period's charge was voided no charge could ever be
+  // generated for that period again. Re-generation silently created nothing and
+  // the period stayed un-accrued forever — which is exactly what happened to a
+  // contract whose wrong-amount charges were cancelled for re-generation. A
+  // cancelled charge is void, so it must not hold its period hostage.
+  uniqueIndex("rent_charges_contract_period_kind_uq")
+    .on(t.contractId, t.periodStart, t.kind)
+    .where(sql`${t.status} <> 'cancelled'`),
   // One late fee per source charge (idempotent late-fee application; NULL for rent).
   unique("rent_charges_source_charge_uq").on(t.sourceChargeId),
   index("rent_charges_tenant_id_idx").on(t.tenantId),

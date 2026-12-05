@@ -7,6 +7,7 @@ import { generateContractNumber } from "../lib/vouchers";
 import { syncUnitStatus } from "../lib/occupancy";
 import { validateBody } from "../lib/validate";
 import { CreateContractBody, UpdateContractBody } from "@workspace/api-zod";
+import { contractChargeSchedule } from "../lib/receivables";
 
 const router = Router();
 
@@ -29,7 +30,7 @@ router.get("/contracts", authMiddleware, async (_req, res): Promise<void> => {
 
 router.post("/contracts", authMiddleware, validateBody(CreateContractBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
-  const { tenantId, unitId, startDate, endDate, rentAmount, currency, exchangeRate, paymentFrequency, notes, depositAmount, paymentCount, additionalTerms, paymentMethod } = req.body;
+  const { tenantId, unitId, startDate, endDate, rentAmount, currency, exchangeRate, paymentFrequency, rentBasis, notes, depositAmount, paymentCount, additionalTerms, paymentMethod } = req.body;
   if (!tenantId || !unitId || !startDate || !endDate || rentAmount == null || !currency) {
     res.status(400).json({ error: "Missing required fields" });
     return;
@@ -70,6 +71,9 @@ router.post("/contracts", authMiddleware, validateBody(CreateContractBody), asyn
       contractNumber, tenantId: Number(tenantId), unitId: Number(unitId), startDate, endDate,
       rentAmount: String(rentAmount), currency, exchangeRate: String(rate),
       rentAmountILS: String(amountILS), paymentFrequency: paymentFrequency ?? "monthly",
+      // Defaults to per_period: an omitted basis must never silently turn a
+      // period rent into a yearly one, or the other way round.
+      rentBasis: rentBasis ?? "per_period",
       status: "active", notes: notes ?? null,
       depositAmount: depositAmount != null ? String(depositAmount) : null,
       paymentCount: paymentCount != null ? Number(paymentCount) : null,
@@ -83,6 +87,47 @@ router.post("/contracts", authMiddleware, validateBody(CreateContractBody), asyn
   res.status(201).json({ ...contract, rentAmount: Number(contract.rentAmount), exchangeRate: Number(contract.exchangeRate), rentAmountILS: Number(contract.rentAmountILS), depositAmount: contract.depositAmount != null ? Number(contract.depositAmount) : null, tenantName: "", unitNumber: "" });
 });
 
+/**
+ * What generation WOULD charge for a draft contract — the periods and the
+ * amount of each — computed, not stored. Registered before "/contracts/:id" so
+ * the literal path wins over the parameter.
+ *
+ * This exists so the contract form can show the per-period amount while it is
+ * being typed WITHOUT a second copy of the division rule living in the client.
+ * A contract was entered with the year's rent where the system expected the
+ * month's, and nothing on the screen contradicted it; the only reliable way to
+ * contradict it is to show what the server itself will do. Re-deriving that in
+ * the browser would just move the disagreement, which is the bug, not the fix.
+ */
+router.get("/contracts/charge-schedule", authMiddleware, async (req, res): Promise<void> => {
+  const q = req.query as Record<string, string | undefined>;
+  const startDate = q.startDate ?? "";
+  const endDate = q.endDate ?? "";
+  const rentAmountILS = Number(q.rentAmountILS ?? 0);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    res.status(400).json({ error: "startDate و endDate مطلوبان بالصيغة YYYY-MM-DD" });
+    return;
+  }
+  if (!Number.isFinite(rentAmountILS) || rentAmountILS < 0) {
+    res.status(400).json({ error: "rentAmountILS غير صالح" });
+    return;
+  }
+  const paymentCount = q.paymentCount != null && q.paymentCount !== "" ? Number(q.paymentCount) : null;
+  const periods = contractChargeSchedule({
+    startDate,
+    endDate,
+    rentAmountILS,
+    paymentFrequency: q.paymentFrequency ?? "monthly",
+    paymentCount: paymentCount != null && Number.isFinite(paymentCount) ? paymentCount : null,
+    rentBasis: q.rentBasis ?? "per_period",
+  }, endDate);
+  res.json({
+    periods,
+    totalPeriods: periods.length,
+    totalILS: Math.round(periods.reduce((s, p) => s + p.amountILS, 0) * 100) / 100,
+  });
+});
+
 router.get("/contracts/:id", authMiddleware, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const [contract] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
@@ -93,7 +138,7 @@ router.get("/contracts/:id", authMiddleware, async (req, res): Promise<void> => 
 router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const { startDate, endDate, rentAmount, currency, exchangeRate, paymentFrequency, status, notes, depositAmount, paymentCount, additionalTerms, paymentMethod } = req.body;
+  const { startDate, endDate, rentAmount, currency, exchangeRate, paymentFrequency, rentBasis, status, notes, depositAmount, paymentCount, additionalTerms, paymentMethod } = req.body;
   // Fetch existing to get current rentAmount / exchangeRate for ILS recomputation
   const [existing] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
   if (!existing) { res.status(404).json({ error: "Contract not found" }); return; }
@@ -135,6 +180,7 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
   if (currency != null) updates.currency = currency;
   if (exchangeRate != null) updates.exchangeRate = String(exchangeRate);
   if (paymentFrequency != null) updates.paymentFrequency = paymentFrequency;
+  if (rentBasis != null) updates.rentBasis = rentBasis;
   if (status != null) updates.status = status;
   if (notes !== undefined) updates.notes = notes;
   if (depositAmount !== undefined) updates.depositAmount = depositAmount != null ? String(depositAmount) : null;

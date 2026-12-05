@@ -21,4 +21,5 @@ export interface DashboardSummary {
   totalReceivableILS?: number;
   overdueReceivableILS?: number;
   unaccruedRentILS?: number;
+  overAccruedRentILS?: number;
 }

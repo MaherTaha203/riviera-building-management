@@ -14,7 +14,9 @@
     "smoke:latefees": "tsx src/smoke/lateFeesSmoke.ts",
     "smoke:closing": "tsx src/smoke/closingSmoke.ts",
     "smoke:acceptance": "tsx src/smoke/acceptanceSmoke.ts",
-    "smoke:endpoints": "tsx src/smoke/prodSimProbe.ts"
+    "smoke:endpoints": "tsx src/smoke/prodSimProbe.ts",
+    "smoke:basis": "tsx src/smoke/chargeBasisSmoke.ts",
+    "purge:charges": "tsx src/scripts/purgeRentCharges.ts"
   },
   "dependencies": {
     "@node-rs/bcrypt": "^1.10.7",

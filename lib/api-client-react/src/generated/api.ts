@@ -38,6 +38,7 @@ import type {
   ChequeUpdate,
   ClosingPreview,
   Contract,
+  ContractChargeSchedule,
   ContractInput,
   ContractUpdate,
   Correction,
@@ -55,6 +56,7 @@ import type {
   GetAgingReportParams,
   GetAuditTrailParams,
   GetBalanceSheetParams,
+  GetContractChargeScheduleParams,
   GetCorrectionsParams,
   GetIncomeStatementParams,
   GetNoticesParams,
@@ -1483,6 +1485,91 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getCreateContractMutationOptions(options));
     }
+
+export const getGetContractChargeScheduleUrl = (params: GetContractChargeScheduleParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/contracts/charge-schedule?${stringifiedParams}` : `/api/contracts/charge-schedule`
+}
+
+/**
+ * Returns the contract's payment periods and the amount of each under its rent basis. Exists so the contract form can show the per-period amount as it is typed without re-implementing the division rule in the client.
+ * @summary What generation would charge for a draft contract (computed, nothing stored)
+ */
+export const getContractChargeSchedule = async (params: GetContractChargeScheduleParams, options?: RequestInit): Promise<ContractChargeSchedule> => {
+
+  return customFetch<ContractChargeSchedule>(getGetContractChargeScheduleUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetContractChargeScheduleQueryKey = (params?: GetContractChargeScheduleParams,) => {
+    return [
+    `/api/contracts/charge-schedule`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetContractChargeScheduleQueryOptions = <TData = Awaited<ReturnType<typeof getContractChargeSchedule>>, TError = ErrorType<void>>(params: GetContractChargeScheduleParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getContractChargeSchedule>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetContractChargeScheduleQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getContractChargeSchedule>>> = ({ signal }) => getContractChargeSchedule(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getContractChargeSchedule>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetContractChargeScheduleQueryResult = NonNullable<Awaited<ReturnType<typeof getContractChargeSchedule>>>
+export type GetContractChargeScheduleQueryError = ErrorType<void>
+
+
+/**
+ * @summary What generation would charge for a draft contract (computed, nothing stored)
+ */
+
+export function useGetContractChargeSchedule<TData = Awaited<ReturnType<typeof getContractChargeSchedule>>, TError = ErrorType<void>>(
+ params: GetContractChargeScheduleParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getContractChargeSchedule>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetContractChargeScheduleQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
 
 export const getGetContractUrl = (id: number,) => {
 

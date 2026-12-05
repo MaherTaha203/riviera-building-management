@@ -75,6 +75,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
   // bell use, so the headline can never disagree with the page it links to.
   const notices = await computeNotices(db, { expiryHorizonDays: 30 });
   const unaccruedILS = Math.round(notices.contractsMissingCharges.reduce((s, c) => s + c.missingILS, 0) * 100) / 100;
+  const overAccruedILS = Math.round(notices.contractsOverAccrued.reduce((s, c) => s + c.excessILS, 0) * 100) / 100;
   smark("summary_computed");
 
   res.json({
@@ -96,6 +97,9 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     // which is exactly why it has to be shown separately rather than folded
     // into the figure above or left invisible.
     unaccruedRentILS: unaccruedILS,
+    // The mirror image: rent charged beyond what those periods cost. It
+    // overstates receivables, so it belongs next to them rather than buried.
+    overAccruedRentILS: overAccruedILS,
   });
 });
 
@@ -172,6 +176,11 @@ router.get("/dashboard/notices", authMiddleware, async (_req, res): Promise<void
     // merely not yet due is not something to chase anyone about.
     ...notices.overdueTenants.map(t => ({ kind: "tenant_overdue", refId: t.tenantId, name: t.tenantName ?? "", amount: t.overdueILS })),
     ...notices.contractsMissingCharges.map(c => ({ kind: "charges_missing", refId: c.contractId, num: c.contractNumber, name: c.tenantName ?? "", amount: c.missingILS })),
+    // The opposite error, and the one that silently overstates what a tenant
+    // owes: a charge asking for more than its period costs — typically a stale
+    // rent left on an already-generated charge after the contract was
+    // corrected. amount is how much too much has been charged.
+    ...notices.contractsOverAccrued.map(c => ({ kind: "charges_over", refId: c.contractId, num: c.contractNumber, name: c.tenantName ?? "", amount: c.excessILS })),
   ]);
 });
 

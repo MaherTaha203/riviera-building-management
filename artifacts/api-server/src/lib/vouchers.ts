@@ -1,5 +1,6 @@
 import { db, receiptVouchersTable, paymentVouchersTable, contractsTable } from "@workspace/db";
 import { sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 /**
  * Concurrency-safe voucher number generation using:
@@ -22,10 +23,32 @@ const LOCK_CTR = 1_101_003;
 // The transaction client type — the callback arg of db.transaction()
 type TxClient = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+/**
+ * Next `<PREFIX>-<YEAR>-NNNNNN` for a numbered document.
+ *
+ * The sequence is taken as a NUMBER, from the rows that match this exact
+ * prefix and year, and nothing else — because taking `max()` over the whole
+ * text column got all three of those wrong:
+ *
+ *   · Text order, not numeric. Harmless only while every number is zero-padded
+ *     to the same width, which nothing enforced.
+ *   · Any number that is not of this shape could win the max and then parse to
+ *     NaN, which silently restarted the sequence at 000001 and made the next
+ *     save fail on the unique index — a legitimate-looking "رقم السند موجود
+ *     مسبقاً" that no amount of staring at the vouchers list would explain.
+ *     One row named `SMOKE-R2` was enough: 'S' outsorts 'R'.
+ *   · All years at once, so the year embedded in the number was decoration —
+ *     the first voucher of a new year continued the previous year's count.
+ *
+ * Non-matching rows are now ignored rather than able to break numbering, and a
+ * manually entered number of the right shape is respected (the next one comes
+ * after it). The unique index stays the backstop; the advisory lock is what
+ * makes read-then-insert safe for concurrent callers.
+ */
 async function nextSequenceWithLock(
   tx: TxClient,
   table: typeof receiptVouchersTable | typeof paymentVouchersTable | typeof contractsTable,
-  column: string,
+  column: AnyPgColumn,
   prefix: string,
   year: number,
   lockId: number,
@@ -35,30 +58,25 @@ async function nextSequenceWithLock(
   // automatically when the surrounding transaction ends.
   await tx.execute(sql`SELECT pg_advisory_xact_lock(${lockId})`);
 
+  const pattern = `^${prefix}-${year}-([0-9]+)$`;
   const [row] = await tx
-    .select({ maxNum: sql<string | null>`max(${sql.raw(column)})` })
+    .select({
+      maxSeq: sql<number | null>`max((regexp_match(${column}, ${pattern}))[1]::bigint)`,
+    })
     .from(table as typeof receiptVouchersTable);
 
-  let nextSeq = 1;
-  if (row?.maxNum) {
-    const parts = row.maxNum.split("-");
-    const lastPart = parts[parts.length - 1];
-    const parsed = parseInt(lastPart ?? "0", 10);
-    if (!isNaN(parsed)) nextSeq = parsed + 1;
-  }
-
-  const seq = nextSeq.toString().padStart(6, "0");
+  const seq = (Number(row?.maxSeq ?? 0) + 1).toString().padStart(6, "0");
   return `${prefix}-${year}-${seq}`;
 }
 
 export async function generateReceiptVoucherNumber(tx: TxClient): Promise<string> {
-  return nextSequenceWithLock(tx, receiptVouchersTable, "voucher_number", "RV", new Date().getFullYear(), LOCK_RV);
+  return nextSequenceWithLock(tx, receiptVouchersTable, receiptVouchersTable.voucherNumber, "RV", new Date().getFullYear(), LOCK_RV);
 }
 
 export async function generatePaymentVoucherNumber(tx: TxClient): Promise<string> {
-  return nextSequenceWithLock(tx, paymentVouchersTable, "voucher_number", "PV", new Date().getFullYear(), LOCK_PV);
+  return nextSequenceWithLock(tx, paymentVouchersTable, paymentVouchersTable.voucherNumber, "PV", new Date().getFullYear(), LOCK_PV);
 }
 
 export async function generateContractNumber(tx: TxClient): Promise<string> {
-  return nextSequenceWithLock(tx, contractsTable, "contract_number", "CTR", new Date().getFullYear(), LOCK_CTR);
+  return nextSequenceWithLock(tx, contractsTable, contractsTable.contractNumber, "CTR", new Date().getFullYear(), LOCK_CTR);
 }

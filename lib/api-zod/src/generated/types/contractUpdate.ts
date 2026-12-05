@@ -8,6 +8,7 @@
 import type { ContractUpdateCurrency } from './contractUpdateCurrency';
 import type { ContractUpdatePaymentFrequency } from './contractUpdatePaymentFrequency';
 import type { ContractUpdatePaymentMethod } from './contractUpdatePaymentMethod';
+import type { ContractUpdateRentBasis } from './contractUpdateRentBasis';
 import type { ContractUpdateStatus } from './contractUpdateStatus';
 
 export interface ContractUpdate {
@@ -17,6 +18,7 @@ export interface ContractUpdate {
   currency?: ContractUpdateCurrency;
   exchangeRate?: number;
   paymentFrequency?: ContractUpdatePaymentFrequency;
+  rentBasis?: ContractUpdateRentBasis;
   status?: ContractUpdateStatus;
   /** @nullable */
   notes?: string | null;

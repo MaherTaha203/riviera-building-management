@@ -3,13 +3,14 @@
 //   * contracts expiring within a horizon (active, endDate in [today, today+N])
 //   * tenants with overdue receivables (past-due buckets of the aging report)
 //   * active contracts whose elapsed periods were never accrued
+//   * active contracts charged MORE than their schedule says those periods cost
 // Nothing here writes. Powers the arrears / notices dashboard and the header
 // bell, which are now one source instead of two that disagreed.
 // ---------------------------------------------------------------------------
 import { db, contractsTable, tenantsTable, unitsTable, rentChargesTable } from "@workspace/db";
 import { and, asc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { agingReport } from "./reports";
-import { enumerateChargePeriods } from "./receivables";
+import { contractChargeSchedule } from "./receivables";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -43,6 +44,23 @@ export interface ContractMissingCharges {
   missingILS: number;
 }
 
+/** A contract charged MORE than its own schedule says those periods cost. */
+export interface ContractOverAccrued {
+  contractId: number;
+  contractNumber: string;
+  tenantId: number;
+  tenantName: string | null;
+  /** Σ of the contract's live rent charges. */
+  chargedILS: number;
+  /** Σ of what the contract's schedule says those same periods cost. */
+  scheduledILS: number;
+  excessILS: number;
+  /** Charges whose amount differs from their period's scheduled amount. */
+  mismatchedPeriods: number;
+  /** Charges for a period the contract's schedule does not contain at all. */
+  unscheduledPeriods: number;
+}
+
 /**
  * Building-wide receivables, straight from the aging report's own totals.
  * Surfaced here so the dashboard headline, the bell and the arrears page all
@@ -64,7 +82,8 @@ export interface Notices {
   expiringContracts: ExpiringContract[];
   overdueTenants: OverdueTenant[];
   contractsMissingCharges: ContractMissingCharges[];
-  counts: { expiring: number; overdue: number; missingCharges: number };
+  contractsOverAccrued: ContractOverAccrued[];
+  counts: { expiring: number; overdue: number; missingCharges: number; overAccrued: number };
 }
 
 const addDaysStr = (dateStr: string, n: number): string => {
@@ -137,48 +156,90 @@ export async function computeNotices(exec: Exec = db, opts: { asOf?: string; exp
       rentAmountILS: contractsTable.rentAmountILS,
       paymentFrequency: contractsTable.paymentFrequency,
       paymentCount: contractsTable.paymentCount,
+      rentBasis: contractsTable.rentBasis,
     })
     .from(contractsTable)
     .leftJoin(tenantsTable, eq(tenantsTable.id, contractsTable.tenantId))
     .where(eq(contractsTable.status, "active"))
     .orderBy(asc(contractsTable.id));
 
-  const accruedPerContract = await exec
+  // Live rent charges per period, not a per-contract total: an aggregate hides
+  // the very cases that matter. One oversized charge can outweigh several
+  // un-accrued periods and leave the contract looking fully accrued — a
+  // contract whose single April charge carried a stale 19,000 rent read as
+  // "nothing missing" while eight months had never been charged at all.
+  const liveCharges = await exec
     .select({
       contractId: rentChargesTable.contractId,
-      periods: sql<string>`count(*)`,
-      accrued: sql<string>`coalesce(sum(${rentChargesTable.amountILS}), 0)`,
+      periodStart: rentChargesTable.periodStart,
+      amountILS: rentChargesTable.amountILS,
     })
     .from(rentChargesTable)
-    .where(and(ne(rentChargesTable.status, "cancelled"), eq(rentChargesTable.kind, "rent")))
-    .groupBy(rentChargesTable.contractId);
-  const accruedBy = Object.fromEntries(
-    accruedPerContract.map((r) => [r.contractId, { periods: Number(r.periods), accrued: Number(r.accrued) }]),
-  );
+    .where(and(ne(rentChargesTable.status, "cancelled"), eq(rentChargesTable.kind, "rent")));
+  const chargesBy = new Map<number, Array<{ periodStart: string; amount: number }>>();
+  for (const r of liveCharges) {
+    const list = chargesBy.get(r.contractId) ?? [];
+    list.push({ periodStart: r.periodStart, amount: Number(r.amountILS) });
+    chargesBy.set(r.contractId, list);
+  }
 
   const contractsMissingCharges: ContractMissingCharges[] = [];
+  const contractsOverAccrued: ContractOverAccrued[] = [];
   for (const c of activeContracts) {
-    const periods = enumerateChargePeriods(c, asOf);
-    const expectedILS = round2(periods.length * Number(c.rentAmountILS));
-    const seen = accruedBy[c.id] ?? { periods: 0, accrued: 0 };
-    const missingILS = round2(expectedILS - seen.accrued);
-    if (missingILS <= 0.005) continue;
-    contractsMissingCharges.push({
-      contractId: c.id, contractNumber: c.contractNumber,
-      tenantId: c.tenantId, tenantName: c.tenantName ?? null,
-      periodsElapsed: periods.length, periodsAccrued: seen.periods,
-      expectedILS, accruedILS: round2(seen.accrued), missingILS,
-    });
+    // The whole term's schedule, then the part of it that has already elapsed.
+    // Comparing against the full term is what keeps a charge generated ahead of
+    // time (next month's rent, issued early) from reading as an over-accrual.
+    const term = contractChargeSchedule(c, c.endDate);
+    const scheduledFor = new Map(term.map((p) => [p.periodStart, p.amountILS]));
+    const elapsed = term.filter((p) => p.periodStart <= asOf);
+    const charges = chargesBy.get(c.id) ?? [];
+    const chargedFor = new Map(charges.map((r) => [r.periodStart, r.amount]));
+
+    // Un-accrued: elapsed periods with no live charge, valued at what they
+    // should cost.
+    const unaccrued = elapsed.filter((p) => !chargedFor.has(p.periodStart));
+    const missingILS = round2(unaccrued.reduce((s, p) => s + p.amountILS, 0));
+    if (missingILS > 0.005) {
+      contractsMissingCharges.push({
+        contractId: c.id, contractNumber: c.contractNumber,
+        tenantId: c.tenantId, tenantName: c.tenantName ?? null,
+        periodsElapsed: elapsed.length,
+        periodsAccrued: elapsed.length - unaccrued.length,
+        expectedILS: round2(elapsed.reduce((s, p) => s + p.amountILS, 0)),
+        accruedILS: round2(charges.filter((r) => r.periodStart <= asOf).reduce((s, r) => s + r.amount, 0)),
+        missingILS,
+      });
+    }
+
+    // Over-accrued: a charge that asks for more than its own period costs — a
+    // stale rent left on a charge after the contract was corrected, or a charge
+    // for a period the contract does not have at all. Measured per period
+    // against that period's scheduled amount, so it says how much too much was
+    // charged rather than merely that a total does not match.
+    const chargedILS = round2(charges.reduce((s, r) => s + r.amount, 0));
+    const scheduledILS = round2(charges.reduce((s, r) => s + (scheduledFor.get(r.periodStart) ?? 0), 0));
+    const excessILS = round2(chargedILS - scheduledILS);
+    if (excessILS > 0.005) {
+      contractsOverAccrued.push({
+        contractId: c.id, contractNumber: c.contractNumber,
+        tenantId: c.tenantId, tenantName: c.tenantName ?? null,
+        chargedILS, scheduledILS, excessILS,
+        mismatchedPeriods: charges.filter((r) => Math.abs(r.amount - (scheduledFor.get(r.periodStart) ?? 0)) >= 0.005).length,
+        unscheduledPeriods: charges.filter((r) => !scheduledFor.has(r.periodStart)).length,
+      });
+    }
   }
   contractsMissingCharges.sort((a, b) => b.missingILS - a.missingILS);
+  contractsOverAccrued.sort((a, b) => b.excessILS - a.excessILS);
 
   return {
     asOf, expiryHorizonDays: horizonDays, receivables,
-    expiringContracts, overdueTenants, contractsMissingCharges,
+    expiringContracts, overdueTenants, contractsMissingCharges, contractsOverAccrued,
     counts: {
       expiring: expiringContracts.length,
       overdue: overdueTenants.length,
       missingCharges: contractsMissingCharges.length,
+      overAccrued: contractsOverAccrued.length,
     },
   };
 }
