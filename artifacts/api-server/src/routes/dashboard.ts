@@ -29,12 +29,27 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
       active: sql<number>`count(*) filter (where status = 'active')`,
       expiring: sql<number>`count(*) filter (where status = 'active' and end_date <= ${thirtyDaysFromNow})`,
     }).from(contractsTable),
+    // Settle-on-clear: a cheque-method voucher's amount counts toward "monthly
+    // receipts" only once its linked cheque actually clears — otherwise this
+    // KPI would show money as "received this month" that hasn't moved yet,
+    // inconsistent with the tenant statement/bank page/ledger (see the
+    // settled CTE below and accountStatements.ts's identical gating).
     db.select({
-      monthly: sql<number>`coalesce(sum(amount_ils) filter (where date >= ${firstOfMonth}), 0)`,
+      monthly: sql<number>`coalesce(sum(amount_ils) filter (
+        where date >= ${firstOfMonth}
+          and (payment_method != 'cheque' or exists (
+            select 1 from ${chequesTable} c where c.receipt_voucher_id = ${receiptVouchersTable.id} and c.status = 'cleared'
+          ))
+      ), 0)`,
       cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)`,
     }).from(receiptVouchersTable),
     db.select({
-      monthly: sql<number>`coalesce(sum(amount_ils) filter (where date >= ${firstOfMonth}), 0)`,
+      monthly: sql<number>`coalesce(sum(amount_ils) filter (
+        where date >= ${firstOfMonth}
+          and (payment_method != 'cheque' or exists (
+            select 1 from ${chequesTable} c where c.payment_voucher_id = ${paymentVouchersTable.id} and c.status = 'cleared'
+          ))
+      ), 0)`,
       cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)`,
     }).from(paymentVouchersTable),
     db.select({ pending: sql<number>`count(*) filter (where status = 'pending')` }).from(chequesTable),
@@ -97,8 +112,12 @@ router.get("/dashboard/latest-receipts", authMiddleware, async (_req, res): Prom
       payerName: receiptVouchersTable.payerName,
       amountILS: receiptVouchersTable.amountILS,
       paymentMethod: receiptVouchersTable.paymentMethod,
+      // Settle-on-clear: surfaced so this widget doesn't read as money already
+      // received for a cheque that's still pending collection.
+      chequeStatus: chequesTable.status,
     })
     .from(receiptVouchersTable)
+    .leftJoin(chequesTable, eq(chequesTable.receiptVoucherId, receiptVouchersTable.id))
     .orderBy(desc(receiptVouchersTable.date), desc(receiptVouchersTable.id))
     .limit(5);
   res.json(rows.map(r => ({ ...r, amountILS: Number(r.amountILS) })));

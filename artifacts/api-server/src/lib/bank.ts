@@ -48,6 +48,16 @@ export function chequeBankContribution(type: string, status: string, amountILS: 
 }
 
 /**
+ * Whether a cheque-method voucher (receipt or payment) is missing one of the
+ * four physical-cheque fields a linked cheque row requires (all NOT NULL on
+ * cheques). Single source of truth, shared by receipt-vouchers.ts and
+ * payment-vouchers.ts so the two forms validate identically.
+ */
+export function missingChequeFields(f: { chequeNumber?: string | null; bankName?: string | null; chequeDate?: string | null; dueDate?: string | null }): boolean {
+  return !f.chequeNumber || !f.bankName || !f.chequeDate || !f.dueDate;
+}
+
+/**
  * Apply a signed ILS delta to a voucher's bank account (positive = money in,
  * negative = money out). No-op when the delta is 0 or no account resolves.
  */

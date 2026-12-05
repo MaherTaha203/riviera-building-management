@@ -5,6 +5,7 @@
  * Riviera Building Management System API
  * OpenAPI spec version: 0.1.0
  */
+import type { PaymentVoucherChequeStatus } from './paymentVoucherChequeStatus';
 import type { PaymentVoucherCurrency } from './paymentVoucherCurrency';
 import type { PaymentVoucherPaymentMethod } from './paymentVoucherPaymentMethod';
 
@@ -32,4 +33,14 @@ export interface PaymentVoucher {
   /** @nullable */
   notes?: string | null;
   createdAt?: string;
+  /**
+     * The cheque auto-created for this voucher, when paymentMethod is "cheque".
+     * @nullable
+     */
+  chequeId?: number | null;
+  /**
+     * The linked cheque's current status. The bank debit this voucher represents posts only once this reaches "cleared" (settle-on-clear).
+     * @nullable
+     */
+  chequeStatus?: PaymentVoucherChequeStatus;
 }

@@ -21,6 +21,12 @@ import { useNotices } from "@/components/layout/HeaderBar";
 
 const methodLabels: Record<string, string> = { cash: "نقدي", cheque: "شيك", bank_transfer: "حوالة بنكية", other: "أخرى" };
 
+// Settle-on-clear: a cheque's amount isn't actually received until it
+// clears — this badge keeps "أحدث سندات القبض" from reading as money in
+// hand for one that's still pending collection.
+const chequeStatusLabels: Record<string, string> = { pending: "قيد التحصيل", deposited: "قيد التحصيل", cleared: "محصّل", bounced: "مرتجع", cancelled: "ملغى" };
+const chequeStatusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = { pending: "secondary", deposited: "secondary", cleared: "default", bounced: "destructive", cancelled: "outline" };
+
 // Subtle skeleton placeholder (opacity pulse, not a sweeping shimmer). `light`
 // tunes contrast for the navy hero vs. the white cards.
 function Sk({ className = "", light = false }: { className?: string; light?: boolean }) {
@@ -193,7 +199,14 @@ export default function Dashboard() {
                       <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                       <TableCell>{v.payerName}</TableCell>
                       <TableCell className="text-left font-medium ltr-nums">{formatAmount(Number(v.amountILS), "ILS")}</TableCell>
-                      <TableCell><Badge variant="outline">{methodLabels[v.paymentMethod] ?? v.paymentMethod}</Badge></TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1">
+                          <Badge variant="outline">{methodLabels[v.paymentMethod] ?? v.paymentMethod}</Badge>
+                          {v.chequeStatus != null && (
+                            <Badge variant={chequeStatusColors[v.chequeStatus] ?? "outline"}>{chequeStatusLabels[v.chequeStatus] ?? v.chequeStatus}</Badge>
+                          )}
+                        </div>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

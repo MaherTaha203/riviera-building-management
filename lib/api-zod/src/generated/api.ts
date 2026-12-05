@@ -74,7 +74,8 @@ export const GetDashboardLatestReceiptsResponseItem = zod.object({
   "date": zod.string(),
   "payerName": zod.string(),
   "amountILS": zod.number(),
-  "paymentMethod": zod.string()
+  "paymentMethod": zod.string(),
+  "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('Set only for a cheque-method voucher — its linked cheque\'s current status.')
 })
 export const GetDashboardLatestReceiptsResponse = zod.array(GetDashboardLatestReceiptsResponseItem)
 
@@ -381,7 +382,9 @@ export const ListReceiptVouchersResponseItem = zod.object({
   "previousBalance": zod.number().nullish(),
   "newBalance": zod.number().nullish(),
   "notes": zod.string().nullish(),
-  "createdAt": zod.string().optional()
+  "createdAt": zod.string().optional(),
+  "chequeId": zod.number().nullish().describe('The cheque auto-created for this voucher, when paymentMethod is \"cheque\".'),
+  "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('The linked cheque\'s current status. The receivable this voucher represents settles only once this reaches \"cleared\" (settle-on-clear).')
 })
 export const ListReceiptVouchersResponse = zod.array(ListReceiptVouchersResponseItem)
 
@@ -434,7 +437,9 @@ export const GetReceiptVoucherResponse = zod.object({
   "previousBalance": zod.number().nullish(),
   "newBalance": zod.number().nullish(),
   "notes": zod.string().nullish(),
-  "createdAt": zod.string().optional()
+  "createdAt": zod.string().optional(),
+  "chequeId": zod.number().nullish().describe('The cheque auto-created for this voucher, when paymentMethod is \"cheque\".'),
+  "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('The linked cheque\'s current status. The receivable this voucher represents settles only once this reaches \"cleared\" (settle-on-clear).')
 })
 
 
@@ -445,6 +450,8 @@ export const UpdateReceiptVoucherParams = zod.object({
 export const UpdateReceiptVoucherBody = zod.object({
   "date": zod.string().optional(),
   "payerName": zod.string().optional(),
+  "tenantId": zod.number().nullish(),
+  "contractId": zod.number().nullish(),
   "amount": zod.number().optional(),
   "currency": zod.enum(['ILS', 'USD', 'JOD']).optional(),
   "exchangeRate": zod.number().optional(),
@@ -483,7 +490,9 @@ export const UpdateReceiptVoucherResponse = zod.object({
   "previousBalance": zod.number().nullish(),
   "newBalance": zod.number().nullish(),
   "notes": zod.string().nullish(),
-  "createdAt": zod.string().optional()
+  "createdAt": zod.string().optional(),
+  "chequeId": zod.number().nullish().describe('The cheque auto-created for this voucher, when paymentMethod is \"cheque\".'),
+  "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('The linked cheque\'s current status. The receivable this voucher represents settles only once this reaches \"cleared\" (settle-on-clear).')
 })
 
 
@@ -509,7 +518,9 @@ export const ListPaymentVouchersResponseItem = zod.object({
   "chequeDate": zod.string().nullish(),
   "dueDate": zod.string().nullish(),
   "notes": zod.string().nullish(),
-  "createdAt": zod.string().optional()
+  "createdAt": zod.string().optional(),
+  "chequeId": zod.number().nullish().describe('The cheque auto-created for this voucher, when paymentMethod is \"cheque\".'),
+  "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('The linked cheque\'s current status. The bank debit this voucher represents posts only once this reaches \"cleared\" (settle-on-clear).')
 })
 export const ListPaymentVouchersResponse = zod.array(ListPaymentVouchersResponseItem)
 
@@ -553,7 +564,9 @@ export const GetPaymentVoucherResponse = zod.object({
   "chequeDate": zod.string().nullish(),
   "dueDate": zod.string().nullish(),
   "notes": zod.string().nullish(),
-  "createdAt": zod.string().optional()
+  "createdAt": zod.string().optional(),
+  "chequeId": zod.number().nullish().describe('The cheque auto-created for this voucher, when paymentMethod is \"cheque\".'),
+  "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('The linked cheque\'s current status. The bank debit this voucher represents posts only once this reaches \"cleared\" (settle-on-clear).')
 })
 
 
@@ -595,7 +608,9 @@ export const UpdatePaymentVoucherResponse = zod.object({
   "chequeDate": zod.string().nullish(),
   "dueDate": zod.string().nullish(),
   "notes": zod.string().nullish(),
-  "createdAt": zod.string().optional()
+  "createdAt": zod.string().optional(),
+  "chequeId": zod.number().nullish().describe('The cheque auto-created for this voucher, when paymentMethod is \"cheque\".'),
+  "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('The linked cheque\'s current status. The bank debit this voucher represents posts only once this reaches \"cleared\" (settle-on-clear).')
 })
 
 
@@ -711,6 +726,9 @@ export const ListChequesResponseItem = zod.object({
   "tenantId": zod.number().nullish(),
   "bankAccountId": zod.number().nullish(),
   "tenantName": zod.string().nullish(),
+  "receiptVoucherId": zod.number().nullish().describe('The receipt voucher this cheque was auto-created from, if any. A linked cheque\'s amount\/currency\/type\/tenant are locked — correct them on the voucher, not here (see ChequeUpdate).'),
+  "paymentVoucherId": zod.number().nullish().describe('The payment voucher this cheque was auto-created from, if any.'),
+  "voucherNumber": zod.string().nullish().describe('The linked receipt\/payment voucher\'s number, if any.'),
   "notes": zod.string().nullish(),
   "createdAt": zod.string().optional()
 })
@@ -734,6 +752,46 @@ export const CreateChequeBody = zod.object({
 })
 
 
+/**
+ * Cheque-method vouchers recorded before the cheque↔voucher link existed, with no linked cheque row yet — see /cheques/legacy-link.
+ */
+export const ListLegacyUnlinkedChequesResponse = zod.object({
+  "receipts": zod.array(zod.object({
+  "id": zod.number(),
+  "voucherNumber": zod.string(),
+  "date": zod.string(),
+  "payerName": zod.string(),
+  "tenantId": zod.number().nullish(),
+  "tenantName": zod.string().nullish(),
+  "amountILS": zod.number(),
+  "chequeNumber": zod.string().nullish(),
+  "bankName": zod.string().nullish(),
+  "chequeDate": zod.string().nullish(),
+  "dueDate": zod.string().nullish(),
+  "voucherType": zod.enum(['receipt'])
+})),
+  "payments": zod.array(zod.object({
+  "id": zod.number(),
+  "voucherNumber": zod.string(),
+  "date": zod.string(),
+  "beneficiaryName": zod.string(),
+  "amountILS": zod.number(),
+  "chequeNumber": zod.string().nullish(),
+  "bankName": zod.string().nullish(),
+  "chequeDate": zod.string().nullish(),
+  "dueDate": zod.string().nullish(),
+  "voucherType": zod.enum(['payment'])
+}))
+}).describe('Cheque-method receipt\/payment vouchers recorded before the cheque↔voucher link existed, with no linked cheque row yet — candidates for \/cheques\/legacy-link.')
+
+
+export const LegacyLinkChequeBody = zod.object({
+  "voucherType": zod.enum(['receipt', 'payment']),
+  "voucherId": zod.number(),
+  "bankAccountId": zod.number().nullish().describe('Settlement account to use; defaults to the voucher\'s own bankAccountId if set.')
+}).describe('Backfills a cheque row for a legacy cheque-method voucher that has genuinely already cleared at the bank — only the missing bank-balance and ledger effect is posted (the receivable\/payable side was already recognized when the voucher was first saved, under the pre-redesign flow). Use only for a cheque confirmed cleared; one still outstanding needs a manual correcting entry instead.')
+
+
 export const GetChequeParams = zod.object({
   "id": zod.coerce.number()
 })
@@ -754,6 +812,9 @@ export const GetChequeResponse = zod.object({
   "tenantId": zod.number().nullish(),
   "bankAccountId": zod.number().nullish(),
   "tenantName": zod.string().nullish(),
+  "receiptVoucherId": zod.number().nullish().describe('The receipt voucher this cheque was auto-created from, if any. A linked cheque\'s amount\/currency\/type\/tenant are locked — correct them on the voucher, not here (see ChequeUpdate).'),
+  "paymentVoucherId": zod.number().nullish().describe('The payment voucher this cheque was auto-created from, if any.'),
+  "voucherNumber": zod.string().nullish().describe('The linked receipt\/payment voucher\'s number, if any.'),
   "notes": zod.string().nullish(),
   "createdAt": zod.string().optional()
 })
@@ -796,6 +857,9 @@ export const UpdateChequeResponse = zod.object({
   "tenantId": zod.number().nullish(),
   "bankAccountId": zod.number().nullish(),
   "tenantName": zod.string().nullish(),
+  "receiptVoucherId": zod.number().nullish().describe('The receipt voucher this cheque was auto-created from, if any. A linked cheque\'s amount\/currency\/type\/tenant are locked — correct them on the voucher, not here (see ChequeUpdate).'),
+  "paymentVoucherId": zod.number().nullish().describe('The payment voucher this cheque was auto-created from, if any.'),
+  "voucherNumber": zod.string().nullish().describe('The linked receipt\/payment voucher\'s number, if any.'),
   "notes": zod.string().nullish(),
   "createdAt": zod.string().optional()
 })
@@ -824,7 +888,8 @@ export const ListAccountStatementsResponse = zod.object({
   "credit": zod.number(),
   "balance": zod.number(),
   "referenceType": zod.string(),
-  "referenceId": zod.number()
+  "referenceId": zod.number(),
+  "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('Set only for a cheque-method voucher: its linked cheque\'s status. While not \"cleared\" this entry\'s debit\/credit is zeroed (shown pending — \"قيد التحصيل\" \/ \"قيد الصرف\" — the balance stays open).')
 })),
   "openingBalance": zod.number(),
   "closingBalance": zod.number(),

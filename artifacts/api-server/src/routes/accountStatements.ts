@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable } from "@workspace/db";
+import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable } from "@workspace/db";
 import { eq, gte, lte, and, type SQL } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 
@@ -10,6 +10,18 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
   const contractId = req.query.contractId ? parseInt(req.query.contractId as string, 10) : null;
   const from = req.query.from as string | undefined;
   const to = req.query.to as string | undefined;
+
+  // Linked cheque status per voucher — a cheque-method voucher's credit/debit
+  // only becomes real once its linked cheque actually clears (settle-on-clear
+  // redesign); while pending/bounced it shows zeroed with a status badge
+  // instead ("قيد التحصيل") and the receivable/payable stays open.
+  const cheques = await db.select({
+    receiptVoucherId: chequesTable.receiptVoucherId,
+    paymentVoucherId: chequesTable.paymentVoucherId,
+    status: chequesTable.status,
+  }).from(chequesTable);
+  const chequeStatusByReceipt = Object.fromEntries(cheques.filter(c => c.receiptVoucherId != null).map(c => [c.receiptVoucherId as number, c.status]));
+  const chequeStatusByPayment = Object.fromEntries(cheques.filter(c => c.paymentVoucherId != null).map(c => [c.paymentVoucherId as number, c.status]));
 
   // Receipt vouchers (credit entries)
   const receiptConds: SQL[] = [];
@@ -31,15 +43,21 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
     description: string;
     referenceType: string;
     referenceId: number;
+    chequeStatus: string | null;
   };
-  const rows: RowEntry[] = receipts.map((v) => ({
-    date: v.date,
-    credit: Number(v.amountILS),
-    debit: 0,
-    description: `${v.voucherNumber} - ${v.payerName}`,
-    referenceType: "receipt_voucher",
-    referenceId: v.id,
-  }));
+  const rows: RowEntry[] = receipts.map((v) => {
+    const chequeStatus = v.paymentMethod === "cheque" ? (chequeStatusByReceipt[v.id] ?? "pending") : null;
+    const settled = chequeStatus == null || chequeStatus === "cleared";
+    return {
+      date: v.date,
+      credit: settled ? Number(v.amountILS) : 0,
+      debit: 0,
+      description: `${v.voucherNumber} - ${v.payerName}`,
+      referenceType: "receipt_voucher",
+      referenceId: v.id,
+      chequeStatus,
+    };
+  });
 
   // Payment vouchers (debit entries): these are building-level expenses with no
   // tenant/contract linkage at all (paymentVouchersTable has no tenantId column).
@@ -59,13 +77,16 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
       .orderBy(paymentVouchersTable.date, paymentVouchersTable.id);
 
     for (const v of payments) {
+      const chequeStatus = v.paymentMethod === "cheque" ? (chequeStatusByPayment[v.id] ?? "pending") : null;
+      const settled = chequeStatus == null || chequeStatus === "cleared";
       rows.push({
         date: v.date,
-        debit: Number(v.amountILS),
+        debit: settled ? Number(v.amountILS) : 0,
         credit: 0,
         description: `${v.voucherNumber} - ${v.beneficiaryName}`,
         referenceType: "payment_voucher",
         referenceId: v.id,
+        chequeStatus,
       });
     }
   }

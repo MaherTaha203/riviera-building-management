@@ -28,6 +28,21 @@ export interface Cheque {
   bankAccountId?: number | null;
   /** @nullable */
   tenantName?: string | null;
+  /**
+     * The receipt voucher this cheque was auto-created from, if any. A linked cheque's amount/currency/type/tenant are locked — correct them on the voucher, not here (see ChequeUpdate).
+     * @nullable
+     */
+  receiptVoucherId?: number | null;
+  /**
+     * The payment voucher this cheque was auto-created from, if any.
+     * @nullable
+     */
+  paymentVoucherId?: number | null;
+  /**
+     * The linked receipt/payment voucher's number, if any.
+     * @nullable
+     */
+  voucherNumber?: string | null;
   /** @nullable */
   notes?: string | null;
   createdAt?: string;

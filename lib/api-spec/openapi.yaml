@@ -710,6 +710,45 @@ paths:
               schema:
                 $ref: "#/components/schemas/Cheque"
 
+  /cheques/legacy-unlinked:
+    get:
+      operationId: listLegacyUnlinkedCheques
+      tags: [cheques]
+      description: >-
+        Cheque-method vouchers recorded before the cheque↔voucher link
+        existed, with no linked cheque row yet — see /cheques/legacy-link.
+      responses:
+        "200":
+          description: Legacy unlinked cheque-method vouchers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegacyUnlinkedChequesResult"
+
+  /cheques/legacy-link:
+    post:
+      operationId: legacyLinkCheque
+      tags: [cheques]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LegacyLinkChequeInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Cheque"
+        "400":
+          description: Bad request (wrong payment method, missing cheque fields, or no settlement account)
+        "404":
+          description: Voucher not found
+        "409":
+          description: Voucher already linked to a cheque
+
   /cheques/{id}:
     get:
       operationId: getCheque
@@ -1620,6 +1659,10 @@ components:
           type: number
         paymentMethod:
           type: string
+        chequeStatus:
+          type: ["string", "null"]
+          enum: [pending, deposited, cleared, bounced, cancelled, null]
+          description: Set only for a cheque-method voucher — its linked cheque's current status.
 
     DashboardNotice:
       type: object
@@ -1940,6 +1983,15 @@ components:
           type: ["string", "null"]
         createdAt:
           type: string
+        chequeId:
+          type: ["integer", "null"]
+          description: The cheque auto-created for this voucher, when paymentMethod is "cheque".
+        chequeStatus:
+          type: ["string", "null"]
+          enum: [pending, deposited, cleared, bounced, cancelled, null]
+          description: >-
+            The linked cheque's current status. The receivable this voucher
+            represents settles only once this reaches "cleared" (settle-on-clear).
 
     ReceiptVoucherInput:
       type: object
@@ -1987,6 +2039,10 @@ components:
           type: string
         payerName:
           type: string
+        tenantId:
+          type: ["integer", "null"]
+        contractId:
+          type: ["integer", "null"]
         amount:
           type: number
         currency:
@@ -2055,6 +2111,15 @@ components:
           type: ["string", "null"]
         createdAt:
           type: string
+        chequeId:
+          type: ["integer", "null"]
+          description: The cheque auto-created for this voucher, when paymentMethod is "cheque".
+        chequeStatus:
+          type: ["string", "null"]
+          enum: [pending, deposited, cleared, bounced, cancelled, null]
+          description: >-
+            The linked cheque's current status. The bank debit this voucher
+            represents posts only once this reaches "cleared" (settle-on-clear).
 
     PaymentVoucherInput:
       type: object
@@ -2250,6 +2315,18 @@ components:
           type: ["integer", "null"]
         tenantName:
           type: ["string", "null"]
+        receiptVoucherId:
+          type: ["integer", "null"]
+          description: >-
+            The receipt voucher this cheque was auto-created from, if any. A
+            linked cheque's amount/currency/type/tenant are locked — correct
+            them on the voucher, not here (see ChequeUpdate).
+        paymentVoucherId:
+          type: ["integer", "null"]
+          description: The payment voucher this cheque was auto-created from, if any.
+        voucherNumber:
+          type: ["string", "null"]
+          description: The linked receipt/payment voucher's number, if any.
         notes:
           type: ["string", "null"]
         createdAt:
@@ -2328,6 +2405,99 @@ components:
         bankAccountId:
           type: ["integer", "null"]
 
+    LegacyUnlinkedReceiptVoucher:
+      type: object
+      required: [id, voucherNumber, date, payerName, amountILS, voucherType]
+      properties:
+        id:
+          type: integer
+        voucherNumber:
+          type: string
+        date:
+          type: string
+        payerName:
+          type: string
+        tenantId:
+          type: ["integer", "null"]
+        tenantName:
+          type: ["string", "null"]
+        amountILS:
+          type: number
+        chequeNumber:
+          type: ["string", "null"]
+        bankName:
+          type: ["string", "null"]
+        chequeDate:
+          type: ["string", "null"]
+        dueDate:
+          type: ["string", "null"]
+        voucherType:
+          type: string
+          enum: [receipt]
+
+    LegacyUnlinkedPaymentVoucher:
+      type: object
+      required: [id, voucherNumber, date, beneficiaryName, amountILS, voucherType]
+      properties:
+        id:
+          type: integer
+        voucherNumber:
+          type: string
+        date:
+          type: string
+        beneficiaryName:
+          type: string
+        amountILS:
+          type: number
+        chequeNumber:
+          type: ["string", "null"]
+        bankName:
+          type: ["string", "null"]
+        chequeDate:
+          type: ["string", "null"]
+        dueDate:
+          type: ["string", "null"]
+        voucherType:
+          type: string
+          enum: [payment]
+
+    LegacyUnlinkedChequesResult:
+      type: object
+      required: [receipts, payments]
+      description: >-
+        Cheque-method receipt/payment vouchers recorded before the cheque↔voucher
+        link existed, with no linked cheque row yet — candidates for
+        /cheques/legacy-link.
+      properties:
+        receipts:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegacyUnlinkedReceiptVoucher"
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/LegacyUnlinkedPaymentVoucher"
+
+    LegacyLinkChequeInput:
+      type: object
+      required: [voucherType, voucherId]
+      description: >-
+        Backfills a cheque row for a legacy cheque-method voucher that has
+        genuinely already cleared at the bank — only the missing bank-balance
+        and ledger effect is posted (the receivable/payable side was already
+        recognized when the voucher was first saved, under the pre-redesign
+        flow). Use only for a cheque confirmed cleared; one still outstanding
+        needs a manual correcting entry instead.
+      properties:
+        voucherType:
+          type: string
+          enum: [receipt, payment]
+        voucherId:
+          type: integer
+        bankAccountId:
+          type: ["integer", "null"]
+          description: Settlement account to use; defaults to the voucher's own bankAccountId if set.
+
     # ─── Account Statements ────────────────────────────────────────────────────
     AccountStatementEntry:
       type: object
@@ -2349,6 +2519,13 @@ components:
           type: string
         referenceId:
           type: integer
+        chequeStatus:
+          type: ["string", "null"]
+          enum: [pending, deposited, cleared, bounced, cancelled, null]
+          description: >-
+            Set only for a cheque-method voucher: its linked cheque's status.
+            While not "cleared" this entry's debit/credit is zeroed (shown
+            pending — "قيد التحصيل" / "قيد الصرف" — the balance stays open).
 
     AccountStatementResult:
       type: object

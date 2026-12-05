@@ -66,6 +66,8 @@ import type {
   LateFeeApplyResult,
   LateFeePreview,
   LedgerAccount,
+  LegacyLinkChequeInput,
+  LegacyUnlinkedChequesResult,
   ListAccountStatementsParams,
   ListAuditLogParams,
   ListChequesParams,
@@ -2977,6 +2979,145 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getCreateChequeMutationOptions(options));
+    }
+
+export const getListLegacyUnlinkedChequesUrl = () => {
+
+
+
+
+  return `/api/cheques/legacy-unlinked`
+}
+
+/**
+ * Cheque-method vouchers recorded before the cheque↔voucher link existed, with no linked cheque row yet — see /cheques/legacy-link.
+ */
+export const listLegacyUnlinkedCheques = async ( options?: RequestInit): Promise<LegacyUnlinkedChequesResult> => {
+
+  return customFetch<LegacyUnlinkedChequesResult>(getListLegacyUnlinkedChequesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListLegacyUnlinkedChequesQueryKey = () => {
+    return [
+    `/api/cheques/legacy-unlinked`
+    ] as const;
+    }
+
+
+export const getListLegacyUnlinkedChequesQueryOptions = <TData = Awaited<ReturnType<typeof listLegacyUnlinkedCheques>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listLegacyUnlinkedCheques>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListLegacyUnlinkedChequesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listLegacyUnlinkedCheques>>> = ({ signal }) => listLegacyUnlinkedCheques({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listLegacyUnlinkedCheques>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListLegacyUnlinkedChequesQueryResult = NonNullable<Awaited<ReturnType<typeof listLegacyUnlinkedCheques>>>
+export type ListLegacyUnlinkedChequesQueryError = ErrorType<unknown>
+
+
+
+export function useListLegacyUnlinkedCheques<TData = Awaited<ReturnType<typeof listLegacyUnlinkedCheques>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listLegacyUnlinkedCheques>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListLegacyUnlinkedChequesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getLegacyLinkChequeUrl = () => {
+
+
+
+
+  return `/api/cheques/legacy-link`
+}
+
+export const legacyLinkCheque = async (legacyLinkChequeInput: LegacyLinkChequeInput, options?: RequestInit): Promise<Cheque> => {
+
+  return customFetch<Cheque>(getLegacyLinkChequeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      legacyLinkChequeInput,)
+  }
+);}
+
+
+
+
+export const getLegacyLinkChequeMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof legacyLinkCheque>>, TError,{data: BodyType<LegacyLinkChequeInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof legacyLinkCheque>>, TError,{data: BodyType<LegacyLinkChequeInput>}, TContext> => {
+
+const mutationKey = ['legacyLinkCheque'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof legacyLinkCheque>>, {data: BodyType<LegacyLinkChequeInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  legacyLinkCheque(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LegacyLinkChequeMutationResult = NonNullable<Awaited<ReturnType<typeof legacyLinkCheque>>>
+    export type LegacyLinkChequeMutationBody = BodyType<LegacyLinkChequeInput>
+    export type LegacyLinkChequeMutationError = ErrorType<void>
+
+    export const useLegacyLinkCheque = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof legacyLinkCheque>>, TError,{data: BodyType<LegacyLinkChequeInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof legacyLinkCheque>>,
+        TError,
+        {data: BodyType<LegacyLinkChequeInput>},
+        TContext
+      > => {
+      return useMutation(getLegacyLinkChequeMutationOptions(options));
     }
 
 export const getGetChequeUrl = (id: number,) => {

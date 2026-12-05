@@ -8,10 +8,21 @@ import { SmartDateInput } from "@/components/ui/smart-date-input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import { ScrollText } from "lucide-react";
 import { formatAmount, formatDate } from "@/lib/format";
 import { usePrint, PrintButton } from "@/lib/print";
 import { AccountStatementDoc } from "@/lib/print/documents";
+
+// Settle-on-clear redesign: a cheque-method entry posts zero debit/credit
+// until its linked cheque actually clears — this badge explains why a row
+// shows no amount yet and the balance stays open ("قيد التحصيل"/"قيد الصرف").
+const chequeStatusBadge = (status: string, referenceType: string): { label: string; variant: "secondary" | "default" | "destructive" | "outline" } => {
+  if (status === "cleared") return { label: "محصّل", variant: "default" };
+  if (status === "bounced") return { label: "مرتجع", variant: "destructive" };
+  if (status === "cancelled") return { label: "ملغى", variant: "outline" };
+  return { label: referenceType === "payment_voucher" ? "قيد الصرف" : "قيد التحصيل", variant: "secondary" };
+};
 
 export default function AccountStatements() {
   const { data: tenants = [] } = useListTenants();
@@ -108,7 +119,15 @@ export default function AccountStatements() {
                     <TableRow key={e.id}>
                       <TableCell className="ltr-nums text-muted-foreground">{e.id}</TableCell>
                       <TableCell className="ltr-nums">{formatDate(e.date)}</TableCell>
-                      <TableCell>{e.description}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <span>{e.description}</span>
+                          {e.chequeStatus != null && (() => {
+                            const b = chequeStatusBadge(e.chequeStatus, e.referenceType);
+                            return <Badge variant={b.variant}>{b.label}</Badge>;
+                          })()}
+                        </div>
+                      </TableCell>
                       <TableCell className="text-rose-600 ltr-nums">{e.debit > 0 ? formatAmount(e.debit, "ILS") : "-"}</TableCell>
                       <TableCell className="text-emerald-600 ltr-nums">{e.credit > 0 ? formatAmount(e.credit, "ILS") : "-"}</TableCell>
                       <TableCell className={`font-bold ltr-nums ${e.balance >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatAmount(e.balance, "ILS")}</TableCell>

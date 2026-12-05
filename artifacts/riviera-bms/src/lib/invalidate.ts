@@ -29,6 +29,7 @@ const FINANCIAL_QUERY_KEYS: readonly string[] = [
   "/api/cash-fund/transactions",
   "/api/bank-accounts",
   "/api/cheques",
+  "/api/cheques/legacy-unlinked",
   "/api/tenants",
   "/api/contracts",
   "/api/units",

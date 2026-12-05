@@ -5,6 +5,7 @@
  * Riviera Building Management System API
  * OpenAPI spec version: 0.1.0
  */
+import type { AccountStatementEntryChequeStatus } from './accountStatementEntryChequeStatus';
 
 export interface AccountStatementEntry {
   id: number;
@@ -15,4 +16,9 @@ export interface AccountStatementEntry {
   balance: number;
   referenceType: string;
   referenceId: number;
+  /**
+     * Set only for a cheque-method voucher: its linked cheque's status. While not "cleared" this entry's debit/credit is zeroed (shown pending — "قيد التحصيل" / "قيد الصرف" — the balance stays open).
+     * @nullable
+     */
+  chequeStatus?: AccountStatementEntryChequeStatus;
 }

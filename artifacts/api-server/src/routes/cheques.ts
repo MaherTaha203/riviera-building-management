@@ -1,14 +1,34 @@
 import { Router } from "express";
-import { db, chequesTable, tenantsTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable } from "@workspace/db";
+import { eq, isNull, and, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { applyBankDelta, chequeBankContribution } from "../lib/bank";
 import { syncChequeLedger, clearChequeLedger } from "../lib/chequeLedger";
+import { allocateReceiptFIFO, deallocateReceipt, lockTenantReceivables } from "../lib/receivables";
 import { validateBody } from "../lib/validate";
-import { CreateChequeBody, UpdateChequeBody } from "@workspace/api-zod";
+import { CreateChequeBody, UpdateChequeBody, LegacyLinkChequeBody } from "@workspace/api-zod";
 
 const router = Router();
+
+/**
+ * Whether a cheque's current fields mean it has settled a tenant receivable:
+ * only a CLEARED incoming cheque that is linked to the receipt voucher it
+ * originated from (freshly auto-created, or legacy-linked) — a standalone
+ * cheque entered directly on this page (no tenant receivable to settle) never
+ * qualifies, matching the pre-redesign behavior for those.
+ */
+function chequeSettlesReceivable(c: { type: string; status: string; tenantId: number | null; receiptVoucherId: number | null }): boolean {
+  return c.type === "incoming" && c.status === "cleared" && c.tenantId != null && c.receiptVoucherId != null;
+}
+
+/** Shape a cheque row for the API: numeric coercion + the originating voucher's number, if linked. */
+function shapeCheque(c: typeof chequesTable.$inferSelect, tenantName: string | null, voucherNumber: string | null) {
+  return {
+    ...c, amount: Number(c.amount), exchangeRate: Number(c.exchangeRate), amountILS: Number(c.amountILS),
+    tenantName, voucherNumber,
+  };
+}
 
 router.get("/cheques", authMiddleware, async (req, res): Promise<void> => {
   const typeFilter = req.query.type as string | undefined;
@@ -20,7 +40,126 @@ router.get("/cheques", authMiddleware, async (req, res): Promise<void> => {
   }
   const tenants = await db.select({ id: tenantsTable.id, name: tenantsTable.name }).from(tenantsTable);
   const tenantMap = Object.fromEntries(tenants.map(t => [t.id, t.name]));
-  res.json(cheques.map(c => ({ ...c, amount: Number(c.amount), exchangeRate: Number(c.exchangeRate), amountILS: Number(c.amountILS), tenantName: c.tenantId ? tenantMap[c.tenantId] ?? null : null })));
+  const receipts = await db.select({ id: receiptVouchersTable.id, voucherNumber: receiptVouchersTable.voucherNumber }).from(receiptVouchersTable);
+  const payments = await db.select({ id: paymentVouchersTable.id, voucherNumber: paymentVouchersTable.voucherNumber }).from(paymentVouchersTable);
+  const receiptNumberOf = Object.fromEntries(receipts.map(r => [r.id, r.voucherNumber]));
+  const paymentNumberOf = Object.fromEntries(payments.map(p => [p.id, p.voucherNumber]));
+  res.json(cheques.map(c => shapeCheque(
+    c,
+    c.tenantId ? tenantMap[c.tenantId] ?? null : null,
+    c.receiptVoucherId ? receiptNumberOf[c.receiptVoucherId] ?? null : c.paymentVoucherId ? paymentNumberOf[c.paymentVoucherId] ?? null : null,
+  )));
+});
+
+/**
+ * Legacy reconciliation — receipt/payment vouchers recorded as "cheque" before
+ * this redesign shipped: they already credited the tenant / rent charges (or,
+ * for a payment, nothing further was needed) but have no row here, so the
+ * bank side of a cheque that has since actually cleared was never recorded.
+ * Lists exactly those unlinked vouchers so staff can link each to a proper
+ * cheque record (see POST /cheques/legacy-link).
+ */
+router.get("/cheques/legacy-unlinked", authMiddleware, async (_req, res): Promise<void> => {
+  const tenants = await db.select({ id: tenantsTable.id, name: tenantsTable.name }).from(tenantsTable);
+  const tenantMap = Object.fromEntries(tenants.map(t => [t.id, t.name]));
+  const receipts = await db.select({
+    id: receiptVouchersTable.id, voucherNumber: receiptVouchersTable.voucherNumber, date: receiptVouchersTable.date,
+    payerName: receiptVouchersTable.payerName, tenantId: receiptVouchersTable.tenantId, amountILS: receiptVouchersTable.amountILS,
+    chequeNumber: receiptVouchersTable.chequeNumber, bankName: receiptVouchersTable.bankName,
+    chequeDate: receiptVouchersTable.chequeDate, dueDate: receiptVouchersTable.dueDate,
+  }).from(receiptVouchersTable)
+    .leftJoin(chequesTable, eq(chequesTable.receiptVoucherId, receiptVouchersTable.id))
+    .where(and(eq(receiptVouchersTable.paymentMethod, "cheque"), isNull(chequesTable.id)))
+    .orderBy(receiptVouchersTable.date);
+  const payments = await db.select({
+    id: paymentVouchersTable.id, voucherNumber: paymentVouchersTable.voucherNumber, date: paymentVouchersTable.date,
+    beneficiaryName: paymentVouchersTable.beneficiaryName, amountILS: paymentVouchersTable.amountILS,
+    chequeNumber: paymentVouchersTable.chequeNumber, bankName: paymentVouchersTable.bankName,
+    chequeDate: paymentVouchersTable.chequeDate, dueDate: paymentVouchersTable.dueDate,
+  }).from(paymentVouchersTable)
+    .leftJoin(chequesTable, eq(chequesTable.paymentVoucherId, paymentVouchersTable.id))
+    .where(and(eq(paymentVouchersTable.paymentMethod, "cheque"), isNull(chequesTable.id)))
+    .orderBy(paymentVouchersTable.date);
+  res.json({
+    receipts: receipts.map(r => ({ ...r, voucherType: "receipt" as const, amountILS: Number(r.amountILS), tenantName: r.tenantId ? tenantMap[r.tenantId] ?? null : null })),
+    payments: payments.map(p => ({ ...p, voucherType: "payment" as const, amountILS: Number(p.amountILS) })),
+  });
+});
+
+/**
+ * Link one legacy cheque-method voucher to a new, already-"cleared" cheque
+ * row. Posts ONLY the bank-balance + ledger (cash-side) effect of the
+ * clearing — the receivable side (tenant balance credit + rent-charge FIFO
+ * allocation) was already recognized when the voucher was first saved, under
+ * the pre-redesign flow, so re-running it here would double-count. Use this
+ * only for a cheque that has genuinely already cleared at the bank; a legacy
+ * cheque that is still physically outstanding needs a manual correcting entry
+ * instead (reversing its original receivable credit), which this endpoint
+ * deliberately does not attempt.
+ */
+router.post("/cheques/legacy-link", authMiddleware, validateBody(LegacyLinkChequeBody), async (req, res): Promise<void> => {
+  const user = (req as typeof req & { user: JwtPayload }).user;
+  const voucherType = req.body.voucherType as "receipt" | "payment";
+  const voucherId = Number(req.body.voucherId);
+  const bankAccountIdBody = req.body.bankAccountId != null ? Number(req.body.bankAccountId) : null;
+
+  const result = await db.transaction(async (tx) => {
+    if (voucherType === "receipt") {
+      const [v] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, voucherId));
+      if (!v) return { kind: "notFound" as const };
+      if (v.paymentMethod !== "cheque") return { kind: "badMethod" as const };
+      const [already] = await tx.select({ id: chequesTable.id }).from(chequesTable).where(eq(chequesTable.receiptVoucherId, v.id));
+      if (already) return { kind: "alreadyLinked" as const };
+      if (!v.chequeNumber || !v.bankName || !v.chequeDate || !v.dueDate) return { kind: "missingFields" as const };
+      const bankAccountId = bankAccountIdBody ?? v.bankAccountId;
+      if (bankAccountId == null) return { kind: "noAccount" as const };
+      const [inserted] = await tx.insert(chequesTable).values({
+        chequeNumber: v.chequeNumber, type: "incoming", amount: v.amount, currency: v.currency,
+        exchangeRate: v.exchangeRate, amountILS: v.amountILS, bankName: v.bankName,
+        chequeDate: v.chequeDate, dueDate: v.dueDate, status: "cleared",
+        drawerName: v.accountHolderName || v.payerName, tenantId: v.tenantId,
+        bankAccountId, receiptVoucherId: v.id,
+        notes: "شيك مرتبط رجعياً بسند قبض سابق — تم تحصيله فعلياً قبل اعتماد ربط الشيكات بالسندات",
+      }).returning();
+      await applyBankDelta(tx, { bankAccountId }, Number(inserted.amountILS));
+      await syncChequeLedger(tx, {
+        chequeId: inserted.id, type: inserted.type, status: inserted.status, amountILS: inserted.amountILS,
+        bankAccountId: inserted.bankAccountId, txnDate: inserted.dueDate, tenantId: inserted.tenantId, createdBy: user.userId,
+      });
+      return { kind: "ok" as const, inserted };
+    } else {
+      const [v] = await tx.select().from(paymentVouchersTable).where(eq(paymentVouchersTable.id, voucherId));
+      if (!v) return { kind: "notFound" as const };
+      if (v.paymentMethod !== "cheque") return { kind: "badMethod" as const };
+      const [already] = await tx.select({ id: chequesTable.id }).from(chequesTable).where(eq(chequesTable.paymentVoucherId, v.id));
+      if (already) return { kind: "alreadyLinked" as const };
+      if (!v.chequeNumber || !v.bankName || !v.chequeDate || !v.dueDate) return { kind: "missingFields" as const };
+      const bankAccountId = bankAccountIdBody ?? v.bankAccountId;
+      if (bankAccountId == null) return { kind: "noAccount" as const };
+      const [inserted] = await tx.insert(chequesTable).values({
+        chequeNumber: v.chequeNumber, type: "outgoing", amount: v.amount, currency: v.currency,
+        exchangeRate: v.exchangeRate, amountILS: v.amountILS, bankName: v.bankName,
+        chequeDate: v.chequeDate, dueDate: v.dueDate, status: "cleared",
+        drawerName: v.beneficiaryName, tenantId: null,
+        bankAccountId, paymentVoucherId: v.id,
+        notes: "شيك مرتبط رجعياً بسند صرف سابق — تم صرفه فعلياً قبل اعتماد ربط الشيكات بالسندات",
+      }).returning();
+      await applyBankDelta(tx, { bankAccountId }, -Number(inserted.amountILS));
+      await syncChequeLedger(tx, {
+        chequeId: inserted.id, type: inserted.type, status: inserted.status, amountILS: inserted.amountILS,
+        bankAccountId: inserted.bankAccountId, txnDate: inserted.dueDate, tenantId: null, createdBy: user.userId,
+      });
+      return { kind: "ok" as const, inserted };
+    }
+  });
+
+  if (result.kind === "notFound") { res.status(404).json({ error: "السند غير موجود" }); return; }
+  if (result.kind === "badMethod") { res.status(400).json({ error: "السند ليس بطريقة دفع شيك" }); return; }
+  if (result.kind === "alreadyLinked") { res.status(409).json({ error: "هذا السند مرتبط بشيك مسبقاً" }); return; }
+  if (result.kind === "missingFields") { res.status(400).json({ error: "بيانات الشيك ناقصة على السند (رقم الشيك / البنك / التاريخ / الاستحقاق)" }); return; }
+  if (result.kind === "noAccount") { res.status(400).json({ error: "اختر حساب التسوية (البنكي) لهذا الشيك" }); return; }
+  await logAction(user, "CREATE", "cheque", result.inserted.id, `ربط رجعي بسند ${voucherType === "receipt" ? "قبض" : "صرف"} #${voucherId}`);
+  res.status(201).json(shapeCheque(result.inserted, null, null));
 });
 
 router.post("/cheques", authMiddleware, validateBody(CreateChequeBody), async (req, res): Promise<void> => {
@@ -49,14 +188,27 @@ router.post("/cheques", authMiddleware, validateBody(CreateChequeBody), async (r
     return inserted;
   });
   await logAction(user, "CREATE", "cheque", cheque.id);
-  res.status(201).json({ ...cheque, amount: Number(cheque.amount), exchangeRate: Number(cheque.exchangeRate), amountILS: Number(cheque.amountILS), tenantName: null });
+  res.status(201).json(shapeCheque(cheque, null, null));
 });
 
 router.get("/cheques/:id", authMiddleware, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const [c] = await db.select().from(chequesTable).where(eq(chequesTable.id, id));
   if (!c) { res.status(404).json({ error: "Not found" }); return; }
-  res.json({ ...c, amount: Number(c.amount), exchangeRate: Number(c.exchangeRate), amountILS: Number(c.amountILS), tenantName: null });
+  let tenantName: string | null = null;
+  if (c.tenantId) {
+    const [t] = await db.select({ name: tenantsTable.name }).from(tenantsTable).where(eq(tenantsTable.id, c.tenantId));
+    tenantName = t?.name ?? null;
+  }
+  let voucherNumber: string | null = null;
+  if (c.receiptVoucherId) {
+    const [v] = await db.select({ voucherNumber: receiptVouchersTable.voucherNumber }).from(receiptVouchersTable).where(eq(receiptVouchersTable.id, c.receiptVoucherId));
+    voucherNumber = v?.voucherNumber ?? null;
+  } else if (c.paymentVoucherId) {
+    const [v] = await db.select({ voucherNumber: paymentVouchersTable.voucherNumber }).from(paymentVouchersTable).where(eq(paymentVouchersTable.id, c.paymentVoucherId));
+    voucherNumber = v?.voucherNumber ?? null;
+  }
+  res.json(shapeCheque(c, tenantName, voucherNumber));
 });
 
 router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), async (req, res): Promise<void> => {
@@ -68,14 +220,24 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
     bankName, chequeDate, drawerName, tenantId,
   } = req.body;
 
-  // A cheque is fully editable (to correct data-entry mistakes). Any change to
-  // amount, type, status, or the settlement account can change the bank-balance
-  // contribution, so we reverse the OLD contribution (using the existing values)
-  // and apply the NEW one (using the incoming values) — keyed by bank_account_id
-  // — atomically with the update.
+  // A cheque is fully editable (to correct data-entry mistakes) — UNLESS it is
+  // linked to the receipt/payment voucher that created it, in which case the
+  // voucher is the single source of truth for WHAT was paid and TO/BY WHOM:
+  // amount, currency, type, and tenant must be corrected there (editing them
+  // here instead would let the voucher and its cheque silently drift apart —
+  // the exact class of bug this redesign exists to close). Status, the
+  // settlement bank account, and the physical cheque's own details (number,
+  // drawer's bank, dates, notes) remain editable here either way, since those
+  // are this page's job: tracking the physical instrument's lifecycle.
   const c = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(chequesTable).where(eq(chequesTable.id, id));
-    if (!existing) return null;
+    if (!existing) return { kind: "notFound" as const };
+
+    const isLinked = existing.receiptVoucherId != null || existing.paymentVoucherId != null;
+    const touchesSettlementFields = amount != null || currency != null || exchangeRate != null || amountILSBody != null || type != null || tenantId !== undefined;
+    if (isLinked && touchesSettlementFields) {
+      return { kind: "linked" as const };
+    }
 
     const newType = type != null ? type : existing.type;
     const newStatus = status != null ? status : existing.status;
@@ -86,6 +248,10 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
 
     const oldContribution = chequeBankContribution(existing.type, existing.status, Number(existing.amountILS));
     const newContribution = chequeBankContribution(newType, newStatus, newAmountILS);
+    // Friendly 400 instead of letting syncChequeLedger throw a raw 500 below.
+    if (newContribution !== 0 && newBankAccountId == null) {
+      return { kind: "noAccount" as const };
+    }
 
     if (oldContribution !== 0 || newContribution !== 0 || newBankAccountId !== existing.bankAccountId) {
       // bankName is the drawer's bank, not ours — resolve strictly by id.
@@ -96,35 +262,73 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
     const updates: Record<string, unknown> = {};
     // Core (correctable) fields — decimals stored as strings, matching insert.
     if (chequeNumber != null) updates.chequeNumber = chequeNumber;
-    if (type != null) updates.type = type;
-    if (amount != null) updates.amount = String(amount);
-    if (currency != null) updates.currency = currency;
-    if (exchangeRate != null) updates.exchangeRate = String(exchangeRate);
-    if (amountILSBody != null) updates.amountILS = String(amountILSBody);
+    if (!isLinked) {
+      if (type != null) updates.type = type;
+      if (amount != null) updates.amount = String(amount);
+      if (currency != null) updates.currency = currency;
+      if (exchangeRate != null) updates.exchangeRate = String(exchangeRate);
+      if (amountILSBody != null) updates.amountILS = String(amountILSBody);
+      if (tenantId !== undefined) updates.tenantId = tenantId != null ? Number(tenantId) : null;
+    }
     if (bankName != null) updates.bankName = bankName;
     if (chequeDate != null) updates.chequeDate = chequeDate;
     if (drawerName != null) updates.drawerName = drawerName;
-    if (tenantId !== undefined) updates.tenantId = tenantId != null ? Number(tenantId) : null;
     // Status / lifecycle / settlement fields.
     if (status != null) updates.status = status;
     if (notes !== undefined) updates.notes = notes;
     if (dueDate != null) updates.dueDate = dueDate;
     if (bankAccountId !== undefined) updates.bankAccountId = newBankAccountId;
     const [updated] = await tx.update(chequesTable).set(updates).where(eq(chequesTable.id, id)).returning();
-    if (updated) {
-      // Ledger dual-write: recompute this cheque's effect from the new values —
-      // clearing posts the movement, un-clearing/editing reverses+reposts.
-      await syncChequeLedger(tx, {
-        chequeId: updated.id, type: updated.type, status: updated.status,
-        amountILS: updated.amountILS, bankAccountId: updated.bankAccountId,
-        txnDate: updated.dueDate, tenantId: updated.tenantId, createdBy: user.userId,
-      });
+    if (!updated) return { kind: "notFound" as const };
+
+    // Ledger dual-write: recompute this cheque's effect from the new values —
+    // clearing posts the movement, un-clearing/editing reverses+reposts.
+    await syncChequeLedger(tx, {
+      chequeId: updated.id, type: updated.type, status: updated.status,
+      amountILS: updated.amountILS, bankAccountId: updated.bankAccountId,
+      txnDate: updated.dueDate, tenantId: updated.tenantId, createdBy: user.userId,
+    });
+
+    // Receivable settlement: an incoming cheque linked to the receipt voucher
+    // it originated from settles that voucher's tenant receivable the moment
+    // it clears, and un-settles it (reverses the allocation + the tenant-
+    // balance credit) the moment it stops being cleared (a bounce). tenantId/
+    // receiptVoucherId can't change on a linked cheque (blocked above), so a
+    // status-driven transition is the only way these two flags can differ.
+    const wasSettling = chequeSettlesReceivable(existing);
+    const nowSettling = chequeSettlesReceivable(updated);
+    let settlementChange: "allocated" | "reversed" | null = null;
+    if (wasSettling !== nowSettling) {
+      const settlingTenantId = (wasSettling ? existing.tenantId : updated.tenantId)!;
+      const settlingReceiptId = (wasSettling ? existing.receiptVoucherId : updated.receiptVoucherId)!;
+      await lockTenantReceivables(tx, settlingTenantId);
+      if (wasSettling) {
+        await deallocateReceipt(tx, settlingReceiptId);
+        await tx.update(tenantsTable).set({ balance: sql`${tenantsTable.balance} - ${Number(existing.amountILS)}` }).where(eq(tenantsTable.id, settlingTenantId));
+        settlementChange = "reversed";
+      } else {
+        await allocateReceiptFIFO(tx, { receiptVoucherId: settlingReceiptId, tenantId: settlingTenantId, amountILS: Number(updated.amountILS) });
+        await tx.update(tenantsTable).set({ balance: sql`${tenantsTable.balance} + ${Number(updated.amountILS)}` }).where(eq(tenantsTable.id, settlingTenantId));
+        settlementChange = "allocated";
+      }
     }
-    return updated ?? null;
+
+    return { kind: "ok" as const, updated, settlementChange };
   });
-  if (!c) { res.status(404).json({ error: "Not found" }); return; }
-  await logAction(user, "UPDATE", "cheque", c.id);
-  res.json({ ...c, amount: Number(c.amount), exchangeRate: Number(c.exchangeRate), amountILS: Number(c.amountILS), tenantName: null });
+
+  if (c.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
+  if (c.kind === "linked") { res.status(409).json({ error: "هذا الشيك مرتبط بسند؛ عدّل المبلغ أو العملة أو النوع أو المستأجر من السند نفسه" }); return; }
+  if (c.kind === "noAccount") { res.status(400).json({ error: "اختر حساب التسوية (البنكي) قبل تحصيل الشيك أو صرفه" }); return; }
+  // The settlement reversal/allocation is the financially significant part of
+  // this edit (per the user's explicit requirement that a bounce-after-clear
+  // be traced) — call it out in the audit trail, not just "status changed".
+  const settlementDetail = c.settlementChange === "reversed"
+    ? `ارتجاع شيك محصّل — تراجع تخصيص ${c.updated.amountILS} ₪ عن ذمة المستأجر #${c.updated.tenantId}`
+    : c.settlementChange === "allocated"
+      ? `تحصيل شيك — تخصيص ${c.updated.amountILS} ₪ لذمة المستأجر #${c.updated.tenantId}`
+      : undefined;
+  await logAction(user, "UPDATE", "cheque", c.updated.id, settlementDetail);
+  res.json(shapeCheque(c.updated, null, null));
 });
 
 router.delete("/cheques/:id", authMiddleware, async (req, res): Promise<void> => {
@@ -133,16 +337,23 @@ router.delete("/cheques/:id", authMiddleware, async (req, res): Promise<void> =>
   // Reverse any bank contribution (i.e. if it had cleared) before deleting.
   const c = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(chequesTable).where(eq(chequesTable.id, id));
-    if (!existing) return null;
+    if (!existing) return { kind: "notFound" as const };
+    // A cheque linked to a voucher is deleted only via that voucher (which, while
+    // the cheque is still pending, cascades the delete) — never directly here,
+    // so a voucher never ends up pointing at a silently vanished cheque.
+    if (existing.receiptVoucherId != null || existing.paymentVoucherId != null) {
+      return { kind: "linked" as const };
+    }
     const contribution = chequeBankContribution(existing.type, existing.status, Number(existing.amountILS));
     if (contribution !== 0) await applyBankDelta(tx, { bankAccountId: existing.bankAccountId }, -contribution);
     // Ledger dual-write: reverse this cheque's movement before removing the row.
     await clearChequeLedger(tx, id);
     await tx.delete(chequesTable).where(eq(chequesTable.id, id));
-    return existing;
+    return { kind: "ok" as const, existing };
   });
-  if (!c) { res.status(404).json({ error: "Not found" }); return; }
-  await logAction(user, "DELETE", "cheque", c.id);
+  if (c.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
+  if (c.kind === "linked") { res.status(409).json({ error: "لا يمكن حذف شيك مرتبط بسند مباشرة؛ احذف أو عدّل السند الأصلي" }); return; }
+  await logAction(user, "DELETE", "cheque", c.existing.id);
   res.sendStatus(204);
 });
 

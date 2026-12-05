@@ -5,6 +5,7 @@
  * Riviera Building Management System API
  * OpenAPI spec version: 0.1.0
  */
+import type { ReceiptVoucherChequeStatus } from './receiptVoucherChequeStatus';
 import type { ReceiptVoucherCurrency } from './receiptVoucherCurrency';
 import type { ReceiptVoucherPaymentMethod } from './receiptVoucherPaymentMethod';
 
@@ -47,4 +48,14 @@ export interface ReceiptVoucher {
   /** @nullable */
   notes?: string | null;
   createdAt?: string;
+  /**
+     * The cheque auto-created for this voucher, when paymentMethod is "cheque".
+     * @nullable
+     */
+  chequeId?: number | null;
+  /**
+     * The linked cheque's current status. The receivable this voucher represents settles only once this reaches "cleared" (settle-on-clear).
+     * @nullable
+     */
+  chequeStatus?: ReceiptVoucherChequeStatus;
 }
