@@ -91,8 +91,8 @@ export default function AccountStatements() {
                 <SelectContent><SelectItem value="__none__">الكل</SelectItem>{(tenants as any[]).map((t: any) => <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div><Label>من تاريخ</Label><SmartDateInput value={from} onChange={setFrom} className="mt-1" /></div>
-            <div><Label>إلى تاريخ</Label><SmartDateInput value={to} onChange={setTo} className="mt-1" /></div>
+            <div><Label htmlFor="account-statements-from">من تاريخ</Label><SmartDateInput id="account-statements-from" value={from} onChange={setFrom} className="mt-1" /></div>
+            <div><Label htmlFor="account-statements-to">إلى تاريخ</Label><SmartDateInput id="account-statements-to" value={to} onChange={setTo} className="mt-1" /></div>
             <Button onClick={handleSearch} className="w-full">بحث</Button>
           </div>
         </CardContent>
