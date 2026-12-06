@@ -59,7 +59,7 @@ export default function BankAccounts() {
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };
 
-  const totalBalance = (accounts as any[]).reduce((s: number, a: any) => s + a.balanceILS, 0);
+  const totalBalance = (accounts as any[]).reduce((s: number, a: any) => s + Number(a.balanceILS), 0);
 
   const print = usePrint();
   const printList = () => print(
@@ -71,7 +71,7 @@ export default function BankAccounts() {
         { label: "الرصيد (شيكل)", render: (b: any) => <span className="ltr-nums">{fmtMoney(b.balanceILS, "ILS")}</span> },
       ]}
       rows={accounts as any[]}
-      footer={<tr><td colSpan={4}>إجمالي الأرصدة: {fmtMoney((accounts as any[]).reduce((s, b) => s + Number(b.balanceILS), 0), "ILS")}</td></tr>}
+      footer={<tr><td colSpan={5}>إجمالي الأرصدة: {fmtMoney(totalBalance, "ILS")}</td></tr>}
     />,
     { title: "تقرير الحسابات البنكية" },
   );
@@ -86,7 +86,7 @@ export default function BankAccounts() {
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة التقرير", onClick: printList }]}
             exportSpec={{ filename: "bank-accounts", headers: ["اسم الحساب","البنك","رقم الحساب","العملة","الرصيد (شيكل)"],
-              getRows: () => (accounts as any[]).map((a: any) => [a.accountName, a.bankName, a.accountNumber, a.currency, Number(a.balanceILS)]) }}
+              getRows: () => [...(accounts as any[]).map((a: any) => [a.accountName, a.bankName, a.accountNumber, a.currency, Number(a.balanceILS)]), ["إجمالي الأرصدة", null, null, null, totalBalance]] }}
           />
           <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة حساب</Button>
         </div>

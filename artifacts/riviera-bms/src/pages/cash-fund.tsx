@@ -33,7 +33,11 @@ export default function CashFund() {
         {!txLoading && <PrintExportButton disabled={isError || isFetching || txError || txFetching || !fund}
           prints={[{ label: "طباعة الصندوق", onClick: printCashFund }]}
           exportSpec={{ filename: "cash-fund", headers: ["التاريخ","البيان","مقبوضات","مدفوعات","الرصيد"],
-            getRows: () => txList.map((t: any) => [t.date, t.description, t.credit, t.debit, t.balance]) }}
+            getRows: () => {
+              const closing = Number(txList.length ? txList[txList.length - 1].balance : fund?.balanceILS ?? 0);
+              const opening = txList.length ? Math.round((Number(txList[0].balance) - Number(txList[0].credit) + Number(txList[0].debit)) * 100) / 100 : closing;
+              return [[null, "الرصيد الافتتاحي", null, null, opening], ...txList.map((t: any) => [t.date, t.description, Number(t.credit), Number(t.debit), Number(t.balance)]), [null, "الإجمالي والرصيد الختامي", txList.reduce((sum, t) => sum + (Number(t.credit) || 0), 0), txList.reduce((sum, t) => sum + (Number(t.debit) || 0), 0), closing], ...(fund?.balanceILS != null && Math.abs(Number(fund.balanceILS) - closing) >= 0.005 ? [[null, "رصيد الحركات يختلف عن الرصيد الحالي للصندوق؛ أعد تحميل البيانات قبل اعتماد الكشف."]] : [])];
+            } }}
         />}
       </div>
 

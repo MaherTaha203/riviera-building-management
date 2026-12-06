@@ -242,7 +242,7 @@ export default function ReceiptVouchers() {
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة السجل", onClick: printRegister }]}
             exportSpec={{ filename: "receipt-vouchers", headers: ["رقم السند","التاريخ","المستلم من","المستأجر","المبلغ","العملة","المبلغ (شيكل)","طريقة الدفع"],
-              getRows: () => filtered.map((v: any) => [v.voucherNumber, v.date, v.payerName, v.tenantName ?? "", Number(v.amount), v.currency, Number(v.amountILS), v.paymentMethod]) }}
+              getRows: () => [...filtered.map((v: any) => [v.voucherNumber, v.date, v.payerName, v.tenantName ?? "", Number(v.amount), v.currency, Number(v.amountILS), v.paymentMethod]), ["الإجمالي (شيكل)", null, null, null, null, null, filtered.reduce((sum, v) => sum + Number(v.amountILS), 0), null]] }}
           />
           <Button onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إصدار سند قبض
