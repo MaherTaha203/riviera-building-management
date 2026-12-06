@@ -16,7 +16,7 @@
 // special-casing: original + reversal = 0.
 // ---------------------------------------------------------------------------
 import { db, accountsTable, financialMovementsTable, financialPeriodsTable } from "@workspace/db";
-import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 
 // Accepts either the base db or a transaction client.
@@ -54,6 +54,21 @@ export interface PostMovementInput {
   fxRate?: number | null;
 }
 
+// All period changes take the exclusive version of the lock acquired by posters.
+const PERIOD_LOCK = 1_101_010;
+export async function lockPeriodChanges(tx: Exec): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(${PERIOD_LOCK})`);
+}
+
+/** A later cumulative close also freezes earlier open periods and uncovered dates. */
+export async function assertNoLaterClose(tx: Exec, date: string): Promise<void> {
+  const [later] = await tx.select({ label: financialPeriodsTable.label })
+    .from(financialPeriodsTable)
+    .where(and(eq(financialPeriodsTable.status, "closed"), gt(financialPeriodsTable.endDate, date)))
+    .orderBy(desc(financialPeriodsTable.endDate)).limit(1);
+  if (later) throw new ClosedPeriodError(`أعد فتح الفترة «${later.label}» أولاً. يجب فتح الفترات المقفلة من الأحدث إلى الأقدم.`);
+}
+
 /**
  * Resolve the financial period that contains `txnDate` (start ≤ date ≤ end) and
  * enforce the closed-period rule (freeze D5): a closed period is frozen, so any
@@ -64,7 +79,7 @@ export interface PostMovementInput {
  * covering period exists and is closed).
  */
 export async function resolvePeriodForDate(tx: Exec, txnDate: string): Promise<number | null> {
-  await tx.execute(sql`select pg_advisory_xact_lock_shared(1101010)`);
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(${PERIOD_LOCK})`);
   const [p] = await tx
     .select({ id: financialPeriodsTable.id, status: financialPeriodsTable.status, label: financialPeriodsTable.label })
     .from(financialPeriodsTable)
@@ -73,6 +88,7 @@ export async function resolvePeriodForDate(tx: Exec, txnDate: string): Promise<n
   if (p && p.status === "closed") {
     throw new ClosedPeriodError(`الفترة المالية «${p.label}» مقفلة — لا يمكن تسجيل أو تعديل حركة بتاريخها`);
   }
+  await assertNoLaterClose(tx, txnDate);
   return p?.id ?? null;
 }
 
@@ -277,7 +293,8 @@ export async function accountBalanceILS(exec: Exec, accountId: number, opts: { a
     })
     .from(financialMovementsTable)
     .where(and(...conds));
-  return Number(acc.openingBalanceILS) + Number(agg?.credit ?? 0) - Number(agg?.debit ?? 0);
+  const opening = opts.asOf && acc.openingDate && acc.openingDate > opts.asOf ? 0 : Number(acc.openingBalanceILS);
+  return opening + Number(agg?.credit ?? 0) - Number(agg?.debit ?? 0);
 }
 
 /**
@@ -315,8 +332,9 @@ export async function setSourceJournalEffect(
   tx: Exec,
   key: { sourceType: MovementSourceType; sourceId: number },
   effect: { legs: JournalLeg[]; txnDate: string; createdBy?: number | null } | null,
+  reversalActor = effect?.createdBy ?? null,
 ) {
-  await reverseActiveSourceMovements(tx, key, effect?.createdBy ?? null);
+  await reverseActiveSourceMovements(tx, key, reversalActor);
   if (!effect) return null;
   return postJournalEntry(tx, effect.legs, {
     sourceType: key.sourceType,

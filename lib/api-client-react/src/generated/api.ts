@@ -53,6 +53,7 @@ import type {
   FinancialPeriodInput,
   GenerateRentChargesInput,
   GetAccountLedgerParams,
+  GetAgingReport422,
   GetAgingReportParams,
   GetAuditTrailParams,
   GetBalanceSheetParams,
@@ -5494,7 +5495,7 @@ export const getGetAgingReportQueryKey = (params?: GetAgingReportParams,) => {
     }
 
 
-export const getGetAgingReportQueryOptions = <TData = Awaited<ReturnType<typeof getAgingReport>>, TError = ErrorType<unknown>>(params?: GetAgingReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAgingReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetAgingReportQueryOptions = <TData = Awaited<ReturnType<typeof getAgingReport>>, TError = ErrorType<GetAgingReport422>>(params?: GetAgingReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAgingReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -5513,11 +5514,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetAgingReportQueryResult = NonNullable<Awaited<ReturnType<typeof getAgingReport>>>
-export type GetAgingReportQueryError = ErrorType<unknown>
+export type GetAgingReportQueryError = ErrorType<GetAgingReport422>
 
 
 
-export function useGetAgingReport<TData = Awaited<ReturnType<typeof getAgingReport>>, TError = ErrorType<unknown>>(
+export function useGetAgingReport<TData = Awaited<ReturnType<typeof getAgingReport>>, TError = ErrorType<GetAgingReport422>>(
  params?: GetAgingReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAgingReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {

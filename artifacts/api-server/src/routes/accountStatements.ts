@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable } from "@workspace/db";
-import { eq, lte, ne, and, type SQL } from "drizzle-orm";
+import { readReport, validateReportDates } from "../lib/reportRead";
+import { eq, lte, ne, and, sql, type SQL } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 
 const router = Router();
@@ -28,12 +29,25 @@ const router = Router();
 // exactly as building-level expenses corrupt a single tenant's (see below).
 // ---------------------------------------------------------------------------
 
-router.get("/account-statements", authMiddleware, async (req, res): Promise<void> => {
-  const tenantId = req.query.tenantId ? parseInt(req.query.tenantId as string, 10) : null;
-  const contractId = req.query.contractId ? parseInt(req.query.contractId as string, 10) : null;
+router.get("/account-statements", authMiddleware, validateReportDates, async (req, res): Promise<void> => {
+  const { tenantId: tenant, contractId: contract } = req.query;
+  for (const value of [tenant, contract]) {
+    if (value !== undefined && (typeof value !== "string" || !/^[1-9]\d*$/.test(value) || Number(value) > 2147483647)) {
+      res.status(400).json({ error: "معرّف المستأجر أو العقد غير صحيح" });
+      return;
+    }
+  }
+  const tenantId = tenant ? Number(tenant) : null;
+  const contractId = contract ? Number(contract) : null;
   const from = req.query.from as string | undefined;
   const to = req.query.to as string | undefined;
+  res.json(await readReport(tx => statement(tx, tenantId, contractId, from, to)));
+});
 
+async function statement(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tenantId: number | null, contractId: number | null, from?: string, to?: string,
+) {
   /** A tenant/contract view is a receivable statement; the building view is a cash journal. */
   const isReceivable = tenantId != null || contractId != null;
 
@@ -41,14 +55,6 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
   // only becomes real once its linked cheque actually clears (settle-on-clear
   // redesign); while pending/bounced it shows zeroed with a status badge
   // instead ("قيد التحصيل") and the receivable/payable stays open.
-  const cheques = await db.select({
-    receiptVoucherId: chequesTable.receiptVoucherId,
-    paymentVoucherId: chequesTable.paymentVoucherId,
-    status: chequesTable.status,
-  }).from(chequesTable);
-  const chequeStatusByReceipt = Object.fromEntries(cheques.filter(c => c.receiptVoucherId != null).map(c => [c.receiptVoucherId as number, c.status]));
-  const chequeStatusByPayment = Object.fromEntries(cheques.filter(c => c.paymentVoucherId != null).map(c => [c.paymentVoucherId as number, c.status]));
-
   type RowEntry = {
     date: string;
     credit: number;
@@ -67,19 +73,18 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
   const receiptConds: SQL[] = [];
   if (tenantId) receiptConds.push(eq(receiptVouchersTable.tenantId, tenantId));
   if (contractId) receiptConds.push(eq(receiptVouchersTable.contractId, contractId));
-  if (to) receiptConds.push(lte(receiptVouchersTable.date, to));
-
-  const receipts = await db
-    .select()
+  const effectiveDate = sql<string>`case when ${receiptVouchersTable.paymentMethod} = 'cheque' and ${chequesTable.status} = 'cleared' then ${chequesTable.dueDate} else ${receiptVouchersTable.date} end`;
+  if (to) receiptConds.push(lte(effectiveDate, to));
+  const receipts = await tx.select({ voucher: receiptVouchersTable, effectiveDate, status: chequesTable.status })
     .from(receiptVouchersTable)
-    .where(receiptConds.length > 0 ? and(...receiptConds) : undefined)
-    .orderBy(receiptVouchersTable.date, receiptVouchersTable.id);
+    .leftJoin(chequesTable, eq(chequesTable.receiptVoucherId, receiptVouchersTable.id))
+    .where(and(...receiptConds));
 
-  for (const v of receipts) {
-    const chequeStatus = v.paymentMethod === "cheque" ? (chequeStatusByReceipt[v.id] ?? "pending") : null;
+  for (const { voucher: v, effectiveDate: date, status } of receipts) {
+    const chequeStatus = v.paymentMethod === "cheque" ? status ?? "pending" : null;
     const settled = chequeStatus == null || chequeStatus === "cleared";
     rows.push({
-      date: v.date,
+      date,
       credit: settled ? Number(v.amountILS) : 0,
       debit: 0,
       description: `${v.voucherNumber} - ${v.payerName}`,
@@ -99,7 +104,7 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
     if (contractId) chargeConds.push(eq(rentChargesTable.contractId, contractId));
     if (to) chargeConds.push(lte(rentChargesTable.dueDate, to));
 
-    const charges = await db
+    const charges = await tx
       .select()
       .from(rentChargesTable)
       .where(and(...chargeConds))
@@ -127,19 +132,18 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
   // balance. Include them ONLY when no tenant/contract filter narrows the view.
   if (!isReceivable) {
     const paymentConds: SQL[] = [];
-    if (to) paymentConds.push(lte(paymentVouchersTable.date, to));
-
-    const payments = await db
-      .select()
+    const effectiveDate = sql<string>`case when ${paymentVouchersTable.paymentMethod} = 'cheque' and ${chequesTable.status} = 'cleared' then ${chequesTable.dueDate} else ${paymentVouchersTable.date} end`;
+    if (to) paymentConds.push(lte(effectiveDate, to));
+    const payments = await tx.select({ voucher: paymentVouchersTable, effectiveDate, status: chequesTable.status })
       .from(paymentVouchersTable)
-      .where(paymentConds.length > 0 ? and(...paymentConds) : undefined)
-      .orderBy(paymentVouchersTable.date, paymentVouchersTable.id);
+      .leftJoin(chequesTable, eq(chequesTable.paymentVoucherId, paymentVouchersTable.id))
+      .where(and(...paymentConds));
 
-    for (const v of payments) {
-      const chequeStatus = v.paymentMethod === "cheque" ? (chequeStatusByPayment[v.id] ?? "pending") : null;
+    for (const { voucher: v, effectiveDate: date, status } of payments) {
+      const chequeStatus = v.paymentMethod === "cheque" ? status ?? "pending" : null;
       const settled = chequeStatus == null || chequeStatus === "cleared";
       rows.push({
-        date: v.date,
+        date,
         debit: settled ? Number(v.amountILS) : 0,
         credit: 0,
         description: `${v.voucherNumber} - ${v.beneficiaryName}`,
@@ -186,14 +190,14 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
 
   let tenantName: string | null = null;
   if (tenantId) {
-    const [t] = await db
+    const [t] = await tx
       .select({ name: tenantsTable.name })
       .from(tenantsTable)
       .where(eq(tenantsTable.id, tenantId));
     tenantName = t?.name ?? null;
   }
 
-  res.json({
+  return {
     tenantId,
     tenantName,
     // Tells the client which question the balance column answers, so it can
@@ -204,7 +208,7 @@ router.get("/account-statements", authMiddleware, async (req, res): Promise<void
     closingBalance: balance,
     totalDebit,
     totalCredit,
-  });
-});
+  };
+}
 
 export default router;

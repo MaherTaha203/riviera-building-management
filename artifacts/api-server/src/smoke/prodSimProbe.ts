@@ -245,6 +245,25 @@ async function main(): Promise<void> {
   for (const url of ["/reports/trial-balance?asOf=2026-02-30", "/reports/balance-sheet?asOf=bad", "/reports/income-statement?from=2027-02-01&to=2027-01-01"]) {
     check((await req("GET", url)).status === 400, "invalid report dates rejected: " + url);
   }
+  for (const query of ["tenantId=0", "tenantId=1x", "contractId=-1", "from=2026-02-30", "from=2027-03-01&to=2027-02-01"]) {
+    check((await req("GET", "/account-statements?" + query)).status === 400, "statement rejects " + query);
+  }
+  check((await req("GET", "/reports/aging?asOf=1901-01-31")).status === 422, "historical FIFO evidence unavailable");
+  const checkVoucher = await req("POST", "/receipt-vouchers", {
+    date: "2097-01-10", tenantId: fx.tenantId, payerName: "ACC04 QA", amount: 43.21,
+    currency: "ILS", exchangeRate: 1, amountILS: 43.21, paymentMethod: "cheque", chequeNumber: "ACC04-Q", bankName: "QA",
+    chequeDate: "2097-01-10", dueDate: "2097-02-01",
+  });
+  if (!checkVoucher.ok) throw new Error("cheque receipt fixture: " + checkVoucher.status);
+  const voucherId = (await checkVoucher.json() as { id: number }).id;
+  const linked = (await read("/cheques") as Array<{ id: number; receiptVoucherId?: number }>).find(c => c.receiptVoucherId === voucherId);
+  if (!linked) throw new Error("linked cheque missing");
+  check((await req("PATCH", "/cheques/" + linked.id, { status: "cleared", bankAccountId: bank.id })).ok, "cheque cleared");
+  const chequeRows = async (to: string) => (await read("/account-statements?tenantId=" + fx.tenantId + "&to=" + to)).entries
+    .filter((e: {referenceType: string; referenceId: number}) => e.referenceType === "receipt_voucher" && e.referenceId === voucherId);
+  check((await chequeRows("2097-01-31")).every((e: {credit: number}) => e.credit === 0), "January excludes February cheque collection");
+  const settled = await chequeRows("2097-02-01");
+  check(settled.length === 1 && settled[0].date === "2097-02-01" && settled[0].credit === 43.21, "cheque matches ledger posting date and amount");
   const periodBody = { label: "ACC04 QA", startDate: "2098-01-01", endDate: "2098-01-31" };
   const creates = await Promise.all([req("POST", "/financial-periods", periodBody), req("POST", "/financial-periods", { ...periodBody, label: "ACC04 overlap" })]);
   check(creates.map(v => v.status).sort().join(",") === "201,409", "concurrent overlapping periods rejected");
@@ -256,6 +275,15 @@ async function main(): Promise<void> {
   check(closes.every(v => v.status === 200), "concurrent close idempotent");
   check((await req("POST", "/transfers", { ...transferBody, txnDate: "2098-01-10" })).status === 409, "closed period rejects posting");
   check((await read("/reports/trial-balance?asOf=2098-01-31")).balanced === true, "trial balance after close");
+  const next = await req("POST", "/financial-periods", { label: "ACC04 March", startDate: "2098-03-01", endDate: "2098-03-31" });
+  if (next.status !== 201) throw new Error("later period fixture: " + next.status);
+  const nextPath = "/financial-periods/" + (await next.json() as { id: number }).id;
+  check((await req("POST", nextPath + "/close")).ok, "later cumulative close");
+  check((await req("POST", path + "/reopen")).status === 409, "later close protects earlier period");
+  const cashBeforeRefusal = Number((await read("/cash-fund")).balanceILS);
+  check((await req("POST", "/transfers", { ...transferBody, txnDate: "2098-02-01" })).status === 409, "later close protects uncovered February gap");
+  check(Number((await read("/cash-fund")).balanceILS) === cashBeforeRefusal, "rejected posting preserves cash");
+  check((await req("POST", nextPath + "/reopen")).ok, "newest period can reopen first");
   const reopens = await Promise.all([req("POST", path + "/reopen"), req("POST", path + "/reopen")]);
   check(reopens.every(v => v.status === 200), "concurrent reopen idempotent");
   check((await read("/reports/trial-balance?asOf=2098-01-31")).balanced === true, "trial balance after reopen");

@@ -1609,8 +1609,17 @@ export interface IncomeStatement {
   netIncome: number;
 }
 
+export type BalanceSheetReceivableSplit = {
+  grossReceivableILS: number;
+  tenantAdvancesILS: number;
+  controlBalanceILS: number;
+};
+
 export interface BalanceSheet {
   asOf?: string | null;
+  /** For dated statements, totals use the net receivable control balance. */
+  receivableNote?: string;
+  receivableSplit?: BalanceSheetReceivableSplit;
   assets: StatementLine[];
   liabilities: StatementLine[];
   equity: StatementLine[];
@@ -1928,9 +1937,13 @@ to?: string;
 
 export type GetAgingReportParams = {
 /**
- * Age receivables as of this date (YYYY-MM-DD); omit for today.
+ * Current allocation state, aged at today (UTC). Other dates require allocation history.
  */
 asOf?: string;
+};
+
+export type GetAgingReport422 = {
+  error: string;
 };
 
 export type GetNoticesParams = {

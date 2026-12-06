@@ -5,10 +5,14 @@
  * Riviera Building Management System API
  * OpenAPI spec version: 0.1.0
  */
+import type { BalanceSheetReceivableSplit } from './balanceSheetReceivableSplit';
 import type { StatementLine } from './statementLine';
 
 export interface BalanceSheet {
   asOf?: string | null;
+  /** For dated statements, totals use the net receivable control balance. */
+  receivableNote?: string;
+  receivableSplit?: BalanceSheetReceivableSplit;
   assets: StatementLine[];
   liabilities: StatementLine[];
   equity: StatementLine[];
