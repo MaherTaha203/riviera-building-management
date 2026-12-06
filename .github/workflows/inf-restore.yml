@@ -1,0 +1,51 @@
+name: INF isolated restore regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: riviera_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d riviera_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://ci:ci@localhost:5432/riviera_ci
+      FX_AUTO: "0"
+      SESSION_SECRET: ci-restore-fixture-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @workspace/db run migrate
+      - run: pnpm --filter @workspace/scripts run check:schema
+      - run: pnpm --filter @workspace/api-server run smoke:ledger
+      - run: pnpm --filter @workspace/api-server run smoke:receivables
+      - run: pnpm --filter @workspace/api-server run smoke:reports
+      - run: pnpm --filter @workspace/api-server run smoke:latefees
+      - run: pnpm --filter @workspace/api-server run smoke:closing
+      - run: pnpm --filter @workspace/api-server run smoke:acceptance
+      - run: pnpm --filter @workspace/api-server run smoke:basis
+      - run: pnpm --filter @workspace/scripts run reconcile:ledger
+      - run: pnpm --filter @workspace/scripts run provision:accounts -- --apply
+      - name: Restore synthetic database into a new local database
+        run: bash scripts/test-isolated-restore.sh
