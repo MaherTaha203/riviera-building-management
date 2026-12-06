@@ -148,7 +148,7 @@ export default function Dashboard() {
                 reported cash, banks, cheques and the month's collections, so a
                 building owed 161,000 looked settled. Sourced from the aging
                 report, the same as the arrears page it links to. */}
-            <Card className="transition-colors">
+            <Card>
               <CardContent className="pt-3.5 pb-3.5 px-4">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><Wallet size={14} />المستحقات على المستأجرين</div>
                 <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(formatAmount(Number(s.totalReceivableILS ?? 0), "ILS"), <Sk className="h-6 w-24" />)}</div>
@@ -172,7 +172,7 @@ export default function Dashboard() {
                 </div>
               </CardContent>
             </Card>
-            <Card className="transition-colors">
+            <Card>
               <CardContent className="pt-3.5 pb-3.5 px-4">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><Building2 size={14} />الإشغال</div>
                 <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(<>{s.occupiedUnits} / {s.totalUnits}</>, <Sk className="h-6 w-20" />)}</div>
@@ -186,14 +186,14 @@ export default function Dashboard() {
                 </div>
               </CardContent>
             </Card>
-            <Card className="transition-colors">
+            <Card>
               <CardContent className="pt-3.5 pb-3.5 px-4">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><Users size={14} />المستأجرين</div>
                 <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(s.totalTenants, <Sk className="h-6 w-12" />)}</div>
                 <div className="text-[11px] text-muted-foreground mt-2">إجمالي المستأجرين</div>
               </CardContent>
             </Card>
-            <Card className="transition-colors">
+            <Card>
               <CardContent className="pt-3.5 pb-3.5 px-4">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><FileText size={14} />العقود النشطة</div>
                 <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(s.activeContracts, <Sk className="h-6 w-12" />)}</div>
