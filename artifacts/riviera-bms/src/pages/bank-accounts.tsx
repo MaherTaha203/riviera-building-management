@@ -18,7 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyForm = { bankName: "", accountNumber: "", accountName: "", currency: "ILS", notes: "" };
 
 export default function BankAccounts() {
-  const { data: accounts = [], isLoading } = useListBankAccounts();
+  const { data: accounts = [], isLoading, isError, isFetching } = useListBankAccounts();
   const create = useCreateBankAccount();
   const update = useUpdateBankAccount();
   const del = useDeleteBankAccount();
@@ -83,7 +83,7 @@ export default function BankAccounts() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h1 className="text-2xl font-extrabold tracking-tight">الحسابات البنكية</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الحسابات المصرفية</p></div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة التقرير", onClick: printList }]}
             exportSpec={{ filename: "bank-accounts", headers: ["اسم الحساب","البنك","رقم الحساب","العملة","الرصيد (شيكل)"],
               getRows: () => (accounts as any[]).map((a: any) => [a.accountName, a.bankName, a.accountNumber, a.currency, Number(a.balanceILS)]) }}

@@ -41,7 +41,7 @@ export default function Cheques() {
   const [typeView, setTypeView] = usePersistedView("cheques", "type", { type: "all" });
   const typeFilter = typeView.type;
   const setTypeFilter = (v: string) => setTypeView({ type: v });
-  const { data: cheques = [], isLoading } = useListCheques(typeFilter !== "all" ? { type: typeFilter as any } : undefined);
+  const { data: cheques = [], isLoading, isError, isFetching } = useListCheques(typeFilter !== "all" ? { type: typeFilter as any } : undefined);
   const { data: tenants = [] } = useListTenants();
   const { data: rates } = useGetExchangeRates();
   const { data: bankAccounts = [] } = useListBankAccounts();
@@ -209,7 +209,7 @@ export default function Cheques() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h1 className="text-2xl font-extrabold tracking-tight">الشيكات</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الشيكات الواردة والصادرة</p></div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة القائمة", onClick: printList }]}
             exportSpec={{ filename: "cheques", headers: ["رقم الشيك","النوع","الساحب","البنك","تاريخ الاستحقاق","المبلغ (شيكل)","الحالة"],
               getRows: () => filtered.map((c: any) => [c.chequeNumber, c.type, c.drawerName, c.bankName, c.dueDate, Number(c.amountILS), c.status]) }}

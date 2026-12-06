@@ -34,7 +34,7 @@ const typeLabels: Record<string, string> = {
 const emptyForm = { unitNumber: "", floor: "", type: "office", area: "", status: "vacant", description: "" };
 
 export default function Units() {
-  const { data: units = [], isLoading } = useListUnits();
+  const { data: units = [], isLoading, isError, isFetching } = useListUnits();
   const createUnit = useCreateUnit();
   const updateUnit = useUpdateUnit();
   const deleteUnit = useDeleteUnit();
@@ -116,7 +116,7 @@ export default function Units() {
           <p className="text-muted-foreground mt-1 text-[12.5px]">إدارة وحدات عمارة الريفييرا</p>
         </div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة القائمة", onClick: printList }]}
             exportSpec={{ filename: "units", headers: ["رقم الوحدة","الطابق","النوع","المساحة","الحالة","الوصف"],
               getRows: () => (units as any[]).map((u: any) => [u.unitNumber, u.floor, u.type, u.area, u.status, u.description ?? ""]) }}

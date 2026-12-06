@@ -24,11 +24,11 @@ export interface ExportSpec {
  * One navy button per page; the menu carries every print action plus Excel
  * and CSV export. Separate Print/Excel buttons are no longer allowed.
  */
-export function PrintExportButton({ prints = [], exportSpec }: { prints?: PrintAction[]; exportSpec?: ExportSpec }) {
+export function PrintExportButton({ prints = [], exportSpec, disabled = false }: { prints?: PrintAction[]; exportSpec?: ExportSpec; disabled?: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button className="flex items-center gap-2 no-print" data-print-export>
+        <Button type="button" disabled={disabled} className="flex items-center gap-2 no-print" data-print-export>
           <Printer size={15} />
           <span>طباعة / تصدير</span>
           <ChevronDown size={13} />
@@ -36,18 +36,18 @@ export function PrintExportButton({ prints = [], exportSpec }: { prints?: PrintA
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-[180px]">
         {prints.map((p, i) => (
-          <DropdownMenuItem key={i} onClick={p.onClick} className="gap-2">
+          <DropdownMenuItem key={i} disabled={disabled} onClick={p.onClick} className="gap-2">
             <Printer size={14} className="text-muted-foreground" />
             <span>{p.label}</span>
           </DropdownMenuItem>
         ))}
         {exportSpec && (
           <>
-            <DropdownMenuItem onClick={() => downloadXlsx(exportSpec.filename, exportSpec.headers, exportSpec.getRows())} className="gap-2">
+            <DropdownMenuItem disabled={disabled} onClick={() => downloadXlsx(exportSpec.filename, exportSpec.headers, exportSpec.getRows())} className="gap-2">
               <FileSpreadsheet size={14} className="text-muted-foreground" />
               <span>Excel (.xlsx)</span>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => downloadCsv(exportSpec.filename, exportSpec.headers, exportSpec.getRows())} className="gap-2">
+            <DropdownMenuItem disabled={disabled} onClick={() => downloadCsv(exportSpec.filename, exportSpec.headers, exportSpec.getRows())} className="gap-2">
               <FileDown size={14} className="text-muted-foreground" />
               <span>CSV (.csv)</span>
             </DropdownMenuItem>

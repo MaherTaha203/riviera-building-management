@@ -22,7 +22,7 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyForm = { name: "", type: "individual", phone: "", email: "", idNumber: "", address: "", notes: "" };
 
 export default function Tenants() {
-  const { data: tenants = [], isLoading } = useListTenants();
+  const { data: tenants = [], isLoading, isError, isFetching } = useListTenants();
   const create = useCreateTenant();
   const update = useUpdateTenant();
   const del = useDeleteTenant();
@@ -123,7 +123,7 @@ export default function Tenants() {
           <p className="text-muted-foreground mt-1 text-[12.5px]">إدارة بيانات المستأجرين</p>
         </div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[
               { label: "طباعة القائمة", onClick: printList },
               { label: "الأرصدة المستحقة", onClick: printOutstanding },

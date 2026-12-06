@@ -32,7 +32,7 @@ export default function AccountStatements() {
   const [to, setTo] = useState("");
   const [queryParams, setQueryParams] = useState<any>({});
 
-  const { data: statement, isLoading, isError } = useListAccountStatements(queryParams);
+  const { data: statement, isLoading, isError, isFetching } = useListAccountStatements(queryParams);
 
   const handleSearch = () => {
     const params: any = {};
@@ -73,7 +73,7 @@ export default function AccountStatements() {
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2"><ScrollText size={28} />كشف الحساب</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">عرض حركات الحساب لكل مستأجر</p>
         </div>
-        {statement && <PrintExportButton
+        {statement && <PrintExportButton disabled={isLoading || isFetching || isError}
           prints={[{ label: "طباعة الكشف", onClick: printStatement }]}
           exportSpec={{ filename: "account-statement", headers: ["التاريخ","البيان","مدين","دائن","الرصيد"],
             getRows: () => entries.map((e: any) => [e.date, e.description, e.debit, e.credit, e.balance]) }}

@@ -8,8 +8,8 @@ import { usePrint, PrintButton } from "@/lib/print";
 import { CashFundDoc } from "@/lib/print/documents";
 
 export default function CashFund() {
-  const { data: fund, isLoading } = useGetCashFund();
-  const { data: transactions = [], isLoading: txLoading } = useListCashTransactions();
+  const { data: fund, isLoading, isError, isFetching } = useGetCashFund();
+  const { data: transactions = [], isLoading: txLoading, isError: txError, isFetching: txFetching } = useListCashTransactions();
   const print = usePrint();
 
   if (isLoading) return <div className="p-8 text-center animate-pulse text-muted-foreground">جاري التحميل...</div>;
@@ -30,7 +30,7 @@ export default function CashFund() {
           <h1 className="text-2xl font-extrabold tracking-tight">الصندوق النقدي</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">كشف حساب الصندوق</p>
         </div>
-        {!txLoading && <PrintExportButton
+        {!txLoading && <PrintExportButton disabled={isError || isFetching || txError || txFetching || !fund}
           prints={[{ label: "طباعة الصندوق", onClick: printCashFund }]}
           exportSpec={{ filename: "cash-fund", headers: ["التاريخ","البيان","مقبوضات","مدفوعات","الرصيد"],
             getRows: () => txList.map((t: any) => [t.date, t.description, t.credit, t.debit, t.balance]) }}

@@ -12,10 +12,10 @@ import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
 import { ReportTable, FinancialSummaryDoc } from "@/lib/print/documents";
 
 export default function Reports() {
-  const { data: summary } = useGetDashboardSummary();
-  const { data: receipts = [] } = useListReceiptVouchers();
-  const { data: payments = [] } = useListPaymentVouchers();
-  const { data: contracts = [] } = useListContracts();
+  const { data: summary, isLoading: summaryLoading, isFetching: summaryFetching, isError: summaryError } = useGetDashboardSummary();
+  const { data: receipts = [], isLoading: receiptsLoading, isFetching: receiptsFetching, isError: receiptsError } = useListReceiptVouchers();
+  const { data: payments = [], isLoading: paymentsLoading, isFetching: paymentsFetching, isError: paymentsError } = useListPaymentVouchers();
+  const { data: contracts = [], isLoading: contractsLoading, isFetching: contractsFetching, isError: contractsError } = useListContracts();
 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -125,7 +125,7 @@ export default function Reports() {
           <p className="text-muted-foreground mt-1 text-[12.5px]">ملخص إحصائي شامل للعمارة</p>
         </div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={!summary || summaryLoading || summaryFetching || summaryError || receiptsLoading || receiptsFetching || receiptsError || paymentsLoading || paymentsFetching || paymentsError || contractsLoading || contractsFetching || contractsError}
             prints={[
               { label: "طباعة الملخص", onClick: printSummary },
               { label: "العقود المنتهية", onClick: printExpiring },

@@ -74,13 +74,13 @@ function AsOfBar({ value, onChange }: { value: string; onChange: (v: string) => 
 
 function TrialBalanceTab() {
   const [asOf, setAsOf] = useState("");
-  const { data, isLoading, isError } = useGetTrialBalance(asOf ? { asOf } : undefined);
+  const { data, isLoading, isError, isFetching } = useGetTrialBalance(asOf ? { asOf } : undefined);
   const tb = data as any;
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <CardTitle className="text-base">ميزان المراجعة {tb?.balanced === false && <span className="text-rose-600 text-xs">(غير متوازن!)</span>}</CardTitle>
-        <div className="flex flex-wrap items-end gap-2"><AsOfBar value={asOf} onChange={setAsOf} />{!isError && !isLoading && tb && <ReportOutput title="ميزان المراجعة" filename="trial-balance" context={cutoffLabel(asOf)} headers={["الرمز","الحساب","مدين (شيكل)","دائن (شيكل)"]} rows={[...(tb.lines ?? []).map((l: any) => [l.code ?? "—",l.name,Number(l.debit),Number(l.credit)]),["","الإجمالي",Number(tb.totalDebit),Number(tb.totalCredit)]]} note={tb.balanced === false ? "ميزان غير متوازن" : undefined}/>}</div>
+        <div className="flex flex-wrap items-end gap-2"><AsOfBar value={asOf} onChange={setAsOf} />{!isError && !isLoading && !isFetching && tb && <ReportOutput title="ميزان المراجعة" filename="trial-balance" context={cutoffLabel(asOf)} headers={["الرمز","الحساب","مدين (شيكل)","دائن (شيكل)"]} rows={[...(tb.lines ?? []).map((l: any) => [l.code ?? "—",l.name,Number(l.debit),Number(l.credit)]),["","الإجمالي",Number(tb.totalDebit),Number(tb.totalCredit)]]} note={tb.balanced === false ? "ميزان غير متوازن" : undefined}/>}</div>
       </CardHeader>
       <CardContent className="p-0">
         <div className="overflow-x-auto">
@@ -146,7 +146,7 @@ function IncomeStatementTab() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const params = { ...(from ? { from } : {}), ...(to ? { to } : {}) };
-  const { data, isError } = useGetIncomeStatement(Object.keys(params).length ? params : undefined);
+  const { data, isError, isFetching } = useGetIncomeStatement(Object.keys(params).length ? params : undefined);
   const is = data as any;
   return (
     <Card>
@@ -156,7 +156,7 @@ function IncomeStatementTab() {
           <div className="w-40"><Label htmlFor="financial-from">من</Label><SmartDateInput id="financial-from" value={from} onChange={setFrom} className="mt-1" /></div>
           <div className="w-40"><Label htmlFor="financial-to">إلى</Label><SmartDateInput id="financial-to" value={to} onChange={setTo} className="mt-1" /></div>
         </div>
-        {!isError && is && <ReportOutput title="قائمة الدخل" filename="income-statement" context={`من ${from ? fmtDate(from) : "البداية"} إلى ${to ? fmtDate(to) : "النهاية"}`} headers={["القسم","الحساب","المبلغ (شيكل)"]} rows={[...sectionRows("الإيرادات",is.revenue ?? [],is.totalRevenue ?? 0,"إجمالي الإيرادات"),...sectionRows("المصروفات",is.expenses ?? [],is.totalExpenses ?? 0,"إجمالي المصروفات"),["","صافي الدخل",Number(is.netIncome ?? 0)]]}/>}
+        {!isError && !isFetching && is && <ReportOutput title="قائمة الدخل" filename="income-statement" context={`من ${from ? fmtDate(from) : "البداية"} إلى ${to ? fmtDate(to) : "النهاية"}`} headers={["القسم","الحساب","المبلغ (شيكل)"]} rows={[...sectionRows("الإيرادات",is.revenue ?? [],is.totalRevenue ?? 0,"إجمالي الإيرادات"),...sectionRows("المصروفات",is.expenses ?? [],is.totalExpenses ?? 0,"إجمالي المصروفات"),["","صافي الدخل",Number(is.netIncome ?? 0)]]}/>}
       </CardHeader>
       {isError || !is ? <CardContent role="status">{isError ? "تعذّر تحميل قائمة الدخل. تحقق من الفترة." : "جارٍ التحميل…"}</CardContent> : <CardContent className="space-y-5">
         <StatementSection title="الإيرادات" lines={is?.revenue ?? []} total={is?.totalRevenue ?? 0} totalLabel="إجمالي الإيرادات" />
@@ -172,14 +172,14 @@ function IncomeStatementTab() {
 
 function BalanceSheetTab() {
   const [asOf, setAsOf] = useState("");
-  const { data, isError } = useGetBalanceSheet(asOf ? { asOf } : undefined);
+  const { data, isError, isFetching } = useGetBalanceSheet(asOf ? { asOf } : undefined);
   const bs = data as any;
   const equityLines = [...(bs?.equity ?? []), { accountId: -1, name: "صافي الدخل الجاري", amount: bs?.netIncome ?? 0 }];
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <CardTitle className="text-base">الميزانية العمومية {bs?.balanced === false && <span className="text-rose-600 text-xs">(غير متوازنة!)</span>}</CardTitle>
-        <div className="flex flex-wrap items-end gap-2"><AsOfBar value={asOf} onChange={setAsOf} />{!isError && bs && <ReportOutput title="الميزانية العمومية" filename="balance-sheet" context={cutoffLabel(asOf)} headers={["القسم","الحساب","المبلغ (شيكل)"]} rows={[...sectionRows("الأصول",bs.assets ?? [],bs.totalAssets ?? 0,"إجمالي الأصول"),...sectionRows("الخصوم",bs.liabilities ?? [],bs.totalLiabilities ?? 0,"إجمالي الخصوم"),...sectionRows("حقوق الملكية",equityLines,(bs.totalEquity ?? 0)+(bs.netIncome ?? 0),"إجمالي حقوق الملكية"),["","إجمالي الخصوم وحقوق الملكية",Number(bs.totalLiabilitiesAndEquity ?? 0)]]} note={[bs.receivableNote,bs.balanced === false ? "ميزانية غير متوازنة" : ""].filter(Boolean).join(" — ")}/>}</div>
+        <div className="flex flex-wrap items-end gap-2"><AsOfBar value={asOf} onChange={setAsOf} />{!isError && !isFetching && bs && <ReportOutput title="الميزانية العمومية" filename="balance-sheet" context={cutoffLabel(asOf)} headers={["القسم","الحساب","المبلغ (شيكل)"]} rows={[...sectionRows("الأصول",bs.assets ?? [],bs.totalAssets ?? 0,"إجمالي الأصول"),...sectionRows("الخصوم",bs.liabilities ?? [],bs.totalLiabilities ?? 0,"إجمالي الخصوم"),...sectionRows("حقوق الملكية",equityLines,(bs.totalEquity ?? 0)+(bs.netIncome ?? 0),"إجمالي حقوق الملكية"),["","إجمالي الخصوم وحقوق الملكية",Number(bs.totalLiabilitiesAndEquity ?? 0)]]} note={[bs.receivableNote,bs.balanced === false ? "ميزانية غير متوازنة" : ""].filter(Boolean).join(" — ")}/>}</div>
       </CardHeader>
       {isError || !bs ? <CardContent role="status">{isError ? "تعذّر تحميل الميزانية العمومية." : "جارٍ التحميل…"}</CardContent> : <CardContent className="grid gap-6 md:grid-cols-2">
         {bs.receivableNote && <p className="md:col-span-2 text-sm" role="note">{bs.receivableNote}</p>}
@@ -198,7 +198,7 @@ function BalanceSheetTab() {
 
 function AgingTab() {
   const [asOf, setAsOf] = useState("");
-  const { data, error } = useGetAgingReport(asOf ? { asOf } : undefined);
+  const { data, error, isFetching } = useGetAgingReport(asOf ? { asOf } : undefined);
   const ag = data as any;
   const cols = [
     ["المستأجر", (r: any) => r.tenantName ?? `#${r.tenantId}`],
@@ -213,7 +213,7 @@ function AgingTab() {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <CardTitle className="text-base">أعمار الذمم المدينة</CardTitle>
-        <div className="flex flex-wrap items-end gap-2"><AsOfBar value={asOf} onChange={setAsOf} />{!error && ag && <ReportOutput title="أعمار الذمم المدينة" filename="receivables-aging" context={cutoffLabel(asOf)} headers={["المستأجر","جارٍ","1–30","31–60","61–90","90+","الإجمالي"]} rows={[...(ag.rows ?? []).map((r: any) => [r.tenantName ?? "#"+r.tenantId,...["current","d1_30","d31_60","d61_90","d90_plus","total"].map(k => Number(r[k]))]),["الإجمالي",...["current","d1_30","d31_60","d61_90","d90_plus","total"].map(k => Number(ag.totals[k]))]]}/>}</div>
+        <div className="flex flex-wrap items-end gap-2"><AsOfBar value={asOf} onChange={setAsOf} />{!error && !isFetching && ag && <ReportOutput title="أعمار الذمم المدينة" filename="receivables-aging" context={cutoffLabel(asOf)} headers={["المستأجر","جارٍ","1–30","31–60","61–90","90+","الإجمالي"]} rows={[...(ag.rows ?? []).map((r: any) => [r.tenantName ?? "#"+r.tenantId,...["current","d1_30","d31_60","d61_90","d90_plus","total"].map(k => Number(r[k]))]),["الإجمالي",...["current","d1_30","d31_60","d61_90","d90_plus","total"].map(k => Number(ag.totals[k]))]]}/>}</div>
       </CardHeader>
       <CardContent className="p-0">
         {error || !ag ? <p className="p-4 text-sm" role="status">{error?.status === 422
@@ -244,7 +244,7 @@ function AgingTab() {
 function AccountLedgerTab() {
   const { data: accounts = [] } = useListLedgerAccounts();
   const [accountId, setAccountId] = useState("");
-  const { data, isError } = useGetAccountLedger({ accountId: Number(accountId) }, { query: { enabled: !!accountId } } as any);
+  const { data, isError, isFetching } = useGetAccountLedger({ accountId: Number(accountId) }, { query: { enabled: !!accountId } } as any);
   const led = data as any;
   const options = (accounts as any[]).map((a) => ({ value: String(a.id), label: `${a.code ? a.code + " — " : ""}${a.name}` }));
   return (
@@ -252,7 +252,7 @@ function AccountLedgerTab() {
       <CardHeader className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <CardTitle className="text-base">كشف حساب</CardTitle>
         <div className="w-full sm:w-72"><Label htmlFor="financial-account">الحساب</Label><SearchableSelect id="financial-account" value={accountId} onChange={setAccountId} options={options} placeholder="اختر حساباً" className="mt-1" /></div>
-        {accountId && !isError && led && <ReportOutput title="كشف حساب دفتر الأستاذ" filename="account-ledger" context={options.find(a => a.value === accountId)?.label ?? accountId} headers={["التاريخ","المرجع","مدين (شيكل)","دائن (شيكل)","الرصيد (شيكل)"]} rows={[[null,"الرصيد الافتتاحي",null,null,Number(led.openingBalance ?? 0)],...(led.entries ?? []).map((e: any) => [fmtDate(e.txnDate),(e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType)+(e.sourceId ? " #"+e.sourceId : ""),Number(e.debit),Number(e.credit),Number(e.balance)]),[null,"الرصيد الختامي",null,null,Number(led.closingBalance ?? 0)]]}/>}
+        {accountId && !isError && !isFetching && led && <ReportOutput title="كشف حساب دفتر الأستاذ" filename="account-ledger" context={options.find(a => a.value === accountId)?.label ?? accountId} headers={["التاريخ","المرجع","مدين (شيكل)","دائن (شيكل)","الرصيد (شيكل)"]} rows={[[null,"الرصيد الافتتاحي",null,null,Number(led.openingBalance ?? 0)],...(led.entries ?? []).map((e: any) => [fmtDate(e.txnDate),(e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType)+(e.sourceId ? " #"+e.sourceId : ""),Number(e.debit),Number(e.credit),Number(e.balance)]),[null,"الرصيد الختامي",null,null,Number(led.closingBalance ?? 0)]]}/>}
       </CardHeader>
       <CardContent className="p-0">
         {!accountId ? (
