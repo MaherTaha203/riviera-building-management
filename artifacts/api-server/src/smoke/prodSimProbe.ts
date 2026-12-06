@@ -241,6 +241,25 @@ async function main(): Promise<void> {
   check(near(Number((await read("/cash-fund")).balanceILS), initial), "cash restored after deletion");
   check(near(Number((await read("/bank-accounts/" + bank.id)).balanceILS), 0), "bank restored after deletion");
 
+  // ACC-04: isolated HTTP regressions; intentionally far-future fixture dates.
+  for (const url of ["/reports/trial-balance?asOf=2026-02-30", "/reports/balance-sheet?asOf=bad", "/reports/income-statement?from=2027-02-01&to=2027-01-01"]) {
+    check((await req("GET", url)).status === 400, "invalid report dates rejected: " + url);
+  }
+  const periodBody = { label: "ACC04 QA", startDate: "2098-01-01", endDate: "2098-01-31" };
+  const creates = await Promise.all([req("POST", "/financial-periods", periodBody), req("POST", "/financial-periods", { ...periodBody, label: "ACC04 overlap" })]);
+  check(creates.map(v => v.status).sort().join(",") === "201,409", "concurrent overlapping periods rejected");
+  const createdPeriod = creates.find(v => v.status === 201);
+  if (!createdPeriod) throw new Error("period fixture missing");
+  const period = await createdPeriod.json() as { id: number };
+  const path = "/financial-periods/" + period.id;
+  const closes = await Promise.all([req("POST", path + "/close"), req("POST", path + "/close")]);
+  check(closes.every(v => v.status === 200), "concurrent close idempotent");
+  check((await req("POST", "/transfers", { ...transferBody, txnDate: "2098-01-10" })).status === 409, "closed period rejects posting");
+  check((await read("/reports/trial-balance?asOf=2098-01-31")).balanced === true, "trial balance after close");
+  const reopens = await Promise.all([req("POST", path + "/reopen"), req("POST", path + "/reopen")]);
+  check(reopens.every(v => v.status === 200), "concurrent reopen idempotent");
+  check((await read("/reports/trial-balance?asOf=2098-01-31")).balanced === true, "trial balance after reopen");
+
   console.log(`\n${failures === 0 ? "✓ all probes acceptable" : `✗ ${failures} probe(s) failing`}`);
   server.close();
   await pool.end();
