@@ -177,9 +177,9 @@ export default function Settings() {
       </Card>
 
       <Dialog open={userOpen} onOpenChange={setUserOpen}>
-        <DialogContent className="sm:max-w-md" dir="rtl">
-          <DialogHeader><DialogTitle>{editingUser ? "تعديل مستخدم" : "إضافة مستخدم"}</DialogTitle></DialogHeader>
-          <div className="grid gap-3 py-2">
+        <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editingUser ? "تعديل مستخدم" : "إضافة مستخدم"}</DialogTitle></DialogHeader>
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div><Label>اسم المستخدم *</Label><Input value={userForm.username} onChange={e => setUserForm(f => ({ ...f, username: e.target.value }))} disabled={!!editingUser} className="mt-1 ltr-nums" /></div>
             <div><Label>الاسم الكامل *</Label><Input value={userForm.name} onChange={e => setUserForm(f => ({ ...f, name: e.target.value }))} className="mt-1" /></div>
             <div><Label>{editingUser ? "كلمة المرور الجديدة" : "كلمة المرور *"}</Label><Input type="password" value={userForm.password} onChange={e => setUserForm(f => ({ ...f, password: e.target.value }))} className="mt-1" /></div>
@@ -191,8 +191,8 @@ export default function Settings() {
               </Select>
             </div>
           </div>
-          <DialogFooter className="flex-row-reverse gap-2">
-            <Button onClick={saveUser} disabled={createUser.isPending || updateUser.isPending}>{editingUser ? "حفظ" : "إضافة"}</Button>
+          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
+            <Button onClick={saveUser} disabled={createUser.isPending || updateUser.isPending}>{createUser.isPending || updateUser.isPending ? "جارٍ التنفيذ…" : editingUser ? "حفظ" : "إضافة"}</Button>
             <Button variant="outline" onClick={() => setUserOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
