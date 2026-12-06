@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { SmartDateInput } from "@/components/ui/smart-date-input";
 import { Label } from "@/components/ui/label";
 import { formatAmount } from "@/lib/format";
+import { contractDisplay } from "@/lib/contract-display";
+import type { ExportCell } from "@/lib/export";
 import { BarChart3, TrendingUp, TrendingDown, Building2, FileText, Wallet } from "lucide-react";
 import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
 import { ReportTable, FinancialSummaryDoc } from "@/lib/print/documents";
@@ -75,7 +77,10 @@ export default function Reports() {
     return true;
   });
   const periodOccupiedUnitIds = new Set(periodContracts.map((c: any) => c.unitId).filter(Boolean));
-  const totalMonthlyRent = periodContracts.reduce((s: number, c: any) => s + Number(c.rentAmountILS), 0);
+  // A raw contract amount can represent the whole term or one payment period.
+  // Display a monthly equivalent from the existing schedule, never a new charge.
+  const annualEquivalents = periodContracts.map(c => contractDisplay(c).annual);
+  const totalMonthlyRent = annualEquivalents.some(n => n == null) ? null : Math.round(annualEquivalents.reduce<number>((sum, n) => sum + (n ?? 0), 0) / 12 * 100) / 100;
 
   const isFiltered = appliedFrom || appliedTo;
 
@@ -89,6 +94,17 @@ export default function Reports() {
   const print = usePrint();
   const periodLabel = isFiltered ? `${appliedFrom || "البداية"} — ${appliedTo || "النهاية"}` : "كل الفترات";
   const occupancyPct = (summary?.totalUnits ?? 0) > 0 ? Math.round((periodOccupiedUnitIds.size / (summary?.totalUnits ?? 1)) * 100) : 0;
+  const summaryRows: ExportCell[][] = [
+    ["الملخص المالي", "فترة التقرير", periodLabel],
+    ["الملخص المالي", "إجمالي المقبوضات (شيكل)", totalReceipts],
+    ["الملخص المالي", "إجمالي المصروفات (شيكل)", totalPayments],
+    ["الملخص المالي", "صافي الحركة (شيكل)", totalReceipts - totalPayments],
+    ["الملخص المالي", "مجموع المعادل الشهري للعقود (شيكل)", totalMonthlyRent],
+    ["الملخص المالي", "نسبة الإشغال (%)", occupancyPct],
+    ["الملخص المالي", "رصيد الصندوق الحالي (شيكل)", Number(summary?.cashBalanceILS ?? 0)],
+    ...Object.entries(paymentsByCategory).sort((a,b) => b[1]-a[1]).map(([label, amount]) => ["المصروفات حسب البند", label, amount]),
+    ...Object.entries(receiptsByMethod).sort((a,b) => b[1]-a[1]).map(([label, amount]) => ["المقبوضات حسب طريقة الدفع", label, amount]),
+  ];
   const printSummary = () => print(
     <FinancialSummaryDoc
       periodLabel={periodLabel}
@@ -109,7 +125,7 @@ export default function Reports() {
         { label: "المستأجر", render: (c: any) => c.tenantName },
         { label: "الوحدة", render: (c: any) => <span className="ltr-nums">{c.unitNumber}</span> },
         { label: "تاريخ الانتهاء", render: (c: any) => <span className="ltr-nums">{fmtDate(c.endDate)}</span> },
-        { label: "الإيجار (شيكل)", render: (c: any) => <span className="ltr-nums">{fmtMoney(c.rentAmountILS, "ILS")}</span> },
+        { label: "قيمة الإيجار المسجلة (شيكل)", render: (c: any) => <span className="ltr-nums">{fmtMoney(c.rentAmountILS, "ILS")}</span> },
       ]}
       rows={expiring}
       emptyText="لا توجد عقود تنتهي خلال 60 يوماً"
@@ -129,6 +145,10 @@ export default function Reports() {
             prints={[
               { label: "طباعة الملخص", onClick: printSummary },
               { label: "العقود المنتهية", onClick: printExpiring },
+            ]}
+            exportSpecs={[
+              { label: "الملخص", filename: "financial-summary", headers: ["القسم", "البيان", "القيمة"], getRows: () => summaryRows },
+              { label: "العقود المنتهية", filename: "expiring-contracts", headers: ["رقم العقد","المستأجر","الوحدة","تاريخ الانتهاء","قيمة الإيجار المسجلة (شيكل)"], getRows: () => [...expiring.map(c => [c.contractNumber,c.tenantName,c.unitNumber,c.endDate,Number(c.rentAmountILS)]), ["النطاق: العقود النشطة التي تنتهي خلال 60 يوماً"]] },
             ]}
           />
         </div>
@@ -187,12 +207,12 @@ export default function Reports() {
         </Card>
         <Card>
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm font-medium">الإيجار الشهري المتوقع</CardTitle>
+            <CardTitle className="text-sm font-medium">مجموع المعادل الشهري للعقود</CardTitle>
             <FileText className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold ltr-nums">{formatAmount(totalMonthlyRent, "ILS")}</div>
-            <p className="text-xs text-muted-foreground">{periodContracts.length} عقد {isFiltered ? "خلال الفترة" : "نشط"}</p>
+            <div className="text-2xl font-bold ltr-nums">{totalMonthlyRent == null ? "—" : formatAmount(totalMonthlyRent, "ILS")}</div>
+            <p className="text-xs text-muted-foreground">{periodContracts.length} عقد {isFiltered ? "خلال الفترة" : "نشط"}{totalMonthlyRent == null ? " — جدول دفعات غير متاح" : " — متوسط تعاقدي وليس استحقاقاً"}</p>
           </CardContent>
         </Card>
         <Card>

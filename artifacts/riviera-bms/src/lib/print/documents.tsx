@@ -358,7 +358,7 @@ export function FinancialSummaryDoc({
   periodLabel: string;
   totalReceipts: number;
   totalPayments: number;
-  totalMonthlyRent: number;
+  totalMonthlyRent: number | null;
   occupancyPct: number;
   cashBalance: number;
   paymentsByCategory: Array<[string, number]>;
@@ -373,7 +373,7 @@ export function FinancialSummaryDoc({
         <div className="print-scard"><div className="l">إجمالي المقبوضات</div><div className="v ltr-nums" style={{ color: "#15803d" }}>{fmtMoney(totalReceipts, "ILS")}</div></div>
         <div className="print-scard"><div className="l">إجمالي المصروفات</div><div className="v ltr-nums" style={{ color: "#b3261e" }}>{fmtMoney(totalPayments, "ILS")}</div></div>
         <div className="print-scard em"><div className="l">صافي الحركة</div><div className="v ltr-nums">{fmtMoney(net, "ILS")}</div></div>
-        <div className="print-scard"><div className="l">الإيجار الشهري المتوقع</div><div className="v ltr-nums">{fmtMoney(totalMonthlyRent, "ILS")}</div></div>
+        <div className="print-scard"><div className="l">مجموع المعادل الشهري للعقود</div><div className="v ltr-nums">{totalMonthlyRent == null ? "—" : fmtMoney(totalMonthlyRent, "ILS")}</div></div>
         <div className="print-scard"><div className="l">نسبة الإشغال</div><div className="v ltr-nums">{occupancyPct}%</div></div>
         <div className="print-scard"><div className="l">رصيد الصندوق النقدي</div><div className="v ltr-nums">{fmtMoney(cashBalance, "ILS")}</div></div>
       </div>
@@ -388,7 +388,7 @@ export function FinancialSummaryDoc({
                 <tr key={i}><td>{cat}</td><td className="r ltr-nums">{fmtNum(amount)}</td><td className="r ltr-nums">{pct(amount, totalPayments)}</td></tr>
               ))}
             </tbody>
-            <tfoot><tr><td>الإجمالي</td><td className="r ltr-nums">{fmtNum(totalPayments)}</td><td className="r ltr-nums">100%</td></tr></tfoot>
+            <tfoot><tr><td>الإجمالي</td><td className="r ltr-nums">{fmtNum(totalPayments)}</td><td className="r ltr-nums">{pct(totalPayments, totalPayments)}</td></tr></tfoot>
           </table>
         </>
       )}
@@ -403,7 +403,7 @@ export function FinancialSummaryDoc({
                 <tr key={i}><td>{method}</td><td className="r ltr-nums">{fmtNum(amount)}</td><td className="r ltr-nums">{pct(amount, totalReceipts)}</td></tr>
               ))}
             </tbody>
-            <tfoot><tr><td>الإجمالي</td><td className="r ltr-nums">{fmtNum(totalReceipts)}</td><td className="r ltr-nums">100%</td></tr></tfoot>
+            <tfoot><tr><td>الإجمالي</td><td className="r ltr-nums">{fmtNum(totalReceipts)}</td><td className="r ltr-nums">{pct(totalReceipts, totalReceipts)}</td></tr></tfoot>
           </table>
         </>
       )}
