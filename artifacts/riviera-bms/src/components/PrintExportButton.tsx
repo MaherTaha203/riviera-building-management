@@ -6,7 +6,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Printer, ChevronDown, FileSpreadsheet, FileDown } from "lucide-react";
-import { downloadCsv, type ExportCell } from "@/lib/export";
+import { downloadCsv, downloadXlsx, type ExportCell } from "@/lib/export";
 
 export interface PrintAction {
   label: string;
@@ -43,13 +43,13 @@ export function PrintExportButton({ prints = [], exportSpec }: { prints?: PrintA
         ))}
         {exportSpec && (
           <>
-            <DropdownMenuItem onClick={() => downloadCsv(exportSpec.filename, exportSpec.headers, exportSpec.getRows())} className="gap-2">
+            <DropdownMenuItem onClick={() => downloadXlsx(exportSpec.filename, exportSpec.headers, exportSpec.getRows())} className="gap-2">
               <FileSpreadsheet size={14} className="text-muted-foreground" />
-              <span>Excel — تصدير</span>
+              <span>Excel (.xlsx)</span>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => downloadCsv(exportSpec.filename, exportSpec.headers, exportSpec.getRows(), { bom: false })} className="gap-2">
+            <DropdownMenuItem onClick={() => downloadCsv(exportSpec.filename, exportSpec.headers, exportSpec.getRows())} className="gap-2">
               <FileDown size={14} className="text-muted-foreground" />
-              <span>CSV — تصدير</span>
+              <span>CSV (.csv)</span>
             </DropdownMenuItem>
           </>
         )}

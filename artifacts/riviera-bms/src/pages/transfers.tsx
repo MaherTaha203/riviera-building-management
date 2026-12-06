@@ -1,3 +1,4 @@
+import { TableReportOutput } from "@/components/TableReportOutput";
 import { useState } from "react";
 import { useListTransfers, useCreateTransfer, useDeleteTransfer, useListLedgerAccounts } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,7 +19,7 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyForm = { fromAccountId: "", toAccountId: "", amount: "", txnDate: new Date().toISOString().split("T")[0], reference: "" };
 
 export default function Transfers() {
-  const { data: transfers = [], isLoading } = useListTransfers();
+  const { data: transfers = [], isLoading, isError, isFetching } = useListTransfers();
   const { data: accounts = [] } = useListLedgerAccounts();
   const create = useCreateTransfer();
   const del = useDeleteTransfer();
@@ -69,6 +70,7 @@ export default function Transfers() {
           <h1 className="text-2xl font-bold">التحويلات بين الحسابات</h1>
           <p className="text-muted-foreground text-sm">نقل الأموال بين الصندوق والحسابات البنكية</p>
         </div>
+        {!isLoading && !isError && !isFetching && <TableReportOutput title="التحويلات بين الحسابات" filename="transfers" context={"كل التحويلات"} headers={["التاريخ","من","إلى","المبلغ (₪)","مرجع"]} rows={rows.map(t=>[formatDate(t.txnDate),t.fromAccountName??"#"+t.fromAccountId,t.toAccountName??"#"+t.toAccountId,Number(t.amountILS),t.reference??""])} />}
         <Button onClick={() => setOpen(true)}><Plus className="ms-1 h-4 w-4" /> تحويل جديد</Button>
       </div>
 

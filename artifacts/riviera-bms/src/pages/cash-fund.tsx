@@ -30,11 +30,11 @@ export default function CashFund() {
           <h1 className="text-2xl font-extrabold tracking-tight">الصندوق النقدي</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">كشف حساب الصندوق</p>
         </div>
-        <PrintExportButton
+        {!txLoading && <PrintExportButton
           prints={[{ label: "طباعة الصندوق", onClick: printCashFund }]}
           exportSpec={{ filename: "cash-fund", headers: ["التاريخ","البيان","مقبوضات","مدفوعات","الرصيد"],
             getRows: () => txList.map((t: any) => [t.date, t.description, t.credit, t.debit, t.balance]) }}
-        />
+        />}
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -56,7 +56,7 @@ export default function CashFund() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-emerald-600 ltr-nums">
-              {formatAmount(txList.reduce((s: number, t: any) => s + t.credit, 0), "ILS")}
+              {formatAmount(txList.reduce((s: number, t: any) => s + (Number(t.credit) || 0), 0), "ILS")}
             </div>
           </CardContent>
         </Card>
@@ -67,7 +67,7 @@ export default function CashFund() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-rose-600 ltr-nums">
-              {formatAmount(txList.reduce((s: number, t: any) => s + t.debit, 0), "ILS")}
+              {formatAmount(txList.reduce((s: number, t: any) => s + (Number(t.debit) || 0), 0), "ILS")}
             </div>
           </CardContent>
         </Card>
