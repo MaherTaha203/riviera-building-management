@@ -16,20 +16,23 @@
     display: block !important;
   }
 
-  @page {
-    size: A4;
-    margin: 12mm 10mm 17mm 10mm;
-    /* Supported by modern Chromium print engines; ignored by older engines. */
-    @bottom-center {
-      content: counter(page) " / " counter(pages);
-      font-size: 9px;
-      color: #475569;
-    }
-  }
 
   html,
   body {
     background: #fff !important;
+  }
+}
+
+@page {
+  size: A4;
+  margin: 12mm 10mm 17mm 10mm;
+  /* Supported by modern Chromium print engines; ignored by older engines. */
+  @bottom-center {
+    content: counter(page) " / " counter(pages);
+    direction: ltr;
+    font-family: Arial, sans-serif;
+    font-size: 9px;
+    color: #475569;
   }
 }
 

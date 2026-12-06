@@ -116,7 +116,7 @@ def main():
                     assert abs(pdf_page.rect.height - 841.9) < 2
                     content = pdf_page.get_text()
                     assert "#" in content, f"missing repeated table header on page {number}"
-                    assert re.search(rf"\b{number}\s*/\s*{len(pdf)}\b", content), f"missing page number on page {number}"
+                    assert re.search(rf"\b{number}\s*/\s*{len(pdf)}\b", content), f"missing page number on page {number}: {content[-300:]!r}"
                     texts.append(content)
                 assert sum(t.count("QA-FIXTURE-OPERATOR") for t in texts) == 1, "document footer must occur once"
                 assert "QA-FIXTURE-OPERATOR" in texts[-1], "footer must follow the final table rows"
