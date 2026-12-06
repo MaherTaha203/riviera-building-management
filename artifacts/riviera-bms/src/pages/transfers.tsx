@@ -110,9 +110,9 @@ export default function Transfers() {
       </Card>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>تحويل بين الحسابات</DialogTitle></DialogHeader>
-          <div className="space-y-4">
+        <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>تحويل بين الحسابات</DialogTitle></DialogHeader>
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div>
               <Label>من حساب</Label>
               <SearchableSelect className="mt-1" value={form.fromAccountId} onChange={(v) => setForm((f) => ({ ...f, fromAccountId: v }))} options={accountOptions} placeholder="اختر الحساب المصدر" />
@@ -121,7 +121,7 @@ export default function Transfers() {
               <Label>إلى حساب</Label>
               <SearchableSelect className="mt-1" value={form.toAccountId} onChange={(v) => setForm((f) => ({ ...f, toAccountId: v }))} options={accountOptions} placeholder="اختر الحساب الوجهة" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <Label>المبلغ (شيكل)</Label>
                 <Input className="mt-1 ltr-nums" type="number" min="0" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
@@ -136,9 +136,9 @@ export default function Transfers() {
               <Input className="mt-1" value={form.reference} onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={handleSave} disabled={create.isPending}>تحويل</Button>
+            <Button onClick={handleSave} disabled={create.isPending}>{create.isPending ? "جارٍ التنفيذ…" : "تحويل"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

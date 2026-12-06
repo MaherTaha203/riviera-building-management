@@ -139,8 +139,8 @@ export default function Reports() {
         <CardHeader><CardTitle className="text-base">فترة التقرير</CardTitle></CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
-            <div><Label>من تاريخ</Label><SmartDateInput value={from} onChange={setFrom} className="mt-1" /></div>
-            <div><Label>إلى تاريخ</Label><SmartDateInput value={to} onChange={setTo} className="mt-1" /></div>
+            <div><Label htmlFor="reports-from">من تاريخ</Label><SmartDateInput id="reports-from" value={from} onChange={setFrom} className="mt-1" /></div>
+            <div><Label htmlFor="reports-to">إلى تاريخ</Label><SmartDateInput id="reports-to" value={to} onChange={setTo} className="mt-1" /></div>
             <Button onClick={handleApply} className="w-full">تطبيق</Button>
             <Button onClick={handleReset} variant="outline" className="w-full">إعادة تعيين</Button>
           </div>

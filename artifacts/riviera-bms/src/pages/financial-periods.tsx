@@ -123,21 +123,21 @@ export default function FinancialPeriods() {
       </Card>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>فترة مالية جديدة</DialogTitle></DialogHeader>
-          <div className="space-y-4">
+        <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>فترة مالية جديدة</DialogTitle></DialogHeader>
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div>
               <Label>الاسم</Label>
               <Input className="mt-1" placeholder="مثال: سبتمبر 2026" value={form.label} onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               <div><Label>من تاريخ</Label><SmartDateInput className="mt-1" value={form.startDate} onChange={(v) => setForm((f) => ({ ...f, startDate: v }))} /></div>
               <div><Label>إلى تاريخ</Label><SmartDateInput className="mt-1" value={form.endDate} onChange={(v) => setForm((f) => ({ ...f, endDate: v }))} /></div>
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={handleCreate} disabled={create.isPending}>إنشاء</Button>
+            <Button onClick={handleCreate} disabled={create.isPending}>{create.isPending ? "جارٍ التنفيذ…" : "إنشاء"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

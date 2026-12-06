@@ -161,9 +161,9 @@ export default function Receivables() {
       </Card>
 
       <Dialog open={genOpen} onOpenChange={setGenOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>توليد استحقاقات الإيجار</DialogTitle></DialogHeader>
-          <div className="space-y-4">
+        <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>توليد استحقاقات الإيجار</DialogTitle></DialogHeader>
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div>
               <Label>العقد</Label>
               <SearchableSelect
@@ -180,9 +180,9 @@ export default function Receivables() {
               <p className="text-muted-foreground mt-1 text-xs">تُولَّد استحقاقات دورية من بداية العقد حتى هذا التاريخ (لا تتكرر).</p>
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <Button variant="outline" onClick={() => setGenOpen(false)}>إلغاء</Button>
-            <Button onClick={handleGenerate} disabled={generate.isPending}>توليد</Button>
+            <Button onClick={handleGenerate} disabled={generate.isPending}>{generate.isPending ? "جارٍ التنفيذ…" : "توليد"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
