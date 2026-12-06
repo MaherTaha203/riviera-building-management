@@ -135,6 +135,11 @@ jobs:
           SESSION_SECRET: ci-security-probe-secret
         run: pnpm --filter @workspace/api-server exec tsx src/smoke/securitySmoke.ts
 
+      - name: Validate Office ZIP containers (isolated)
+        run: |
+          python scripts/make-document-fixtures.py
+          pnpm --filter @workspace/api-server exec tsx src/smoke/documentValidationSmoke.ts
+
   # -------------------------------------------------------------------------
   # Apply the versioned migrations to PRODUCTION, on a push to main only.
   #
