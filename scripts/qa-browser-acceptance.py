@@ -1,0 +1,171 @@
+"""Isolated end-to-end browser acceptance against the actual built app and API."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import re
+from threading import Thread
+from urllib.parse import urlsplit
+import tempfile
+
+from openpyxl import load_workbook
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "artifacts/riviera-bms/dist/public"
+FRONT = "http://127.0.0.1:4173"
+API = "http://127.0.0.1:8099/api"
+ROUTES = {
+    "dashboard": "لوحة التحكم", "units": "الوحدات", "tenants": "المستأجرون",
+    "contracts": "العقود", "receipt-vouchers": "سندات القبض",
+    "payment-vouchers": "سندات الصرف", "cash-fund": "الصندوق النقدي",
+    "bank-accounts": "الحسابات البنكية", "cheques": "الشيكات",
+    "receivables": "الذمم والاستحقاقات", "arrears": "المتابعة والتحصيل",
+    "transfers": "التحويلات بين الحسابات", "account-statements": "كشف الحساب",
+    "documents": "المستندات", "reports": "التقارير", "financial-reports": "القوائم المالية",
+    "audit-log": "سجل التدقيق", "ledger-audit": "تدقيق دفتر الأستاذ",
+    "financial-periods": "الفترات المالية", "settings": "الإعدادات",
+}
+
+class SPAHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if not (DIST / urlsplit(self.path).path.lstrip("/")).is_file():
+            self.path = "/index.html"
+        super().do_GET()
+
+def login(page):
+    page.goto(FRONT + "/account-statements")
+    expect(page).to_have_url(re.compile(r"/login$"))
+    page.locator('input[name="username"]').fill("qa-browser-admin")
+    page.locator('input[name="password"]').fill("local-only-browser-fixture")
+    page.get_by_role("button", name="تسجيل الدخول", exact=True).click()
+    expect(page).to_have_url(re.compile(r"/dashboard$"), timeout=30000)
+    expect(page.locator("main h1")).to_have_text("لوحة التحكم", timeout=30000)
+
+def api(page, method, path, body=None, status=200):
+    token = page.evaluate("localStorage.getItem('riviera_token')")
+    assert token, "browser session missing"
+    kwargs = {"method": method, "headers": {"authorization": "Bearer " + token}}
+    if body is not None:
+        kwargs["data"] = body
+    result = page.request.fetch(API + path, **kwargs)
+    assert result.status == status, f"{method} {path}: HTTP {result.status} (expected {status})"
+    return result.json() if result.status != 204 else None
+
+def seed_from_browser(page):
+    # Actually exercise the form and its save action for both master-data pages.
+    page.goto(FRONT + "/units")
+    expect(page.locator("main h1")).to_have_text("الوحدات")
+    page.get_by_role("button", name="إضافة وحدة", exact=True).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("رقم الوحدة *").fill("000042")
+    dialog.get_by_label("الطابق *").fill("1")
+    dialog.get_by_label("المساحة (م²) *").fill("52.5")
+    dialog.get_by_label("الوصف").fill("QA-ISOLATED-UNIT")
+    dialog.get_by_role("button", name="إضافة", exact=True).click()
+    expect(dialog).not_to_be_visible(timeout=20000)
+    expect(page.locator("main")).to_contain_text("000042")
+    unit = next(u for u in api(page, "GET", "/units") if u["unitNumber"] == "000042")
+    page.goto(FRONT + "/tenants")
+    page.get_by_role("button", name="إضافة مستأجر", exact=True).first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("الاسم *").fill("QA-ISOLATED-TENANT")
+    dialog.get_by_label("رقم الهاتف *").fill("0000000000")
+    dialog.get_by_role("button", name="إضافة", exact=True).click()
+    expect(dialog).not_to_be_visible(timeout=20000)
+    expect(page.locator("main")).to_contain_text("QA-ISOLATED-TENANT")
+    tenant = next(t for t in api(page, "GET", "/tenants") if t["name"] == "QA-ISOLATED-TENANT")
+    contract = api(page, "POST", "/contracts", {
+        "tenantId": tenant["id"], "unitId": unit["id"], "startDate": "2026-01-01",
+        "endDate": "2026-12-31", "rentAmount": 12000, "currency": "ILS",
+        "exchangeRate": 1, "paymentFrequency": "monthly", "rentBasis": "annual",
+        "paymentCount": 12,
+    }, 201)
+    # Generation is explicit, never automatic; only Jan and Feb should post.
+    charges = api(page, "POST", "/rent-charges/generate", {
+        "contractId": contract["id"], "upToDate": "2026-02-28"
+    }, 201)
+    assert len(charges) == 2
+    assert [float(c["amountILS"]) for c in charges] == [1000, 1000]
+    receipt = api(page, "POST", "/receipt-vouchers", {
+        "date": "2026-02-15", "payerName": tenant["name"], "tenantId": tenant["id"],
+        "contractId": contract["id"], "amount": 300, "currency": "ILS",
+        "exchangeRate": 1, "amountILS": 300, "paymentMethod": "cash",
+    }, 201)
+    stmt = api(page, "GET", f"/account-statements?tenantId={tenant['id']}")
+    assert (stmt["totalDebit"], stmt["totalCredit"], stmt["closingBalance"]) == (2000, 300, 1700)
+    tb = api(page, "GET", "/reports/trial-balance")
+    assert abs(float(tb["totalDebit"]) - float(tb["totalCredit"])) < .005
+    print("PASS: UI unit/tenant creation, annual contract, manual 2-month generation, FIFO receipt and balanced ledger")
+    return tenant, receipt
+
+def export_statement(page, tenant):
+    page.goto(FRONT + "/account-statements")
+    page.get_by_role("combobox").first.click()
+    page.get_by_role("option", name=tenant["name"], exact=True).click()
+    page.get_by_role("button", name="بحث", exact=True).click()
+    expect(page.locator("main")).to_contain_text("1,700")
+    button = page.locator("[data-print-export]")
+    expect(button).to_be_enabled(timeout=30000)
+    button.click()
+    with page.expect_download() as download:
+        page.get_by_role("menuitem", name="Excel (.xlsx)", exact=True).click()
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "statement.xlsx"
+        download.value.save_as(path)
+        book = load_workbook(path)
+        try:
+            sheet = book.active
+            rows = list(sheet.values)
+            totals = next(row for row in rows if row[1] == "الإجماليات والرصيد الختامي")
+            assert totals[2:5] == (2000, 300, 1700), totals
+        finally:
+            book.close()
+    print("PASS: real tenant statement XLSX totals equal server ledger/statement")
+
+def inspect_routes(page):
+    for route, heading in ROUTES.items():
+        page.goto(FRONT + "/" + route, wait_until="domcontentloaded")
+        expect(page.locator("main h1")).to_have_text(heading, timeout=30000)
+        page.wait_for_load_state("networkidle", timeout=20000)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), route + " overflows viewport"
+    page.goto(FRONT + "/financial-reports")
+    for label in ["ميزان المراجعة", "قائمة الدخل", "الميزانية العمومية", "أعمار الذمم", "كشف حساب"]:
+        page.get_by_role("tab", name=label, exact=True).click()
+        expect(page.get_by_role("tab", name=label, exact=True)).to_have_attribute("aria-selected","true")
+        page.wait_for_load_state("networkidle", timeout=20000)
+    print(f"PASS: {len(ROUTES)} real routes and 5 financial report tabs")
+
+def main():
+    assert (DIST / "index.html").is_file()
+    server = ThreadingHTTPServer(("127.0.0.1",4173),partial(SPAHandler,directory=str(DIST)))
+    Thread(target=server.serve_forever,daemon=True).start()
+    try:
+        with sync_playwright() as pw:
+            for engine, viewport in [(pw.chromium,{"width":1280,"height":900}),(pw.firefox,{"width":390,"height":844})]:
+                browser = engine.launch(headless=True)
+                context = browser.new_context(viewport=viewport, accept_downloads=True)
+                def route_request(route):
+                    u = urlsplit(route.request.url)
+                    if u.scheme in ("http","https") and u.netloc not in ("127.0.0.1:4173","127.0.0.1:8099"):
+                        route.abort()
+                    else:
+                        route.continue_()
+                context.route("**/*",route_request)
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.on("response",lambda r: errors.append(f"HTTP {r.status} {urlsplit(r.url).path}") if r.url.startswith(API) and r.status>=500 else None)
+                login(page)
+                if engine == pw.chromium:
+                    tenant, _ = seed_from_browser(page)
+                    export_statement(page,tenant)
+                inspect_routes(page)
+                assert not errors, f"{engine.name} browser/API errors: {errors}"
+                print(f"PASS: {engine.name} viewport {viewport['width']}x{viewport['height']}, no uncaught errors or API 5xx")
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+if __name__ == "__main__":
+    main()
