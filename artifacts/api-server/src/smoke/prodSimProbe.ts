@@ -210,7 +210,7 @@ async function main(): Promise<void> {
     method, headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const read = async (path: string) => {
+  const read = async (path: string): Promise<any> => {
     const response = await req("GET", path);
     if (!response.ok) throw new Error("GET " + path + ": " + response.status);
     return response.json();
@@ -218,7 +218,7 @@ async function main(): Promise<void> {
   const check = (ok: boolean, name: string) => { if (!ok) failures++; console.log((ok ? "✓ " : "✗ ") + name); };
   const bankRes = await req("POST", "/bank-accounts", { bankName: "ACC03 test", accountNumber: "QA-" + Date.now(), accountName: "QA", currency: "ILS" });
   if (!bankRes.ok) throw new Error("bank fixture failed: " + bankRes.status);
-  const bank = await bankRes.json();
+  const bank = await bankRes.json() as { id: number };
   const accounts = await read("/ledger/accounts") as Array<{ id: number; kind: string; name: string }>;
   const cash = accounts.find(a => a.kind === "cash");
   const mirror = accounts.find(a => a.name === "ACC03 test — QA");
@@ -229,7 +229,7 @@ async function main(): Promise<void> {
   check((await req("POST", "/transfers", { ...transferBody, toAccountId: nonMoney.id })).status === 400, "reject non-money account");
   const transferRes = await req("POST", "/transfers", transferBody);
   if (transferRes.status !== 201) throw new Error("transfer fixture failed: " + transferRes.status);
-  const transfer = await transferRes.json();
+  const transfer = await transferRes.json() as { id: number };
   const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
   check(near(Number((await read("/cash-fund")).balanceILS), initial - 17.25), "cash projection after transfer");
   check(near(Number((await read("/bank-accounts/" + bank.id)).balanceILS), 17.25), "bank detail projection after transfer");
