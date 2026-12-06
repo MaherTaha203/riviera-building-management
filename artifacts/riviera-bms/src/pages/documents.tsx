@@ -229,11 +229,11 @@ export default function Documents() {
       </Card>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md" dir="rtl">
-          <DialogHeader><DialogTitle><FileBox className="inline ml-2" size={18} />إضافة مستند</DialogTitle></DialogHeader>
-          <div className="grid gap-3 py-2">
+        <DialogContent className="sm:max-w-[560px] flex flex-col overflow-hidden" dir="rtl">
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle><FileBox className="inline ml-2" size={18} />إضافة مستند</DialogTitle></DialogHeader>
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div><Label>اسم المستند *</Label><Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className="mt-1" /></div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <Label>نوع الكيان</Label>
                 <Select value={form.entityType} onValueChange={v => setForm(f => ({ ...f, entityType: v, entityId: "" }))}>
@@ -273,8 +273,8 @@ export default function Documents() {
             </div>
             <div><Label>ملاحظات</Label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
-          <DialogFooter className="flex-row-reverse gap-2">
-            <Button onClick={handleSave} disabled={create.isPending || !form.name}>إضافة</Button>
+          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
+            <Button onClick={handleSave} disabled={create.isPending || !form.name}>{create.isPending ? "جارٍ التنفيذ…" : "إضافة"}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
