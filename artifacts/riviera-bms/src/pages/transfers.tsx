@@ -29,7 +29,7 @@ export default function Transfers() {
   const [form, setForm] = useState({ ...emptyForm });
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
-  const accountOptions = (accounts as any[]).map((a) => ({
+  const accountOptions = (accounts as any[]).filter(a => a.kind === "cash" || a.kind === "bank").map((a) => ({
     value: String(a.id),
     label: `${a.name} (${a.kind === "cash" ? "صندوق" : "بنك"}) — ${formatAmount(Number(a.balanceILS))}`,
   }));
