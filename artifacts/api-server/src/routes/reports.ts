@@ -9,6 +9,20 @@ import { trialBalance, incomeStatement, balanceSheet, accountLedger, agingReport
 
 const router = Router();
 
+// Reject invalid explicitly supplied dates instead of silently widening reports.
+router.use("/reports", (req, res, next) => {
+  for (const key of ["asOf", "from", "to"]) {
+    const value = req.query[key];
+    if (value === undefined || value === "") continue;
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) { res.status(400).json({ error: "تاريخ تقرير غير صحيح" }); return; }
+    const date = new Date(value + "T00:00:00Z");
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) { res.status(400).json({ error: "تاريخ تقرير غير صحيح" }); return; }
+  }
+  const { from, to } = req.query;
+  if (typeof from === "string" && typeof to === "string" && from && to && from > to) { res.status(400).json({ error: "تاريخ البداية بعد تاريخ النهاية" }); return; }
+  next();
+});
+
 const asOfParam = (v: unknown): string | undefined => {
   const s = typeof v === "string" ? v.trim() : "";
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined;
