@@ -56,6 +56,9 @@ function readProbes(tenantId: number): Array<[string, string]> {
     ["GET", "/contracts"],
     ["GET", "/units"],
     ["GET", "/bank-accounts"],
+    ["GET", "/cash-fund"],
+    ["GET", "/cash-fund/transactions"],
+    ["GET", "/ledger/reconcile"],
     ["GET", "/transfers"],
     ["GET", "/rent-charges"],
     ["GET", "/reports/trial-balance"],
@@ -201,6 +204,42 @@ async function main(): Promise<void> {
     const label = path === "/receipt-vouchers" ? `${path} (${(body as { paymentMethod: string }).paymentMethod})` : path;
     console.log(`  ${ok ? "✓" : fatal ? "✗" : "~"} ${method} ${label} → HTTP ${res.status}  ${text.slice(0, ok ? 60 : 150)}`);
   }
+
+  // Strict isolated HTTP transfer regression: both projections must move and reverse.
+  const req = async (method: string, path: string, body?: unknown) => fetch(BASE + path, {
+    method, headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const read = async (path: string) => {
+    const response = await req("GET", path);
+    if (!response.ok) throw new Error("GET " + path + ": " + response.status);
+    return response.json();
+  };
+  const check = (ok: boolean, name: string) => { if (!ok) failures++; console.log((ok ? "✓ " : "✗ ") + name); };
+  const bankRes = await req("POST", "/bank-accounts", { bankName: "ACC03 test", accountNumber: "QA-" + Date.now(), accountName: "QA", currency: "ILS" });
+  if (!bankRes.ok) throw new Error("bank fixture failed: " + bankRes.status);
+  const bank = await bankRes.json();
+  const accounts = await read("/ledger/accounts") as Array<{ id: number; kind: string; name: string }>;
+  const cash = accounts.find(a => a.kind === "cash");
+  const mirror = accounts.find(a => a.name === "ACC03 test — QA");
+  const nonMoney = accounts.find(a => a.kind == null);
+  if (!cash || !mirror || !nonMoney) throw new Error("missing transfer fixtures");
+  const initial = Number((await read("/cash-fund")).balanceILS);
+  const transferBody = { fromAccountId: cash.id, toAccountId: mirror.id, amountILS: 17.25, txnDate: fx.today };
+  check((await req("POST", "/transfers", { ...transferBody, toAccountId: nonMoney.id })).status === 400, "reject non-money account");
+  const transferRes = await req("POST", "/transfers", transferBody);
+  if (transferRes.status !== 201) throw new Error("transfer fixture failed: " + transferRes.status);
+  const transfer = await transferRes.json();
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  check(near(Number((await read("/cash-fund")).balanceILS), initial - 17.25), "cash projection after transfer");
+  check(near(Number((await read("/bank-accounts/" + bank.id)).balanceILS), 17.25), "bank detail projection after transfer");
+  const history = await read("/cash-fund/transactions") as Array<{ referenceType: string; referenceId: number; debit: number; balance: number }>;
+  check(history.some(h => h.referenceType === "transfer" && h.referenceId === transfer.id && near(h.debit, 17.25)), "cash history contains transfer");
+  check(near(history[history.length - 1]?.balance ?? 0, initial - 17.25), "cash history closing balance");
+  const deletes = await Promise.all([req("DELETE", "/transfers/" + transfer.id), req("DELETE", "/transfers/" + transfer.id)]);
+  check(deletes.map(d => d.status).sort().join(",") === "204,404", "concurrent deletion reverses once");
+  check(near(Number((await read("/cash-fund")).balanceILS), initial), "cash restored after deletion");
+  check(near(Number((await read("/bank-accounts/" + bank.id)).balanceILS), 0), "bank restored after deletion");
 
   console.log(`\n${failures === 0 ? "✓ all probes acceptable" : `✗ ${failures} probe(s) failing`}`);
   server.close();
