@@ -128,8 +128,12 @@ export default function Tenants() {
               { label: "طباعة القائمة", onClick: printList },
               { label: "الأرصدة المستحقة", onClick: printOutstanding },
             ]}
-            exportSpec={{ filename: "tenants", headers: ["الاسم","النوع","الهاتف","البريد","رقم الهوية","إجمالي المقبوضات (شيكل)","المستحق عليه (شيكل)"],
-              getRows: () => filtered.map((t: any) => [t.name, t.type, t.phone ?? "", t.email ?? "", t.idNumber ?? "", Number(t.balance), Number(t.amountDueILS ?? 0)]) }}
+            exportSpec={{ label: "قائمة المستأجرين", filename: "tenants", headers: ["الاسم","النوع","الهاتف","البريد","رقم الهوية","إجمالي المقبوضات (شيكل)","المستحق عليه (شيكل)"],
+              getRows: () => filtered.map((t: any) => [t.name, t.type === "company" ? "شركة" : "فرد", t.phone ?? "", t.email ?? "", t.idNumber ?? "", Number(t.balance), Number(t.amountDueILS ?? 0)]) }}
+            exportSpecs={[{ label: "الأرصدة المستحقة", filename: "tenant-outstanding", headers: ["الاسم","النوع","الهاتف","المستحق عليه (شيكل)"], getRows: () => {
+              const owing = (tenants as any[]).filter(t => Number(t.amountDueILS ?? 0) > 0);
+              return [...owing.map(t => [t.name, t.type === "company" ? "شركة" : "فرد", t.phone ?? "", Number(t.amountDueILS ?? 0)]), ["الإجمالي", null, null, owing.reduce((sum,t)=>sum+Number(t.amountDueILS ?? 0),0)]];
+            }}]}
           />
           <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة مستأجر</Button>
         </div>

@@ -40,6 +40,10 @@ URL.revokeObjectURL = () => {};
 downloadCsv('report', headers, rows);
 assert.equal(filename, 'report.csv');
 writeFileSync(join(dir, 'report.csv'), new Uint8Array(await captured.arrayBuffer()));
+const extra = ['＝1+1','＋1','－1','＠SUM(A1:A2)','\ttext','\rtext','\ntext',' \uFEFF=1'];
+downloadCsv('formula-prefixes', ['value'], extra.map(v=>[v]));
+writeFileSync(join(dir, 'formula-prefixes.csv'), new Uint8Array(await captured.arrayBuffer()));
+writeFileSync(join(dir, 'formula-prefixes.xlsx'), buildXlsx(['value'], extra.map(v=>[v])));
 downloadCsv('plain', headers, rows, { bom: false });
 writeFileSync(join(dir, 'plain.csv'), new Uint8Array(await captured.arrayBuffer()));
 """
@@ -94,6 +98,18 @@ def main():
         for row in rows[1:6]:
             assert row[3].startswith("'")
         assert rows[6][3] == "  عادي  "
+        extra = ["＝1+1", "＋1", "－1", "＠SUM(A1:A2)", "\ttext", "\rtext", "\ntext", " \ufeff=1"]
+        with (path / "formula-prefixes.csv").open(encoding="utf-8-sig", newline="") as file:
+            assert list(csv.reader(file))[1:] == [["'" + value] for value in extra]
+        extra_book = load_workbook(path / "formula-prefixes.xlsx")
+        try:
+            # XML parsers normalize literal CR to LF; formula text must never become executable.
+            for index, value in enumerate(extra, 2):
+                cell = extra_book.active.cell(index, 1)
+                assert cell.data_type == "s"
+                assert cell.value == value.replace("\r", "\n")
+        finally:
+            extra_book.close()
     print("PASS: independent XLSX/CSV validation (RTL, types, references, formulas, encoding, limits)")
 
 if __name__ == "__main__":
