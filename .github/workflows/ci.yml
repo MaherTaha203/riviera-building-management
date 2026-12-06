@@ -150,8 +150,14 @@ jobs:
   #
   # It needs one repository secret: PRODUCTION_DATABASE_URL (Settings →
   # Secrets and variables → Actions, inside the `production` environment).
-  # Without it the job SKIPS instead of failing, so the pipeline does not turn
-  # red before the secret is added — the skip is visible in the run summary.
+  # Without it the job FAILS. It used to skip so the pipeline would not go red
+  # before the secret existed, and the first run after the merge showed why that
+  # was wrong: every database step reported `skipped`, the job reported success,
+  # and the only sign that production had not been migrated at all was six grey
+  # steps inside a green tick. A deploy gate that passes without doing its work
+  # is worse than no gate. The secret exists now, so absence means something
+  # broke — say so loudly.
+  #
   # Scoping it to a GitHub environment also lets you require an approval before
   # production is touched.
   migrate-production:
@@ -177,36 +183,35 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Check the secret is configured
-        id: guard
+      - name: Require the production secret
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
         run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "### Migrations NOT applied" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Migrations NOT applied — secret missing" >> "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "The \`PRODUCTION_DATABASE_URL\` secret is not set, so this job skipped applying migrations to production. Add it under Settings → Secrets and variables → Actions (environment \`production\`)." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "\`PRODUCTION_DATABASE_URL\` is not set for the \`production\` environment, so production could not be migrated. Add it under Settings → Secrets and variables → Actions." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::PRODUCTION_DATABASE_URL is not set — refusing to report success without migrating production."
+            exit 1
           fi
 
       - name: Install dependencies
-        if: steps.guard.outputs.configured == 'true'
         run: pnpm install --frozen-lockfile
 
-      # Read-only: prints which migrations production is missing before any DDL
-      # runs, so the run log records what this job was about to change. It exits
-      # non-zero precisely when there IS something to apply, which is the normal
-      # case here — hence `|| true`. The real gate is the check AFTER migrating.
-      - name: Plan (migrations production is missing)
-        if: steps.guard.outputs.configured == 'true'
+      # Preflight, read-only. Prints the migrations about to be applied, so the
+      # run log records what this job was going to change, and REFUSES to go on
+      # when applying would be unsafe: when the connection sees no migration
+      # bookkeeping on a database that already holds application tables (the
+      # wrong role or the wrong database — drizzle-kit would replay 0000's
+      # CREATE TABLEs over live data), or when the database carries migrations
+      # this commit's journal does not have. Pending migrations are the normal
+      # case here and pass.
+      - name: Preflight (what will be applied, and is it safe to apply)
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
-        run: pnpm --filter @workspace/scripts run check:schema || true
+        run: pnpm --filter @workspace/scripts run check:schema -- --preflight
 
       - name: Apply migrations to production
-        if: steps.guard.outputs.configured == 'true'
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
         run: pnpm --filter @workspace/db run migrate
@@ -215,7 +220,6 @@ jobs:
       # If they do not, this job fails loudly rather than leaving a half-migrated
       # database to be discovered by a user.
       - name: Verify production schema matches the journal
-        if: steps.guard.outputs.configured == 'true'
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
         run: pnpm --filter @workspace/scripts run check:schema
@@ -224,13 +228,11 @@ jobs:
       # them, so provisioning them here keeps a fresh migration from leaving the
       # ledger unable to accept its first entry.
       - name: Provision system accounts
-        if: steps.guard.outputs.configured == 'true'
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
         run: pnpm --filter @workspace/scripts run provision:accounts -- --apply
 
       - name: Summary
-        if: steps.guard.outputs.configured == 'true'
         run: |
           echo "### Production migrations applied" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
