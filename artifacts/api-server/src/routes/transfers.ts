@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, transfersTable, accountsTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { validateBody } from "../lib/validate";
@@ -39,15 +39,11 @@ router.post("/transfers", authMiddleware, validateBody(CreateTransferBody), asyn
     res.status(400).json({ error: "أدخل مبلغاً أكبر من صفر" });
     return;
   }
-  // Both accounts must exist (the FK enforces it too; this gives a clean 400).
-  const accs = await db.select({ id: accountsTable.id }).from(accountsTable);
-  const ids = new Set(accs.map(a => a.id));
-  if (!ids.has(Number(fromAccountId)) || !ids.has(Number(toAccountId))) {
-    res.status(400).json({ error: "حساب غير موجود" });
-    return;
-  }
-
   const created = await db.transaction(async (tx) => {
+    const accs = await tx.select().from(accountsTable)
+      .where(inArray(accountsTable.id, [Number(fromAccountId), Number(toAccountId)]))
+      .orderBy(accountsTable.id).for("share");
+    if (accs.length !== 2 || accs.some(a => !a.isActive || (a.kind !== "cash" && a.kind !== "bank"))) return null;
     const [inserted] = await tx.insert(transfersTable).values({
       fromAccountId: Number(fromAccountId), toAccountId: Number(toAccountId),
       amountILS: String(amountILS), txnDate, reference: reference ?? null, notes: notes ?? null,
@@ -58,9 +54,10 @@ router.post("/transfers", authMiddleware, validateBody(CreateTransferBody), asyn
       amountILS: Number(inserted.amountILS), txnDate: inserted.txnDate,
       reference: inserted.reference, createdBy: user.userId,
     });
+    await logAction(user, "CREATE", "transfer", inserted.id, undefined, tx);
     return inserted;
   });
-  await logAction(user, "CREATE", "transfer", created.id);
+  if (!created) { res.status(400).json({ error: "اختر حسابين نقديين أو بنكيين نشطين" }); return; }
   const names = await accountNames();
   res.status(201).json(shape(created, names));
 });
@@ -70,14 +67,14 @@ router.delete("/transfers/:id", authMiddleware, async (req, res): Promise<void> 
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const existing = await db.transaction(async (tx) => {
-    const [row] = await tx.select().from(transfersTable).where(eq(transfersTable.id, id));
+    const [row] = await tx.select().from(transfersTable).where(eq(transfersTable.id, id)).for("update");
     if (!row) return null;
     await setTransferLedgerEffect(tx, id, null); // reverse the debit/credit pair
     await tx.delete(transfersTable).where(eq(transfersTable.id, id));
+    await logAction(user, "DELETE", "transfer", row.id, undefined, tx);
     return row;
   });
   if (!existing) { res.status(404).json({ error: "Not found" }); return; }
-  await logAction(user, "DELETE", "transfer", existing.id);
   res.sendStatus(204);
 });
 
