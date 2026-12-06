@@ -32,9 +32,9 @@ router.post("/bank-accounts", authMiddleware, validateBody(CreateBankAccountBody
   const account = await db.transaction(async (tx) => {
     const [created] = await tx.insert(bankAccountsTable).values({ bankName, accountNumber, accountName, currency, notes: notes ?? null }).returning();
     await mirrorBankAccount(tx, created);
+    await logAction(user, "CREATE", "bank_account", created.id, undefined, tx);
     return created;
   });
-  await logAction(user, "CREATE", "bank_account", account.id);
   res.status(201).json({ ...account, balanceILS: Number(account.balanceILS) });
 });
 
@@ -42,7 +42,8 @@ router.get("/bank-accounts/:id", authMiddleware, async (req, res): Promise<void>
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const [a] = await db.select().from(bankAccountsTable).where(eq(bankAccountsTable.id, id));
   if (!a) { res.status(404).json({ error: "Not found" }); return; }
-  res.json({ ...a, balanceILS: Number(a.balanceILS) });
+  const balances = await resolveBankBalances(db, [a]);
+  res.json({ ...a, balanceILS: balances.get(a.id) ?? Number(a.balanceILS) });
 });
 
 router.patch("/bank-accounts/:id", authMiddleware, validateBody(UpdateBankAccountBody), async (req, res): Promise<void> => {
@@ -55,10 +56,17 @@ router.patch("/bank-accounts/:id", authMiddleware, validateBody(UpdateBankAccoun
   if (accountName != null) updates.accountName = accountName;
   if (currency != null) updates.currency = currency;
   if (notes !== undefined) updates.notes = notes;
-  const [a] = await db.update(bankAccountsTable).set(updates).where(eq(bankAccountsTable.id, id)).returning();
+  const a = await db.transaction(async tx => {
+    const [updated] = await tx.update(bankAccountsTable).set(updates).where(eq(bankAccountsTable.id, id)).returning();
+    if (!updated) return null;
+    const mirror = await mirrorBankAccount(tx, updated);
+    await tx.update(accountsTable).set({ name: updated.bankName + " — " + updated.accountName, currency: updated.currency }).where(eq(accountsTable.id, mirror.id));
+    await logAction(user, "UPDATE", "bank_account", updated.id, undefined, tx);
+    return updated;
+  });
   if (!a) { res.status(404).json({ error: "Not found" }); return; }
-  await logAction(user, "UPDATE", "bank_account", a.id);
-  res.json({ ...a, balanceILS: Number(a.balanceILS) });
+  const balances = await resolveBankBalances(db, [a]);
+  res.json({ ...a, balanceILS: balances.get(a.id) ?? Number(a.balanceILS) });
 });
 
 router.delete("/bank-accounts/:id", authMiddleware, async (req, res): Promise<void> => {
@@ -86,6 +94,7 @@ router.delete("/bank-accounts/:id", authMiddleware, async (req, res): Promise<vo
       await tx.delete(accountsTable).where(eq(accountsTable.id, mirror.id));
     }
     const [a] = await tx.delete(bankAccountsTable).where(eq(bankAccountsTable.id, id)).returning();
+    if (a) await logAction(user, "DELETE", "bank_account", a.id, undefined, tx);
     return { deleted: a ?? null };
   });
 
@@ -97,7 +106,6 @@ router.delete("/bank-accounts/:id", authMiddleware, async (req, res): Promise<vo
     return;
   }
   if (!result.deleted) { res.status(404).json({ error: "Not found" }); return; }
-  await logAction(user, "DELETE", "bank_account", result.deleted.id);
   res.sendStatus(204);
 });
 
