@@ -496,17 +496,17 @@ export default function Contracts() {
 
       {/* Contract Attachments */}
       <Dialog open={attachContract !== null} onOpenChange={o => { if (!o) setAttachContract(null); }}>
-        <DialogContent className="sm:max-w-lg" dir="rtl">
-          <DialogHeader>
+        <DialogContent className="sm:max-w-lg flex flex-col overflow-hidden" dir="rtl">
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7">
             <DialogTitle className="flex items-center gap-2">
               <Paperclip size={18} />مرفقات العقد {attachContract?.contractNumber}
             </DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
+          <div className="min-h-0 overflow-y-auto space-y-2.5 py-1 px-1">
             <div>
-              <Label>رفع مرفق (PDF أو JPG أو PNG)</Label>
+              <Label htmlFor="contract-attachment">رفع مرفق (PDF أو JPG أو PNG)</Label>
               <Input
-                ref={fileInputRef}
+                id="contract-attachment" ref={fileInputRef}
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png"
                 onChange={handleAttachUpload}
@@ -540,7 +540,7 @@ export default function Contracts() {
               )}
             </div>
           </div>
-          <DialogFooter className="flex-row-reverse">
+          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse">
             <Button variant="outline" onClick={() => setAttachContract(null)}>إغلاق</Button>
           </DialogFooter>
         </DialogContent>
