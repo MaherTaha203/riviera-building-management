@@ -1,3 +1,4 @@
+import { openStoredDocument } from "@/lib/safe-document";
 import { useMemo, useState, useRef } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { FilterBar } from "@/components/FilterBar";
@@ -122,11 +123,7 @@ export default function Documents() {
 
   const handleView = (doc: any) => {
     if (!doc.fileUrl) return;
-    const w = window.open();
-    if (w) {
-      w.document.write(`<html><body style="margin:0"><iframe src="${doc.fileUrl}" style="width:100%;height:100vh;border:none"></iframe></body></html>`);
-      w.document.close();
-    }
+    if (!openStoredDocument(doc.fileUrl, doc.name)) toast({ title: "نوع الملف غير مدعوم أو غير آمن", variant: "destructive" });
   };
 
   if (isLoading) return <div className="p-8 text-center animate-pulse text-muted-foreground">جاري التحميل...</div>;
