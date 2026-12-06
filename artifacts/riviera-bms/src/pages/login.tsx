@@ -205,7 +205,7 @@ export default function Login() {
               </div>
 
               <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
                   {/* Username */}
                   <FormField
                     control={form.control}
@@ -284,7 +284,7 @@ export default function Login() {
                     type="submit"
                     disabled={loginMutation.isPending}
                     className={cn(
-                      "mt-1 h-14 w-full rounded-2xl bg-[#22A277] text-base font-semibold text-white",
+                      "mt-1 h-11 w-full rounded-[6px] bg-[#22A277] text-base font-semibold text-white",
                       "shadow-[0_12px_30px_rgba(75,76,192,0.24)] transition-all duration-300",
                       "hover:-translate-y-0.5 hover:bg-[#5FC091] hover:text-[#0F3D2A] hover:shadow-[0_16px_36px_rgba(95,192,145,0.32)]",
                       "motion-reduce:hover:translate-y-0"
