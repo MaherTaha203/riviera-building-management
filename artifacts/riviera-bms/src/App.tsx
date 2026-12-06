@@ -6,6 +6,7 @@ import { PrintProvider } from "@/lib/print";
 import { Suspense, lazy, useEffect } from "react";
 import { getToken } from "./lib/auth";
 import NotFound from "@/pages/not-found";
+import { prefetchLimit, startRoutePrefetch, type ConnectionHints } from "./lib/route-prefetch";
 
 // Components (eager — app shell + first paint)
 import AppLayout from "@/components/layout/AppLayout";
@@ -33,9 +34,7 @@ const LedgerAudit = lazy(() => import("@/pages/ledger-audit"));
 const FinancialPeriods = lazy(() => import("@/pages/financial-periods"));
 const Settings = lazy(() => import("@/pages/settings"));
 
-// After the shell is up, warm every route chunk during idle time so navigating
-// to a page for the first time is instant (no on-demand chunk download). Only
-// mounted inside the authed layout, so it never runs on the login screen.
+// Prefetch only common destinations, sequentially during idle time.
 const routeImporters: Array<() => Promise<unknown>> = [
   () => import("@/pages/units"),
   () => import("@/pages/tenants"),
@@ -60,19 +59,16 @@ const routeImporters: Array<() => Promise<unknown>> = [
 
 function RoutePrefetcher() {
   useEffect(() => {
-    let i = 0;
-    // Prefetch one chunk per idle slice so the burst never competes with the
-    // current page's data fetches.
-    const step = () => {
-      if (i >= routeImporters.length) return;
-      routeImporters[i++]().catch(() => {});
-      schedule();
-    };
-    const schedule = () => {
-      if (typeof requestIdleCallback === "function") requestIdleCallback(step, { timeout: 2000 });
-      else setTimeout(step, 200);
-    };
-    schedule();
+    const hints = () => (navigator as Navigator & { connection?: ConnectionHints }).connection;
+    const mobile = window.matchMedia("(max-width: 767px)").matches;
+    return startRoutePrefetch(routeImporters, prefetchLimit(mobile,hints()), callback => {
+      if (typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function") {
+        const id=requestIdleCallback(callback);
+        return () => cancelIdleCallback(id);
+      }
+      const id=setTimeout(callback,1200);
+      return () => clearTimeout(id);
+    }, () => document.visibilityState === "visible" && prefetchLimit(mobile,hints()) > 0);
   }, []);
   return null;
 }

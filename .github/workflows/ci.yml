@@ -42,6 +42,9 @@ jobs:
       - name: Performance budget (frontend bundle)
         run: node scripts/perf-budget.mjs
 
+      - name: Bounded route prefetch regression
+        run: node --experimental-strip-types scripts/test-prefetch.mjs
+
   # Phase 1 — ledger integrity guard. Applies the versioned migrations to a
   # throwaway Postgres, drives receipts/payments/cheques through the real ledger
   # bridges and asserts every projected balance (smoke:ledger), then runs the
@@ -129,6 +132,9 @@ jobs:
         env:
           SESSION_SECRET: ci-endpoint-probe-secret
         run: pnpm --filter @workspace/api-server run smoke:endpoints
+
+      - name: Read-list parity and query-count benchmark (isolated)
+        run: pnpm --filter @workspace/api-server exec tsx src/smoke/listPerformanceSmoke.ts
 
   # -------------------------------------------------------------------------
   # Apply the versioned migrations to PRODUCTION, on a push to main only.
