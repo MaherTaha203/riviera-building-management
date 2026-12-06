@@ -44,8 +44,9 @@ export interface TrialBalance {
  * Per-account movement aggregate up to `asOf` (inclusive), in the storage
  * convention: credit = Σ amount of 'credit' movements, debit = Σ 'debit'.
  */
-async function movementAggByAccount(exec: Exec, range: { from?: string; to?: string } = {}): Promise<Map<number, { credit: number; debit: number }>> {
+async function movementAggByAccount(exec: Exec, range: { from?: string; to?: string; excludeClosing?: boolean } = {}): Promise<Map<number, { credit: number; debit: number }>> {
   const conds = [eq(financialMovementsTable.status, "posted")];
+  if (range.excludeClosing) conds.push(ne(financialMovementsTable.sourceType, "closing"));
   if (range.from) conds.push(gte(financialMovementsTable.txnDate, range.from));
   if (range.to) conds.push(lte(financialMovementsTable.txnDate, range.to));
   const rows = await exec
@@ -78,7 +79,7 @@ export async function standardBalances(exec: Exec = db, asOf?: string): Promise<
     const m = agg.get(a.id) ?? { credit: 0, debit: 0 };
     const fromMovements = m.credit - m.debit; // std debit-positive
     const nb = accountNormalBalance(a.type);
-    const openingContribution = (nb === "debit" ? 1 : -1) * Number(a.openingBalanceILS);
+    const openingContribution = asOf && a.openingDate && a.openingDate > asOf ? 0 : (nb === "debit" ? 1 : -1) * Number(a.openingBalanceILS);
     openingOffset += openingContribution;
     out.set(a.id, round2(fromMovements + openingContribution));
   }
@@ -143,7 +144,8 @@ export interface IncomeStatement {
  */
 export async function incomeStatement(exec: Exec = db, from?: string, to?: string): Promise<IncomeStatement> {
   const accounts = await exec.select().from(accountsTable).orderBy(accountsTable.code, accountsTable.id);
-  const agg = await movementAggByAccount(exec, { from, to });
+  // Closing transfers earnings into equity; it is not revenue or expense activity.
+  const agg = await movementAggByAccount(exec, { from, to, excludeClosing: true });
   const revenue: StatementLine[] = [];
   const expenses: StatementLine[] = [];
   let totalRevenue = 0, totalExpenses = 0;
