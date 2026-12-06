@@ -1,5 +1,4 @@
 import { Router, type IRouter } from "express";
-import { blockViewerWrites } from "../lib/auth";
 import healthRouter from "./health";
 import authRouter from "./auth";
 import dashboardRouter from "./dashboard";
@@ -24,8 +23,7 @@ import noticesRouter from "./notices";
 
 const router: IRouter = Router();
 
-// Read-only enforcement for `viewer` accounts (before any write route runs).
-router.use(blockViewerWrites);
+// Every protected route authenticates against the current database role.
 
 router.use(healthRouter);
 router.use(authRouter);
