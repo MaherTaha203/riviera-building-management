@@ -6,9 +6,10 @@ export async function logAction(
   action: string,
   entityType: string,
   entityId?: number,
-  details?: string
+  details?: string,
+  tx: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0] = db,
 ): Promise<void> {
-  await db.insert(auditLogTable).values({
+  await tx.insert(auditLogTable).values({
     action,
     entityType,
     entityId: entityId ?? null,
