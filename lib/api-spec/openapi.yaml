@@ -1395,7 +1395,7 @@ paths:
           in: query
           required: false
           schema: { type: string }
-          description: Age receivables as of this date (YYYY-MM-DD); omit for today.
+          description: Current allocation state, aged at today (UTC). Other dates require allocation history.
       responses:
         "200":
           description: Receivables aging (per-tenant buckets + totals)
@@ -1403,6 +1403,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgingReport"
+        "422":
+          description: Historical allocation evidence unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string }
 
   /notices:
     get:
@@ -3087,6 +3096,16 @@ components:
         asOf:
           type: string
           nullable: true
+        receivableNote:
+          type: string
+          description: For dated statements, totals use the net receivable control balance.
+        receivableSplit:
+          type: object
+          required: [grossReceivableILS, tenantAdvancesILS, controlBalanceILS]
+          properties:
+            grossReceivableILS: { type: number }
+            tenantAdvancesILS: { type: number }
+            controlBalanceILS: { type: number }
         assets:
           type: array
           items:

@@ -44,8 +44,9 @@ export interface TrialBalance {
  * Per-account movement aggregate up to `asOf` (inclusive), in the storage
  * convention: credit = Σ amount of 'credit' movements, debit = Σ 'debit'.
  */
-async function movementAggByAccount(exec: Exec, range: { from?: string; to?: string } = {}): Promise<Map<number, { credit: number; debit: number }>> {
+async function movementAggByAccount(exec: Exec, range: { from?: string; to?: string; excludeClosing?: boolean } = {}): Promise<Map<number, { credit: number; debit: number }>> {
   const conds = [eq(financialMovementsTable.status, "posted")];
+  if (range.excludeClosing) conds.push(ne(financialMovementsTable.sourceType, "closing"));
   if (range.from) conds.push(gte(financialMovementsTable.txnDate, range.from));
   if (range.to) conds.push(lte(financialMovementsTable.txnDate, range.to));
   const rows = await exec
@@ -60,6 +61,11 @@ async function movementAggByAccount(exec: Exec, range: { from?: string; to?: str
   const map = new Map<number, { credit: number; debit: number }>();
   for (const r of rows) map.set(r.accountId, { credit: Number(r.credit), debit: Number(r.debit) });
   return map;
+}
+
+function signedOpening(account: typeof accountsTable.$inferSelect): number {
+  const sign = accountNormalBalance(account.type) === "debit" ? 1 : -1;
+  return sign * Number(account.openingBalanceILS);
 }
 
 /**
@@ -77,8 +83,7 @@ export async function standardBalances(exec: Exec = db, asOf?: string): Promise<
     if (a.code === SYSTEM_ACCOUNTS.OPENING_EQUITY) equityId = a.id;
     const m = agg.get(a.id) ?? { credit: 0, debit: 0 };
     const fromMovements = m.credit - m.debit; // std debit-positive
-    const nb = accountNormalBalance(a.type);
-    const openingContribution = (nb === "debit" ? 1 : -1) * Number(a.openingBalanceILS);
+    const openingContribution = asOf && a.openingDate && a.openingDate > asOf ? 0 : signedOpening(a);
     openingOffset += openingContribution;
     out.set(a.id, round2(fromMovements + openingContribution));
   }
@@ -143,7 +148,8 @@ export interface IncomeStatement {
  */
 export async function incomeStatement(exec: Exec = db, from?: string, to?: string): Promise<IncomeStatement> {
   const accounts = await exec.select().from(accountsTable).orderBy(accountsTable.code, accountsTable.id);
-  const agg = await movementAggByAccount(exec, { from, to });
+  // Closing transfers earnings into equity; it is not revenue or expense activity.
+  const agg = await movementAggByAccount(exec, { from, to, excludeClosing: true });
   const revenue: StatementLine[] = [];
   const expenses: StatementLine[] = [];
   let totalRevenue = 0, totalExpenses = 0;
@@ -181,6 +187,7 @@ export interface BalanceSheet {
   netIncome: number;            // current earnings not yet closed to equity
   totalLiabilitiesAndEquity: number;
   balanced: boolean;
+  receivableNote?: string;
   /** Set when the tenant receivable was reclassified; see reclassifyReceivable. */
   receivableSplit?: { grossReceivableILS: number; tenantAdvancesILS: number; controlBalanceILS: number };
 }
@@ -213,16 +220,13 @@ export interface BalanceSheet {
  * Nothing is re-posted: the ledger is untouched and remains the record. Only
  * the presentation stops offsetting an asset against a liability.
  */
-async function reclassifyReceivable(exec: Exec, asOf: string | undefined, controlBalance: number): Promise<{ asset: number; liability: number }> {
+async function reclassifyReceivable(exec: Exec, controlBalance: number): Promise<{ asset: number; liability: number }> {
   const [row] = await exec
     .select({
       due: sql<string>`coalesce(sum(${rentChargesTable.amountILS} - ${rentChargesTable.allocatedILS}), 0)`,
     })
     .from(rentChargesTable)
-    .where(and(
-      ne(rentChargesTable.status, "cancelled"),
-      ...(asOf ? [lte(rentChargesTable.dueDate, asOf)] : []),
-    ));
+    .where(ne(rentChargesTable.status, "cancelled"));
   const asset = round2(Number(row?.due ?? 0));
   return { asset, liability: round2(asset - controlBalance) };
 }
@@ -242,6 +246,7 @@ export async function balanceSheet(exec: Exec = db, asOf?: string): Promise<Bala
   const liabilities: StatementLine[] = [];
   const equity: StatementLine[] = [];
   let totalAssets = 0, totalLiabilities = 0, totalEquity = 0, netIncome = 0;
+  let receivableNote: string | undefined;
   let receivableSplit: BalanceSheet["receivableSplit"];
   for (const a of accounts) {
     const b = balances.get(a.id) ?? 0;
@@ -249,7 +254,20 @@ export async function balanceSheet(exec: Exec = db, asOf?: string): Promise<Bala
       // The tenant receivable is split into its asset and liability halves
       // rather than shown netted; see reclassifyReceivable.
       if (a.code === SYSTEM_ACCOUNTS.RECEIVABLE) {
-        const split = await reclassifyReceivable(exec, asOf, b);
+        if (asOf) {
+          // The control is dated. FIFO links are mutable and can be deleted.
+          receivableNote = "تعرض هذه الميزانية صافي حساب ذمم المستأجرين في تاريخ التقرير. سجل التخصيص لا يثبت الفصل التاريخي بين إجمالي الذمم والدفعات المقدمة، ولذلك تظهر مجاميع الأصول والخصوم على أساس الصافي.";
+          const line = { accountId: a.id, code: a.code, name: "صافي حساب ذمم المستأجرين", amount: Math.abs(b) };
+          if (b > 0) {
+            assets.push(line);
+            totalAssets = round2(totalAssets + b);
+          } else if (b < 0) {
+            liabilities.push(line);
+            totalLiabilities = round2(totalLiabilities - b);
+          }
+          continue;
+        }
+        const split = await reclassifyReceivable(exec, b);
         receivableSplit = { grossReceivableILS: split.asset, tenantAdvancesILS: split.liability, controlBalanceILS: round2(b) };
         if (Math.abs(split.asset) >= 0.005) {
           assets.push({ accountId: a.id, code: a.code, name: a.name, amount: split.asset });
@@ -286,7 +304,7 @@ export async function balanceSheet(exec: Exec = db, asOf?: string): Promise<Bala
     totalAssets, totalLiabilities, totalEquity, netIncome,
     totalLiabilitiesAndEquity,
     balanced: Math.abs(totalAssets - totalLiabilitiesAndEquity) < 0.005,
-    receivableSplit,
+    receivableSplit, receivableNote,
   };
 }
 
@@ -336,8 +354,26 @@ export async function accountLedger(
 
   // Opening balance = documented opening (on its normal side) + signed sum of
   // everything strictly before the window.
-  const nbSign = accountNormalBalance(acc.type) === "debit" ? 1 : -1;
-  let opening = nbSign * Number(acc.openingBalanceILS);
+  // Equity 3900 mirrors each documented opening, including its effective date.
+  const isOpeningEquity = acc.code === SYSTEM_ACCOUNTS.OPENING_EQUITY;
+  const openingAccounts = isOpeningEquity
+    ? await exec.select().from(accountsTable).where(ne(accountsTable.id, acc.id))
+    : [acc];
+  let opening = 0;
+  const datedOpenings: AccountLedgerEntry[] = [];
+  for (const account of openingAccounts) {
+    const amount = signedOpening(account) * (isOpeningEquity ? -1 : 1);
+    if (!amount || (to && account.openingDate && account.openingDate > to)) continue;
+    if (!account.openingDate || (from && account.openingDate < from)) {
+      opening += amount;
+    } else {
+      datedOpenings.push({
+        id: -account.id, txnDate: account.openingDate, sourceType: "documented_opening",
+        sourceId: account.id, entryId: null, reference: account.openingSource, reason: account.name,
+        status: "documented", debit: Math.max(0, amount), credit: Math.max(0, -amount), balance: 0,
+      });
+    }
+  }
   if (from) {
     const [pre] = await exec
       .select({
@@ -368,13 +404,19 @@ export async function accountLedger(
   const entries: AccountLedgerEntry[] = rows.map((m) => {
     const isCredit = m.direction === "credit";
     const amt = Number(m.amountILS);
-    balance = round2(balance + (isCredit ? amt : -amt));
     return {
       id: m.id, txnDate: m.txnDate, sourceType: m.sourceType, sourceId: m.sourceId,
       entryId: m.entryId, reference: m.reference, reason: m.reason, status: m.status,
       debit: isCredit ? amt : 0, credit: isCredit ? 0 : amt, balance,
     };
   });
+
+  entries.push(...datedOpenings);
+  entries.sort((a, b) => a.txnDate.localeCompare(b.txnDate) || a.id - b.id);
+  for (const entry of entries) {
+    balance = round2(balance + entry.debit - entry.credit);
+    entry.balance = balance;
+  }
 
   return {
     accountId: acc.id, code: acc.code, name: acc.name, type: acc.type,
@@ -415,7 +457,10 @@ const emptyBuckets = (): AgingBuckets => ({ current: 0, d1_30: 0, d31_60: 0, d61
  * which the ledger receivable account mirrors.
  */
 export async function agingReport(exec: Exec = db, asOf?: string): Promise<AgingReport> {
-  const on = asOf ?? new Date().toISOString().slice(0, 10);
+  const on = new Date().toISOString().slice(0, 10);
+  if (asOf && asOf !== on) {
+    throw Object.assign(new Error("لا يتوفر سجل كامل لتخصيص الدفعات في التاريخ المطلوب. اعرض أعمار الذمم الحالية، أو راجع صافي حساب الذمم في ميزان المراجعة بتاريخ التقرير."), { status: 422, expose: true });
+  }
   const age = sql<number>`(${on}::date - ${rentChargesTable.dueDate}::date)`;
   const outstanding = sql`(${rentChargesTable.amountILS} - ${rentChargesTable.allocatedILS})`;
   const bucket = (lo: number | null, hi: number | null) => {

@@ -10,7 +10,8 @@
 // ---------------------------------------------------------------------------
 import { db, accountsTable } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
-import { accountBalanceILS, setSourceJournalEffect, type JournalLeg } from "./ledger";
+import { standardBalances } from "./reports";
+import { setSourceJournalEffect, type JournalLeg } from "./ledger";
 import { requireSystemAccountId, SYSTEM_ACCOUNTS } from "./accounts";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -44,10 +45,11 @@ export async function computeClosing(exec: Exec, period: { id: number; endDate: 
     .select()
     .from(accountsTable)
     .where(inArray(accountsTable.type, ["income", "expense"]));
+  const balances = await standardBalances(exec, period.endDate);
   const lines: ClosingLine[] = [];
   let sumSigned = 0; // Σ of income/expense signed balances
   for (const a of accounts) {
-    const bal = round2(await accountBalanceILS(exec, a.id, { asOf: period.endDate }));
+    const bal = balances.get(a.id) ?? 0;
     if (Math.abs(bal) < 0.005) continue;
     lines.push({ accountId: a.id, code: a.code, name: a.name, type: a.type, balanceILS: bal });
     sumSigned = round2(sumSigned + bal);
@@ -89,6 +91,6 @@ export async function postClosingEntry(tx: Exec, period: { id: number; endDate: 
 }
 
 /** Reverse a period's closing entry (on reopen). Must run after status → open. */
-export async function reverseClosingEntry(tx: Exec, periodId: number): Promise<void> {
-  await setSourceJournalEffect(tx, { sourceType: "closing", sourceId: periodId }, null);
+export async function reverseClosingEntry(tx: Exec, periodId: number, createdBy: number | null = null): Promise<void> {
+  await setSourceJournalEffect(tx, { sourceType: "closing", sourceId: periodId }, null, createdBy);
 }

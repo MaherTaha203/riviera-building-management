@@ -1,3 +1,4 @@
+import { ClosedPeriodError } from "../lib/ledger";
 // ---------------------------------------------------------------------------
 // Ledger dual-write smoke (Phase 1, slice 7). Turns the manual verification of
 // slices 5 & 6 into an automated, deterministic regression guard: it drives
@@ -157,7 +158,7 @@ async function main() {
 
   // --- closed periods (slice 17): posting into a closed period is rejected ---
   console.log("\nclosed periods:");
-  await db.insert(financialPeriodsTable).values({ label: "2026-08", startDate: "2026-08-01", endDate: "2026-08-31", status: "closed" });
+  const [frozen] = await db.insert(financialPeriodsTable).values({ label: "2026-08", startDate: "2026-08-01", endDate: "2026-08-31", status: "closed" }).returning();
   let blocked = false;
   try {
     await db.transaction((tx) => syncVoucherLedger(tx, {
@@ -166,7 +167,18 @@ async function main() {
   } catch { blocked = true; }
   console.log(`  ${blocked ? "✓" : "✗"} a receipt dated inside the closed period (2026-08) is rejected`);
   if (!blocked) failures++;
-  // A date outside any period is unaffected.
+  // A prior uncovered date is protected by the later cumulative close.
+  let gapRefused = false;
+  try {
+    await db.transaction(tx => syncVoucherLedger(tx, {
+      kind: "receipt", voucherId: 9302, paymentMethod: "cash", amountILS: 100, txnDate: "2026-07-15", createdBy: USER,
+    }));
+  } catch (error) { gapRefused = error instanceof ClosedPeriodError; }
+  if (!gapRefused) throw new Error("Posting through a later closed period should fail");
+  assertEq("rejected backdated receipt preserved cash", await bal(cashAccId), 1500);
+  // This suite seeded only a status fixture. The HTTP suite tests real close/reopen postings.
+  await db.update(financialPeriodsTable).set({ status: "open" }).where(eq(financialPeriodsTable.id, frozen.id));
+  // A date outside all periods can be posted again once the later close is reopened.
   await db.transaction((tx) => syncVoucherLedger(tx, {
     kind: "receipt", voucherId: 9302, paymentMethod: "cash", amountILS: 100, txnDate: "2026-07-15", createdBy: USER,
   }));

@@ -1329,6 +1329,12 @@ export const GetBalanceSheetQueryParams = zod.object({
 
 export const GetBalanceSheetResponse = zod.object({
   "asOf": zod.string().nullish(),
+  "receivableNote": zod.string().optional().describe('For dated statements, totals use the net receivable control balance.'),
+  "receivableSplit": zod.object({
+  "grossReceivableILS": zod.number(),
+  "tenantAdvancesILS": zod.number(),
+  "controlBalanceILS": zod.number()
+}).optional(),
   "assets": zod.array(zod.object({
   "accountId": zod.number(),
   "code": zod.string().nullish(),
@@ -1388,7 +1394,7 @@ export const GetAccountLedgerResponse = zod.object({
 
 
 export const GetAgingReportQueryParams = zod.object({
-  "asOf": zod.coerce.string().optional().describe('Age receivables as of this date (YYYY-MM-DD); omit for today.')
+  "asOf": zod.coerce.string().optional().describe('Current allocation state, aged at today (UTC). Other dates require allocation history.')
 })
 
 export const GetAgingReportResponse = zod.object({

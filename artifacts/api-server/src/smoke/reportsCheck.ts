@@ -8,6 +8,7 @@ import { db, pool, accountsTable } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { syncChargeLedger } from "../lib/chargeLedger";
 import { syncVoucherLedger } from "../lib/voucherLedger";
+import { checkHistoricalReports } from "./historicalReports";
 import { trialBalance, incomeStatement, balanceSheet, agingReport } from "../lib/reports";
 import { resolveCashAccountId, SYSTEM_ACCOUNTS } from "../lib/accounts";
 
@@ -78,6 +79,7 @@ async function main() {
   }
   chk("balance sheet balances", bs.balanced);
   chk("net income folded into equity side = 900", Math.abs(bs.netIncome - 900) < 0.005);
+  await checkHistoricalReports();
   console.log(fail === 0 ? "\n✓ reports check passed" : `\n✗ reports check failed (${fail})`);
   await pool.end();
   process.exit(fail === 0 ? 0 : 1);

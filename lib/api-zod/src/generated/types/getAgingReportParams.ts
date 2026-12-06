@@ -8,7 +8,7 @@
 
 export type GetAgingReportParams = {
 /**
- * Age receivables as of this date (YYYY-MM-DD); omit for today.
+ * Current allocation state, aged at today (UTC). Other dates require allocation history.
  */
 asOf?: string;
 };

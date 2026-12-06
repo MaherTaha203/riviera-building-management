@@ -10,7 +10,7 @@ import { syncChargeLedger } from "../lib/chargeLedger";
 import { syncVoucherLedger } from "../lib/voucherLedger";
 import { accountBalanceILS } from "../lib/ledger";
 import { computeClosing, postClosingEntry, reverseClosingEntry } from "../lib/periodClose";
-import { trialBalance } from "../lib/reports";
+import { trialBalance, incomeStatement } from "../lib/reports";
 import { resolveCashAccountId, resolveSystemAccountId, SYSTEM_ACCOUNTS } from "../lib/accounts";
 
 let failures = 0;
@@ -42,8 +42,14 @@ async function main() {
   ok("preview has an entry", preview.hasEntry);
   ok("preview includes income + expense lines", preview.lines.length >= 2, `${preview.lines.length} lines`);
 
+  const incomeBefore = await incomeStatement(db, "2027-01-01", endDate);
   const retainedBefore = await accountBalanceILS(db, retainedId, { asOf: endDate });
   await db.transaction((tx) => postClosingEntry(tx, { id: 9901, endDate }, 1));
+
+  const incomeAfter = await incomeStatement(db, "2027-01-01", endDate);
+  ok("income statement revenue invariant after close", near(incomeBefore.totalRevenue, incomeAfter.totalRevenue));
+  ok("income statement expenses invariant after close", near(incomeBefore.totalExpenses, incomeAfter.totalExpenses));
+  ok("income statement net invariant after close", near(incomeBefore.netIncome, incomeAfter.netIncome));
 
   // Every income/expense account is zero as of the period end after closing.
   const ieAccounts = await db.select().from(accountsTable).where(inArray(accountsTable.type, ["income", "expense"]));
@@ -57,6 +63,8 @@ async function main() {
 
   // Reopen: reversing the closing entry restores income/expense as of end date.
   await db.transaction((tx) => reverseClosingEntry(tx, 9901));
+  const incomeReopened = await incomeStatement(db, "2027-01-01", endDate);
+  ok("income statement invariant after reopen", near(incomeBefore.totalRevenue, incomeReopened.totalRevenue) && near(incomeBefore.totalExpenses, incomeReopened.totalExpenses) && near(incomeBefore.netIncome, incomeReopened.netIncome));
   const reopened = await computeClosing(db, { id: 9901, endDate });
   ok("reversal restores income/expense (preview has entry again)", reopened.hasEntry && near(reopened.retainedEarningsDeltaILS, preview.retainedEarningsDeltaILS));
 

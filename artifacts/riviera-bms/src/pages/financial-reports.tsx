@@ -54,7 +54,7 @@ function AsOfBar({ value, onChange }: { value: string; onChange: (v: string) => 
 
 function TrialBalanceTab() {
   const [asOf, setAsOf] = useState("");
-  const { data, isLoading } = useGetTrialBalance(asOf ? { asOf } : undefined);
+  const { data, isLoading, isError } = useGetTrialBalance(asOf ? { asOf } : undefined);
   const tb = data as any;
   return (
     <Card>
@@ -72,7 +72,9 @@ function TrialBalanceTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading ? (
+              {isError ? (
+                <TableRow><TableCell colSpan={4} role="alert">تعذّر تحميل ميزان المراجعة.</TableCell></TableRow>
+              ) : isLoading ? (
                 <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-8">جارٍ التحميل…</TableCell></TableRow>
               ) : (tb?.lines ?? []).length === 0 ? (
                 <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-8">لا حركات</TableCell></TableRow>
@@ -124,7 +126,7 @@ function IncomeStatementTab() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const params = { ...(from ? { from } : {}), ...(to ? { to } : {}) };
-  const { data } = useGetIncomeStatement(Object.keys(params).length ? params : undefined);
+  const { data, isError } = useGetIncomeStatement(Object.keys(params).length ? params : undefined);
   const is = data as any;
   return (
     <Card>
@@ -135,21 +137,21 @@ function IncomeStatementTab() {
           <div className="w-40"><Label>إلى</Label><SmartDateInput value={to} onChange={setTo} className="mt-1" /></div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-5">
+      {isError || !is ? <CardContent role="status">{isError ? "تعذّر تحميل قائمة الدخل. تحقق من الفترة." : "جارٍ التحميل…"}</CardContent> : <CardContent className="space-y-5">
         <StatementSection title="الإيرادات" lines={is?.revenue ?? []} total={is?.totalRevenue ?? 0} totalLabel="إجمالي الإيرادات" />
         <StatementSection title="المصروفات" lines={is?.expenses ?? []} total={is?.totalExpenses ?? 0} totalLabel="إجمالي المصروفات" />
         <div className="flex justify-between items-center border-t-2 pt-3 font-extrabold text-lg">
           <span>صافي الدخل</span>
           <span className={Number(is?.netIncome ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"}>{money(is?.netIncome ?? 0)}</span>
         </div>
-      </CardContent>
+      </CardContent>}
     </Card>
   );
 }
 
 function BalanceSheetTab() {
   const [asOf, setAsOf] = useState("");
-  const { data } = useGetBalanceSheet(asOf ? { asOf } : undefined);
+  const { data, isError } = useGetBalanceSheet(asOf ? { asOf } : undefined);
   const bs = data as any;
   const equityLines = [...(bs?.equity ?? []), { accountId: -1, name: "صافي الدخل الجاري", amount: bs?.netIncome ?? 0 }];
   return (
@@ -158,7 +160,8 @@ function BalanceSheetTab() {
         <CardTitle className="text-base">الميزانية العمومية {bs?.balanced === false && <span className="text-rose-600 text-xs">(غير متوازنة!)</span>}</CardTitle>
         <AsOfBar value={asOf} onChange={setAsOf} />
       </CardHeader>
-      <CardContent className="grid gap-6 md:grid-cols-2">
+      {isError || !bs ? <CardContent role="status">{isError ? "تعذّر تحميل الميزانية العمومية." : "جارٍ التحميل…"}</CardContent> : <CardContent className="grid gap-6 md:grid-cols-2">
+        {bs.receivableNote && <p className="md:col-span-2 text-sm" role="note">{bs.receivableNote}</p>}
         <StatementSection title="الأصول" lines={bs?.assets ?? []} total={bs?.totalAssets ?? 0} totalLabel="إجمالي الأصول" />
         <div className="space-y-5">
           <StatementSection title="الخصوم" lines={bs?.liabilities ?? []} total={bs?.totalLiabilities ?? 0} totalLabel="إجمالي الخصوم" />
@@ -167,14 +170,14 @@ function BalanceSheetTab() {
             <span>إجمالي الخصوم وحقوق الملكية</span>{money(bs?.totalLiabilitiesAndEquity ?? 0)}
           </div>
         </div>
-      </CardContent>
+      </CardContent>}
     </Card>
   );
 }
 
 function AgingTab() {
   const [asOf, setAsOf] = useState("");
-  const { data } = useGetAgingReport(asOf ? { asOf } : undefined);
+  const { data, error } = useGetAgingReport(asOf ? { asOf } : undefined);
   const ag = data as any;
   const cols = [
     ["المستأجر", (r: any) => r.tenantName ?? `#${r.tenantId}`],
@@ -192,7 +195,9 @@ function AgingTab() {
         <AsOfBar value={asOf} onChange={setAsOf} />
       </CardHeader>
       <CardContent className="p-0">
-        <div className="overflow-x-auto">
+        {error || !ag ? <p className="p-4 text-sm" role="status">{error?.status === 422
+          ? "سجل تخصيص الدفعات لا يكفي لإثبات أعمار الذمم في التاريخ المطلوب. اختر اليوم لعرض الذمم الحالية، أو اعرض صافي حساب الذمم في ميزان المراجعة."
+          : error ? "تعذّر تحميل أعمار الذمم." : "جارٍ التحميل…"}</p> : <div className="overflow-x-auto">
           <Table>
             <TableHeader><TableRow>{cols.map((c, i) => <TableHead key={i} className={i === 0 ? "" : "text-end"}>{c[0]}</TableHead>)}</TableRow></TableHeader>
             <TableBody>
@@ -209,7 +214,7 @@ function AgingTab() {
               )}
             </TableBody>
           </Table>
-        </div>
+        </div>}
       </CardContent>
     </Card>
   );
@@ -218,7 +223,7 @@ function AgingTab() {
 function AccountLedgerTab() {
   const { data: accounts = [] } = useListLedgerAccounts();
   const [accountId, setAccountId] = useState("");
-  const { data } = useGetAccountLedger({ accountId: Number(accountId) }, { query: { enabled: !!accountId } } as any);
+  const { data, isError } = useGetAccountLedger({ accountId: Number(accountId) }, { query: { enabled: !!accountId } } as any);
   const led = data as any;
   const options = (accounts as any[]).map((a) => ({ value: String(a.id), label: `${a.code ? a.code + " — " : ""}${a.name}` }));
   return (
@@ -230,7 +235,7 @@ function AccountLedgerTab() {
       <CardContent className="p-0">
         {!accountId ? (
           <p className="text-center text-muted-foreground py-8 text-sm">اختر حساباً لعرض كشفه</p>
-        ) : (
+        ) : isError || !led ? <p role="status" className="p-4">{isError ? "تعذّر تحميل كشف الحساب." : "جارٍ التحميل…"}</p> : (
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -244,7 +249,7 @@ function AccountLedgerTab() {
                 {(led?.entries ?? []).map((e: any) => (
                   <TableRow key={e.id}>
                     <TableCell className="ltr-nums">{formatDate(e.txnDate)}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{e.sourceType}{e.sourceId ? ` #${e.sourceId}` : ""}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType}{e.sourceId ? ` #${e.sourceId}` : ""}</TableCell>
                     <TableCell className="text-end">{e.debit ? money(e.debit) : "—"}</TableCell>
                     <TableCell className="text-end">{e.credit ? money(e.credit) : "—"}</TableCell>
                     <TableCell className="text-end font-medium">{money(e.balance)}</TableCell>

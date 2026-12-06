@@ -32,7 +32,7 @@ export default function AccountStatements() {
   const [to, setTo] = useState("");
   const [queryParams, setQueryParams] = useState<any>({});
 
-  const { data: statement, isLoading } = useListAccountStatements(queryParams);
+  const { data: statement, isLoading, isError } = useListAccountStatements(queryParams);
 
   const handleSearch = () => {
     const params: any = {};
@@ -98,6 +98,7 @@ export default function AccountStatements() {
         </CardContent>
       </Card>
 
+      {isError && <p role="alert">تعذّر تحميل كشف الحساب. تحقق من الفترة المحددة وأعد المحاولة.</p>}
       {statement && (
         <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
           <Card className="bg-rose-50 dark:bg-rose-950/20 border-rose-100 dark:border-rose-900/30">
