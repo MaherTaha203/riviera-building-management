@@ -8,7 +8,9 @@
 export type ExportCell = string | number | null | undefined;
 
 function csvEscape(v: ExportCell): string {
-  const s = v == null ? "" : String(v);
+  // Text beginning with a spreadsheet formula marker must not execute when opened.
+  const raw = v == null ? "" : String(v);
+  const s = typeof v === "string" && /^[\s\uFEFF]*[=+@-]/.test(raw) ? "\u0027" + raw : raw;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
