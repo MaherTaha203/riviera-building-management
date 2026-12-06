@@ -126,7 +126,7 @@ router.post("/cheques/legacy-link", authMiddleware, validateBody(LegacyLinkChequ
         chequeId: inserted.id, type: inserted.type, status: inserted.status, amountILS: inserted.amountILS,
         bankAccountId: inserted.bankAccountId, txnDate: inserted.dueDate, tenantId: inserted.tenantId, createdBy: user.userId,
       });
-      await logAction(user, "CREATE", "cheque", inserted.id, `ربط رجعي بسند ${voucherType === "receipt" ? "قبض" : "صرف"} #${voucherId}`, tx);
+      await logAction(user, "CREATE", "cheque", inserted.id, `ربط رجعي بسند قبض #${voucherId}`, tx);
       return { kind: "ok" as const, inserted };
     } else {
       const [v] = await tx.select().from(paymentVouchersTable).where(eq(paymentVouchersTable.id, voucherId)).for("update");
@@ -150,7 +150,7 @@ router.post("/cheques/legacy-link", authMiddleware, validateBody(LegacyLinkChequ
         chequeId: inserted.id, type: inserted.type, status: inserted.status, amountILS: inserted.amountILS,
         bankAccountId: inserted.bankAccountId, txnDate: inserted.dueDate, tenantId: null, createdBy: user.userId,
       });
-      await logAction(user, "CREATE", "cheque", inserted.id, `ربط رجعي بسند ${voucherType === "receipt" ? "قبض" : "صرف"} #${voucherId}`, tx);
+      await logAction(user, "CREATE", "cheque", inserted.id, `ربط رجعي بسند صرف #${voucherId}`, tx);
       return { kind: "ok" as const, inserted };
     }
   });
