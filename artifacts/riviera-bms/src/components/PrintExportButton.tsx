@@ -45,11 +45,11 @@ export function PrintExportButton({ prints = [], exportSpec }: { prints?: PrintA
           <>
             <DropdownMenuItem onClick={() => downloadCsv(exportSpec.filename, exportSpec.headers, exportSpec.getRows())} className="gap-2">
               <FileSpreadsheet size={14} className="text-muted-foreground" />
-              <span>Excel — تصدير</span>
+              <span>CSV متوافق مع Excel</span>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => downloadCsv(exportSpec.filename, exportSpec.headers, exportSpec.getRows(), { bom: false })} className="gap-2">
               <FileDown size={14} className="text-muted-foreground" />
-              <span>CSV — تصدير</span>
+              <span>CSV بدون BOM</span>
             </DropdownMenuItem>
           </>
         )}
