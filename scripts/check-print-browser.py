@@ -116,9 +116,13 @@ def main():
                     assert abs(pdf_page.rect.height - 841.9) < 2
                     content = pdf_page.get_text()
                     assert "#" in content, f"missing repeated table header on page {number}"
-                    assert "QA-FIXTURE-OPERATOR" in content, f"missing footer on page {number}"
                     assert re.search(rf"\b{number}\s*/\s*{len(pdf)}\b", content), f"missing page number on page {number}"
                     texts.append(content)
+                assert sum(t.count("QA-FIXTURE-OPERATOR") for t in texts) == 1, "document footer must occur once"
+                assert "QA-FIXTURE-OPERATOR" in texts[-1], "footer must follow the final table rows"
+                footer = pdf[-1].search_for("QA-FIXTURE-OPERATOR")
+                last_row = pdf[-1].search_for(MATCHED[-1])
+                assert footer and (not last_row or footer[0].y0 >= max(r.y1 for r in last_row)), "footer overlaps final row"
                 references = re.findall(r"(?<!\d)\d{6}(?!\d)", "\n".join(texts))
                 assert sorted(references) == MATCHED, "printed rows differ from selected rows"
                 print(f"PASS: A4 PDF {len(pdf)} pages, repeated headers, footer, page numbers, exact 100 references")

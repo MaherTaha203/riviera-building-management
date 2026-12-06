@@ -365,16 +365,15 @@
   page-break-after: auto;
 }
 
-/* Reserve bottom page margin for the repeated footer. */
+/* Keep the document footer in normal flow: fixed elements in the page
+   margin can be clipped by Chromium and overlap rows in other engines.
+   Per-page numbering remains in the @page margin box above. */
 .print-footer {
-  position: fixed;
-  bottom: -10mm;
-  left: 0;
-  right: 0;
+  margin-top: 10px;
   display: flex;
   justify-content: space-between;
   font-size: 9px;
-  color: var(--p-faint);
+  color: var(--p-muted);
   border-top: 1px solid var(--p-line);
   padding-top: 4px;
 }
