@@ -64,6 +64,7 @@ export interface PostMovementInput {
  * covering period exists and is closed).
  */
 export async function resolvePeriodForDate(tx: Exec, txnDate: string): Promise<number | null> {
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(1101010)`);
   const [p] = await tx
     .select({ id: financialPeriodsTable.id, status: financialPeriodsTable.status, label: financialPeriodsTable.label })
     .from(financialPeriodsTable)
