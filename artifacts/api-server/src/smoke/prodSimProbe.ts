@@ -172,6 +172,18 @@ async function main(): Promise<void> {
     console.log(`  ${ok ? "✓" : "✗"} ${method} ${path} → HTTP ${res.status}  ${detail}`);
   }
 
+  console.log("\n  — voucher validation regression —");
+  const [otherTenant] = await db.select({ id: tenantsTable.id }).from(tenantsTable).where(sql`id <> ${fx.tenantId}`).limit(1);
+  const invalidCases = [
+    ["/receipt-vouchers", { date: fx.today, payerName: "اختبار", tenantId: fx.tenantId, amount: 100, amountILS: 200, currency: "ILS", exchangeRate: 1, paymentMethod: "cash" }],
+    ["/payment-vouchers", { date: fx.today, beneficiaryName: "اختبار", amount: -50, amountILS: -50, currency: "ILS", exchangeRate: 1, paymentMethod: "cash", category: "maintenance" }],
+    ["/receipt-vouchers", { date: fx.today, payerName: "اختبار", tenantId: otherTenant?.id ?? fx.tenantId + 1000000, contractId: fx.contractId, amount: 100, amountILS: 100, currency: "ILS", exchangeRate: 1, paymentMethod: "cash" }],
+  ] as const;
+  for (const [path, body] of invalidCases) {
+    const res = await fetch(BASE + path, { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (res.status !== 400) failures++;
+    console.log("  " + (res.status === 400 ? "✓" : "✗") + " invalid voucher " + path + " → HTTP " + res.status);
+  }
   console.log("\n  — write paths —");
   for (const [method, path, body] of writeProbes(fx)) {
     const res = await fetch(`${BASE}${path}`, {
