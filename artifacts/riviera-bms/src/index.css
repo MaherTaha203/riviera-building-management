@@ -279,12 +279,7 @@
   padding-bottom: 13px;
   font-size: 12.5px;
 }
-#root tbody tr {
-  transition: background-color 0.14s ease;
-}
-#root tbody tr:hover {
-  background: hsl(var(--accent));
-}
+/* UI-05: table rows stay static; selected states remain explicit. */
 
 /* Phase 1 — indeterminate login progress bar (honest "working, duration
    unknown" signal; never a fake percentage). Respects reduced motion. */
