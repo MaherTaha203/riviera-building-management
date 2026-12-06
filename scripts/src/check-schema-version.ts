@@ -67,9 +67,11 @@ async function main(): Promise<void> {
       fail("Migration history missing; refusing to migrate (production bootstrap is forbidden)");
     }
     const privileges = await client.query<{ usable: boolean; readable: boolean; writable: boolean }>(
-      `select has_schema_privilege(current_user, 'drizzle', 'USAGE') as usable,
-        has_table_privilege(current_user, 'drizzle.__drizzle_migrations', 'SELECT') as readable,
-        has_table_privilege(current_user, 'drizzle.__drizzle_migrations', 'INSERT') as writable`,
+      `select has_schema_privilege(current_user, n.oid, 'USAGE') as usable,
+        has_table_privilege(current_user, c.oid, 'SELECT') as readable,
+        has_table_privilege(current_user, c.oid, 'INSERT') as writable
+        from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'drizzle' and c.relname = '__drizzle_migrations'`,
     );
     const access = privileges.rows[0];
     if (!access?.usable || !access.readable || (PREFLIGHT && (!access.writable || !who.can_create))) {
