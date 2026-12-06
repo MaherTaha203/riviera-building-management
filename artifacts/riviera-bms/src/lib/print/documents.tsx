@@ -91,6 +91,7 @@ export function ReceiptVoucherDoc({ v }: { v: any }) {
         ["رقم العقد", v.contractNumber ? <span className="ltr-nums">{v.contractNumber}</span> : "-"],
         ["طريقة الدفع", methodLabels[v.paymentMethod] ?? v.paymentMethod],
         ["العملة", v.currency],
+        ["المبلغ بالعملة الأصلية", <span className="ltr-nums">{fmtMoney(v.amount, v.currency)}</span>],
         ["سعر الصرف", <span className="ltr-nums">{v.exchangeRate}</span>],
       ]} />
       <AmountBand label="المبلغ المستلَم (بالشيكل)" value={fmtMoney(v.amountILS, "ILS")} />
@@ -128,6 +129,17 @@ export function PaymentVoucherDoc({ v }: { v: any }) {
         ["سعر الصرف", <span className="ltr-nums">{v.exchangeRate}</span>],
       ]} />
       <AmountBand label="المبلغ المصروف (بالشيكل)" value={fmtMoney(v.amountILS, "ILS")} />
+      {v.paymentMethod === "cheque" && (
+        <>
+          <div className="print-sec">تفاصيل الشيك</div>
+          <KV items={[
+            ["رقم الشيك", <span className="ltr-nums">{v.chequeNumber ?? "-"}</span>],
+            ["البنك", v.bankName ?? "-"],
+            ["تاريخ الشيك", <span className="ltr-nums">{fmtDate(v.chequeDate)}</span>],
+            ["تاريخ الاستحقاق", <span className="ltr-nums">{fmtDate(v.dueDate)}</span>],
+          ]} />
+        </>
+      )}
       {v.notes && <div className="print-note"><b>ملاحظات:</b> {v.notes}</div>}
       <div className="print-signatures">
         <div className="sig"><div className="line">المستلم</div></div>
@@ -144,11 +156,15 @@ export function ContractDoc({ c, attachments }: { c: any; attachments?: any[] })
   const items: any[] = [
     ["تاريخ البداية", <span className="ltr-nums">{fmtDate(c.startDate)}</span>],
     ["تاريخ النهاية", <span className="ltr-nums">{fmtDate(c.endDate)}</span>],
-    ["قيمة الإيجار", <span className="ltr-nums">{fmtMoney(c.rentAmount, c.currency)}</span>],
+    [c.rentBasis === "annual" ? "إيجار كامل مدة العقد" : "إيجار فترة الدفع", <span className="ltr-nums">{fmtMoney(c.rentAmount, c.currency)}</span>],
     ["العملة", c.currency],
     ["سعر الصرف", <span className="ltr-nums">{c.exchangeRate}</span>],
     ["دورية الدفع", frequencyLabel(c.paymentFrequency)],
   ];
+  const display = contractDisplay(c);
+  items.push(["قيمة الدفعة (شيكل)", <span className="ltr-nums">{paymentLabel(c, n => fmtMoney(n, "ILS"))}</span>]);
+  items.push(["عدد الفترات المحتسبة", display.count ?? "—"]);
+  items.push(["إجمالي مدة العقد (شيكل)", display.total == null ? "—" : <span className="ltr-nums">{fmtMoney(display.total, "ILS")}</span>]);
   if (c.depositAmount != null) items.push(["مبلغ التأمين", <span className="ltr-nums">{fmtMoney(c.depositAmount, c.currency)}</span>]);
   if (c.paymentCount != null) items.push(["عدد الدفعات", <span className="ltr-nums">{c.paymentCount}</span>]);
   if (c.paymentMethod) items.push(["طريقة الدفع", methodLabels[c.paymentMethod] ?? c.paymentMethod]);
@@ -282,15 +298,17 @@ export function CashFundDoc({ fund, transactions }: { fund: any; transactions: a
   const txs = transactions ?? [];
   const totalCredit = txs.reduce((s, t) => s + (Number(t.credit) || 0), 0);
   const totalDebit = txs.reduce((s, t) => s + (Number(t.debit) || 0), 0);
-  const closing = Number(fund?.balanceILS ?? (txs.length ? txs[txs.length - 1].balance : 0));
+  const closing = Number(txs.length ? txs[txs.length - 1].balance : fund?.balanceILS ?? 0);
+  const opening = txs.length ? Math.round((Number(txs[0].balance) - Number(txs[0].credit) + Number(txs[0].debit)) * 100) / 100 : closing;
   return (
     <div>
       <div className="print-ctx cols-4">
-        <div className="c"><div className="l">الرصيد الافتتاحي</div><div className="v ltr-nums">{fmtMoney(0, "ILS")}</div></div>
+        <div className="c"><div className="l">الرصيد الافتتاحي</div><div className="v ltr-nums">{fmtMoney(opening, "ILS")}</div></div>
         <div className="c"><div className="l">إجمالي المقبوضات</div><div className="v ltr-nums" style={{ color: "#15803d" }}>{fmtMoney(totalCredit, "ILS")}</div></div>
         <div className="c"><div className="l">إجمالي المدفوعات</div><div className="v ltr-nums" style={{ color: "#b3261e" }}>{fmtMoney(totalDebit, "ILS")}</div></div>
         <div className="c"><div className="l">الرصيد الختامي</div><div className="v ltr-nums">{fmtMoney(closing, "ILS")}</div></div>
       </div>
+      {fund?.balanceILS != null && Math.abs(Number(fund.balanceILS) - closing) >= 0.005 && <div className="print-note">رصيد الحركات يختلف عن الرصيد الحالي للصندوق؛ أعد تحميل البيانات قبل اعتماد الكشف.</div>}
       <div className="print-sec">حركات الصندوق النقدي</div>
       <table className="print-table">
         <colgroup>
