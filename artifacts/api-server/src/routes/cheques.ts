@@ -105,7 +105,7 @@ router.post("/cheques/legacy-link", authMiddleware, validateBody(LegacyLinkChequ
 
   const result = await db.transaction(async (tx) => {
     if (voucherType === "receipt") {
-      const [v] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, voucherId));
+      const [v] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, voucherId)).for("update");
       if (!v) return { kind: "notFound" as const };
       if (v.paymentMethod !== "cheque") return { kind: "badMethod" as const };
       const [already] = await tx.select({ id: chequesTable.id }).from(chequesTable).where(eq(chequesTable.receiptVoucherId, v.id));
@@ -126,9 +126,10 @@ router.post("/cheques/legacy-link", authMiddleware, validateBody(LegacyLinkChequ
         chequeId: inserted.id, type: inserted.type, status: inserted.status, amountILS: inserted.amountILS,
         bankAccountId: inserted.bankAccountId, txnDate: inserted.dueDate, tenantId: inserted.tenantId, createdBy: user.userId,
       });
+      await logAction(user, "CREATE", "cheque", inserted.id, `ربط رجعي بسند قبض #${voucherId}`, tx);
       return { kind: "ok" as const, inserted };
     } else {
-      const [v] = await tx.select().from(paymentVouchersTable).where(eq(paymentVouchersTable.id, voucherId));
+      const [v] = await tx.select().from(paymentVouchersTable).where(eq(paymentVouchersTable.id, voucherId)).for("update");
       if (!v) return { kind: "notFound" as const };
       if (v.paymentMethod !== "cheque") return { kind: "badMethod" as const };
       const [already] = await tx.select({ id: chequesTable.id }).from(chequesTable).where(eq(chequesTable.paymentVoucherId, v.id));
@@ -149,6 +150,7 @@ router.post("/cheques/legacy-link", authMiddleware, validateBody(LegacyLinkChequ
         chequeId: inserted.id, type: inserted.type, status: inserted.status, amountILS: inserted.amountILS,
         bankAccountId: inserted.bankAccountId, txnDate: inserted.dueDate, tenantId: null, createdBy: user.userId,
       });
+      await logAction(user, "CREATE", "cheque", inserted.id, `ربط رجعي بسند صرف #${voucherId}`, tx);
       return { kind: "ok" as const, inserted };
     }
   });
@@ -158,7 +160,6 @@ router.post("/cheques/legacy-link", authMiddleware, validateBody(LegacyLinkChequ
   if (result.kind === "alreadyLinked") { res.status(409).json({ error: "هذا السند مرتبط بشيك مسبقاً" }); return; }
   if (result.kind === "missingFields") { res.status(400).json({ error: "بيانات الشيك ناقصة على السند (رقم الشيك / البنك / التاريخ / الاستحقاق)" }); return; }
   if (result.kind === "noAccount") { res.status(400).json({ error: "اختر حساب التسوية (البنكي) لهذا الشيك" }); return; }
-  await logAction(user, "CREATE", "cheque", result.inserted.id, `ربط رجعي بسند ${voucherType === "receipt" ? "قبض" : "صرف"} #${voucherId}`);
   res.status(201).json(shapeCheque(result.inserted, null, null));
 });
 
@@ -185,9 +186,9 @@ router.post("/cheques", authMiddleware, validateBody(CreateChequeBody), async (r
       amountILS: inserted.amountILS, bankAccountId: inserted.bankAccountId,
       txnDate: inserted.dueDate, tenantId: inserted.tenantId, createdBy: user.userId,
     });
+    await logAction(user, "CREATE", "cheque", inserted.id, undefined, tx);
     return inserted;
   });
-  await logAction(user, "CREATE", "cheque", cheque.id);
   res.status(201).json(shapeCheque(cheque, null, null));
 });
 
@@ -230,7 +231,15 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
   // drawer's bank, dates, notes) remain editable here either way, since those
   // are this page's job: tracking the physical instrument's lifecycle.
   const c = await db.transaction(async (tx) => {
-    const [existing] = await tx.select().from(chequesTable).where(eq(chequesTable.id, id));
+    // Same lock order as voucher edits: originating voucher, then cheque, then tenant.
+    const [link] = await tx.select({ receiptVoucherId: chequesTable.receiptVoucherId, paymentVoucherId: chequesTable.paymentVoucherId }).from(chequesTable).where(eq(chequesTable.id, id));
+    if (!link) return { kind: "notFound" as const };
+    if (link.receiptVoucherId != null) {
+      await tx.select({ id: receiptVouchersTable.id }).from(receiptVouchersTable).where(eq(receiptVouchersTable.id, link.receiptVoucherId)).for("update");
+    } else if (link.paymentVoucherId != null) {
+      await tx.select({ id: paymentVouchersTable.id }).from(paymentVouchersTable).where(eq(paymentVouchersTable.id, link.paymentVoucherId)).for("update");
+    }
+    const [existing] = await tx.select().from(chequesTable).where(eq(chequesTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
 
     const isLinked = existing.receiptVoucherId != null || existing.paymentVoucherId != null;
@@ -246,6 +255,7 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
       ? (bankAccountId != null ? Number(bankAccountId) : null)
       : existing.bankAccountId;
 
+    if (existing.receiptVoucherId != null && existing.tenantId != null) await lockTenantReceivables(tx, existing.tenantId);
     const oldContribution = chequeBankContribution(existing.type, existing.status, Number(existing.amountILS));
     const newContribution = chequeBankContribution(newType, newStatus, newAmountILS);
     // Friendly 400 instead of letting syncChequeLedger throw a raw 500 below.
@@ -313,6 +323,12 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
       }
     }
 
+    const settlementDetail = settlementChange === "reversed"
+      ? `ارتجاع شيك محصّل — تراجع تخصيص ${updated.amountILS} ₪ عن ذمة المستأجر #${updated.tenantId}`
+      : settlementChange === "allocated"
+        ? `تحصيل شيك — تخصيص ${updated.amountILS} ₪ لذمة المستأجر #${updated.tenantId}`
+        : undefined;
+    await logAction(user, "UPDATE", "cheque", updated.id, settlementDetail, tx);
     return { kind: "ok" as const, updated, settlementChange };
   });
 
@@ -322,12 +338,6 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
   // The settlement reversal/allocation is the financially significant part of
   // this edit (per the user's explicit requirement that a bounce-after-clear
   // be traced) — call it out in the audit trail, not just "status changed".
-  const settlementDetail = c.settlementChange === "reversed"
-    ? `ارتجاع شيك محصّل — تراجع تخصيص ${c.updated.amountILS} ₪ عن ذمة المستأجر #${c.updated.tenantId}`
-    : c.settlementChange === "allocated"
-      ? `تحصيل شيك — تخصيص ${c.updated.amountILS} ₪ لذمة المستأجر #${c.updated.tenantId}`
-      : undefined;
-  await logAction(user, "UPDATE", "cheque", c.updated.id, settlementDetail);
   res.json(shapeCheque(c.updated, null, null));
 });
 
@@ -336,7 +346,7 @@ router.delete("/cheques/:id", authMiddleware, async (req, res): Promise<void> =>
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   // Reverse any bank contribution (i.e. if it had cleared) before deleting.
   const c = await db.transaction(async (tx) => {
-    const [existing] = await tx.select().from(chequesTable).where(eq(chequesTable.id, id));
+    const [existing] = await tx.select().from(chequesTable).where(eq(chequesTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
     // A cheque linked to a voucher is deleted only via that voucher (which, while
     // the cheque is still pending, cascades the delete) — never directly here,
@@ -349,11 +359,11 @@ router.delete("/cheques/:id", authMiddleware, async (req, res): Promise<void> =>
     // Ledger dual-write: reverse this cheque's movement before removing the row.
     await clearChequeLedger(tx, id);
     await tx.delete(chequesTable).where(eq(chequesTable.id, id));
+    await logAction(user, "DELETE", "cheque", existing.id, undefined, tx);
     return { kind: "ok" as const, existing };
   });
   if (c.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
   if (c.kind === "linked") { res.status(409).json({ error: "لا يمكن حذف شيك مرتبط بسند مباشرة؛ احذف أو عدّل السند الأصلي" }); return; }
-  await logAction(user, "DELETE", "cheque", c.existing.id);
   res.sendStatus(204);
 });
 

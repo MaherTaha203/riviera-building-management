@@ -82,9 +82,9 @@ router.post("/payment-vouchers", authMiddleware, validateBody(CreatePaymentVouch
         bankAccountId: cheque.bankAccountId, txnDate: cheque.dueDate, tenantId: null, createdBy: user.userId,
       });
     }
+    await logAction(user, "CREATE", "payment_voucher", inserted.id, undefined, tx);
     return inserted;
   });
-  await logAction(user, "CREATE", "payment_voucher", voucher.id);
   res.status(201).json({ ...voucher, amount: Number(voucher.amount), exchangeRate: Number(voucher.exchangeRate), amountILS: Number(voucher.amountILS) });
 });
 
@@ -106,7 +106,7 @@ router.patch("/payment-vouchers/:id", authMiddleware, validateBody(UpdatePayment
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(paymentVouchersTable).where(eq(paymentVouchersTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
-    const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.paymentVoucherId, id));
+    const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.paymentVoucherId, id)).for("update");
 
     const oldBankName = existing.bankName;
     const oldAmountILS = Number(existing.amountILS);
@@ -130,7 +130,8 @@ router.patch("/payment-vouchers/:id", authMiddleware, validateBody(UpdatePayment
     // a new document, matching the receipt-voucher side of this redesign.
     const touchesSettlement = req.body.amountILS != null || req.body.amount != null || req.body.currency != null
       || req.body.exchangeRate != null || req.body.paymentMethod != null;
-    if (existingCheque && existingCheque.status !== "pending" && touchesSettlement) {
+    if (existingCheque && existingCheque.status !== "pending" && (touchesSettlement ||
+        (req.body.bankAccountId !== undefined && newBankAccountId !== oldBankAccountId))) {
       return { kind: "linked" as const };
     }
     const newChequeNumber = req.body.chequeNumber !== undefined ? req.body.chequeNumber : existing.chequeNumber;
@@ -175,7 +176,10 @@ router.patch("/payment-vouchers/:id", authMiddleware, validateBody(UpdatePayment
       if (req.body.currency != null) chequeUpdates.currency = req.body.currency;
       if (req.body.exchangeRate != null) chequeUpdates.exchangeRate = String(req.body.exchangeRate);
       if (newAmountILS !== oldAmountILS) chequeUpdates.amountILS = String(newAmountILS);
-      if (newBankAccountId !== existingCheque.bankAccountId) chequeUpdates.bankAccountId = newBankAccountId;
+      if (req.body.bankAccountId !== undefined && newBankAccountId !== oldBankAccountId) {
+        // A settled cheque's account is corrected through its existing cheque workflow.
+        chequeUpdates.bankAccountId = newBankAccountId;
+      }
       if (req.body.chequeNumber != null) chequeUpdates.chequeNumber = req.body.chequeNumber;
       if (req.body.bankName != null) chequeUpdates.bankName = req.body.bankName;
       if (req.body.chequeDate != null) chequeUpdates.chequeDate = req.body.chequeDate;
@@ -183,10 +187,7 @@ router.patch("/payment-vouchers/:id", authMiddleware, validateBody(UpdatePayment
       if (req.body.beneficiaryName !== undefined) chequeUpdates.drawerName = req.body.beneficiaryName;
       if (Object.keys(chequeUpdates).length > 0) {
         const [updatedCheque] = await tx.update(chequesTable).set(chequeUpdates).where(eq(chequesTable.id, existingCheque.id)).returning();
-        // dueDate feeds syncChequeLedger as the settlement txn date — re-sync so
-        // an already-cleared cheque's ledger entry never drifts from its record
-        // (dueDate/bankAccountId are editable from the voucher even once cleared;
-        // amount/currency are not, so those can't go stale here).
+        // Keep the existing settlement-date convention; account corrections use the cheque workflow.
         await syncChequeLedger(tx, {
           chequeId: updatedCheque.id, type: updatedCheque.type, status: updatedCheque.status,
           amountILS: updatedCheque.amountILS, bankAccountId: updatedCheque.bankAccountId,
@@ -211,7 +212,9 @@ router.patch("/payment-vouchers/:id", authMiddleware, validateBody(UpdatePayment
       });
     }
 
-    return { kind: "ok" as const, updated: updated ?? null };
+    if (!updated) throw new Error("Locked voucher disappeared");
+    await logAction(user, "UPDATE", "payment_voucher", updated.id, undefined, tx);
+    return { kind: "ok" as const, updated };
   });
 
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
@@ -223,7 +226,6 @@ router.patch("/payment-vouchers/:id", authMiddleware, validateBody(UpdatePayment
   if (result.updated == null) { res.status(404).json({ error: "Not found" }); return; }
 
   const v = result.updated;
-  await logAction(user, "UPDATE", "payment_voucher", v.id);
   res.json({ ...v, amount: Number(v.amount), exchangeRate: Number(v.exchangeRate), amountILS: Number(v.amountILS) });
 });
 
@@ -234,7 +236,7 @@ router.delete("/payment-vouchers/:id", authMiddleware, async (req, res): Promise
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(paymentVouchersTable).where(eq(paymentVouchersTable.id, id)).for("update");
     if (!row) return { kind: "notFound" as const };
-    const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.paymentVoucherId, id));
+    const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.paymentVoucherId, id)).for("update");
     // A cheque that has already cleared/bounced carries a real financial effect
     // — deleting the voucher out from under it would silently erase that
     // history. Void it via the cheque's own lifecycle instead.
@@ -249,11 +251,11 @@ router.delete("/payment-vouchers/:id", authMiddleware, async (req, res): Promise
     // The linked cheque (still pending, per the guard above) goes with it.
     if (existingCheque) await tx.delete(chequesTable).where(eq(chequesTable.id, existingCheque.id));
     await tx.delete(paymentVouchersTable).where(eq(paymentVouchersTable.id, id));
+    await logAction(user, "DELETE", "payment_voucher", row.id, undefined, tx);
     return { kind: "ok" as const, row };
   });
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
   if (result.kind === "linked") { res.status(409).json({ error: "تعذّر الحذف: الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" }); return; }
-  await logAction(user, "DELETE", "payment_voucher", result.row.id);
   res.sendStatus(204);
 });
 
