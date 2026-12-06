@@ -46,7 +46,7 @@ export default function FinancialReports() {
 function AsOfBar({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <div className="flex items-end gap-2">
-      <div className="w-48"><Label>حتى تاريخ</Label><SmartDateInput value={value} onChange={onChange} className="mt-1" /></div>
+      <div className="w-48"><Label htmlFor="financial-asof">حتى تاريخ</Label><SmartDateInput id="financial-asof" value={value} onChange={onChange} className="mt-1" /></div>
       {value && <Button variant="outline" size="sm" onClick={() => onChange("")}>اليوم</Button>}
     </div>
   );
@@ -133,8 +133,8 @@ function IncomeStatementTab() {
       <CardHeader className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <CardTitle className="text-base">قائمة الدخل</CardTitle>
         <div className="flex items-end gap-2">
-          <div className="w-40"><Label>من</Label><SmartDateInput value={from} onChange={setFrom} className="mt-1" /></div>
-          <div className="w-40"><Label>إلى</Label><SmartDateInput value={to} onChange={setTo} className="mt-1" /></div>
+          <div className="w-40"><Label htmlFor="financial-from">من</Label><SmartDateInput id="financial-from" value={from} onChange={setFrom} className="mt-1" /></div>
+          <div className="w-40"><Label htmlFor="financial-to">إلى</Label><SmartDateInput id="financial-to" value={to} onChange={setTo} className="mt-1" /></div>
         </div>
       </CardHeader>
       {isError || !is ? <CardContent role="status">{isError ? "تعذّر تحميل قائمة الدخل. تحقق من الفترة." : "جارٍ التحميل…"}</CardContent> : <CardContent className="space-y-5">
@@ -230,7 +230,7 @@ function AccountLedgerTab() {
     <Card>
       <CardHeader className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <CardTitle className="text-base">كشف حساب</CardTitle>
-        <div className="w-full sm:w-72"><Label>الحساب</Label><SearchableSelect value={accountId} onChange={setAccountId} options={options} placeholder="اختر حساباً" className="mt-1" /></div>
+        <div className="w-full sm:w-72"><Label htmlFor="financial-account">الحساب</Label><SearchableSelect id="financial-account" value={accountId} onChange={setAccountId} options={options} placeholder="اختر حساباً" className="mt-1" /></div>
       </CardHeader>
       <CardContent className="p-0">
         {!accountId ? (
