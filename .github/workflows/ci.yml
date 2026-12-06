@@ -130,6 +130,11 @@ jobs:
           SESSION_SECRET: ci-endpoint-probe-secret
         run: pnpm --filter @workspace/api-server run smoke:endpoints
 
+      - name: Security regression (isolated PostgreSQL and real HTTP)
+        env:
+          SESSION_SECRET: ci-security-probe-secret
+        run: pnpm --filter @workspace/api-server exec tsx src/smoke/securitySmoke.ts
+
   # -------------------------------------------------------------------------
   # Apply the versioned migrations to PRODUCTION, on a push to main only.
   #

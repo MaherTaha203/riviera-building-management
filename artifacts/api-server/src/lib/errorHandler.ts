@@ -97,6 +97,8 @@ export function errorHandler(
     return;
   }
 
-  req.log?.error({ err }, "Unhandled error");
+  // Driver/ORM errors can contain SQL parameter values (including password
+  // hashes, documents, and financial data). Never serialize the raw exception.
+  req.log?.error({ errorType: err instanceof Error ? err.name : "UnknownError", pgCode: pg?.code }, "Unhandled error");
   res.status(500).json({ error: "Internal Server Error" });
 }

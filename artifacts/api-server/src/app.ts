@@ -44,8 +44,11 @@ app.use(
 app.use(cors(DIAG ? { exposedHeaders: ["Server-Timing"] } : {}));
 // Documents are stored as base64 data URIs (see replit.md), so the JSON body
 // limit must accommodate encoded files. 25mb allows ~18MB original files.
-app.use(express.json({ limit: "25mb" }));
-app.use(express.urlencoded({ extended: true, limit: "25mb" }));
+app.use("/api/auth/login", express.json({ limit: "8kb" }));
+app.use("/api/auth/login", express.urlencoded({ extended: true, limit: "8kb" }));
+app.use("/api/documents", express.json({ limit: "25mb" }));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
 // Request-scoped diagnostics (no-op passthrough when DIAG_PERF is unset).
 app.use("/api", diagMiddleware);

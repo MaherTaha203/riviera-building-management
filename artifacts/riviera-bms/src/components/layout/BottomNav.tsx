@@ -26,7 +26,9 @@ import {
   LogOut,
   LayoutGrid,
 } from "lucide-react";
-import { getUser, clearToken } from "@/lib/auth";
+import { getUser, logoutSession } from "@/lib/auth";
+import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 
 type Item = { name: string; path: string; icon: any };
 
@@ -96,10 +98,13 @@ export function BottomNav() {
   // primary tabs (i.e. it lives inside the fold-up sheet).
   const onPrimary = primaryItems.some((it) => isActivePath(location, it.path));
 
-  const handleLogout = () => {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const handleLogout = async () => {
     setMoreOpen(false);
-    clearToken();
-    setLocation("/login");
+    try { await logoutSession(); }
+    catch { toast({ title: "تم الخروج محلياً", description: "تعذّر إبطال الجلسة على الخادم. تحقق من الاتصال.", variant: "destructive" }); }
+    finally { queryClient.clear(); setLocation("/login"); }
   };
 
   const go = () => setMoreOpen(false);
