@@ -107,12 +107,12 @@ export default function Settings() {
       <Card>
         <CardHeader><CardTitle>بيانات العمارة</CardTitle></CardHeader>
         <CardContent>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div><Label>اسم العمارة</Label><Input value={settingsForm.buildingName} onChange={e => setSettingsForm(f => ({ ...f, buildingName: e.target.value }))} className="mt-1" /></div>
-            <div><Label>العنوان</Label><Input value={settingsForm.buildingAddress} onChange={e => setSettingsForm(f => ({ ...f, buildingAddress: e.target.value }))} className="mt-1" /></div>
-            <div><Label>رقم الهاتف</Label><Input value={settingsForm.phone} onChange={e => setSettingsForm(f => ({ ...f, phone: e.target.value }))} className="mt-1 ltr-nums" /></div>
-            <div><Label>البريد الإلكتروني</Label><Input value={settingsForm.email} onChange={e => setSettingsForm(f => ({ ...f, email: e.target.value }))} className="mt-1" /></div>
-            <div><Label>الرقم الضريبي</Label><Input value={settingsForm.taxNumber} onChange={e => setSettingsForm(f => ({ ...f, taxNumber: e.target.value }))} className="mt-1 ltr-nums" /></div>
+          <div className="grid gap-2.5 md:grid-cols-2">
+            <div><Label htmlFor="settings-buildingName">اسم العمارة</Label><Input id="settings-buildingName" value={settingsForm.buildingName} onChange={e => setSettingsForm(f => ({ ...f, buildingName: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="settings-buildingAddress">العنوان</Label><Input id="settings-buildingAddress" value={settingsForm.buildingAddress} onChange={e => setSettingsForm(f => ({ ...f, buildingAddress: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="settings-phone">رقم الهاتف</Label><Input id="settings-phone" value={settingsForm.phone} onChange={e => setSettingsForm(f => ({ ...f, phone: e.target.value }))} className="mt-1 ltr-nums" /></div>
+            <div><Label htmlFor="settings-email">البريد الإلكتروني</Label><Input id="settings-email" value={settingsForm.email} onChange={e => setSettingsForm(f => ({ ...f, email: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="settings-taxNumber">الرقم الضريبي</Label><Input id="settings-taxNumber" value={settingsForm.taxNumber} onChange={e => setSettingsForm(f => ({ ...f, taxNumber: e.target.value }))} className="mt-1 ltr-nums" /></div>
             <div>
               <Label>العملة الافتراضية</Label>
               <Select value={settingsForm.defaultCurrency} onValueChange={v => setSettingsForm(f => ({ ...f, defaultCurrency: v }))}>
@@ -121,7 +121,7 @@ export default function Settings() {
               </Select>
             </div>
           </div>
-          <Button onClick={saveSettings} className="mt-4" disabled={updateSettings.isPending}>حفظ الإعدادات</Button>
+          <Button onClick={saveSettings} className="mt-4" disabled={updateSettings.isPending}>{updateSettings.isPending ? "جارٍ الحفظ…" : "حفظ الإعدادات"}</Button>
         </CardContent>
       </Card>
 
@@ -133,11 +133,11 @@ export default function Settings() {
             يُجلب سعر الصرف تلقائياً من مصدر مباشر ويُحدَّث دورياً. القيم أدناه تُستخدم كسعر
             احتياطي يظهر فقط عند تعذّر الجلب التلقائي.
           </p>
-          <div className="grid gap-3 md:grid-cols-2 max-w-md">
-            <div><Label>دولار أمريكي → شيقل</Label><Input type="number" step="0.001" value={ratesForm.usdToILS} onChange={e => setRatesForm(f => ({ ...f, usdToILS: e.target.value }))} className="mt-1 ltr-nums" /></div>
-            <div><Label>دينار أردني → شيقل</Label><Input type="number" step="0.001" value={ratesForm.jodToILS} onChange={e => setRatesForm(f => ({ ...f, jodToILS: e.target.value }))} className="mt-1 ltr-nums" /></div>
+          <div className="grid gap-2.5 md:grid-cols-2 max-w-md">
+            <div><Label htmlFor="settings-usdToILS">دولار أمريكي → شيقل</Label><Input id="settings-usdToILS" type="number" step="0.001" value={ratesForm.usdToILS} onChange={e => setRatesForm(f => ({ ...f, usdToILS: e.target.value }))} className="mt-1 ltr-nums" /></div>
+            <div><Label htmlFor="settings-jodToILS">دينار أردني → شيقل</Label><Input id="settings-jodToILS" type="number" step="0.001" value={ratesForm.jodToILS} onChange={e => setRatesForm(f => ({ ...f, jodToILS: e.target.value }))} className="mt-1 ltr-nums" /></div>
           </div>
-          <Button onClick={saveRates} className="mt-4" disabled={updateRates.isPending}>تحديث الأسعار</Button>
+          <Button onClick={saveRates} className="mt-4" disabled={updateRates.isPending}>{updateRates.isPending ? "جارٍ التحديث…" : "تحديث الأسعار"}</Button>
         </CardContent>
       </Card>
 
