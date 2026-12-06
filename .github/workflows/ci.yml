@@ -80,6 +80,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Guard regression (isolated PostgreSQL)
+        run: bash scripts/test-migration-guard.sh
+
       - name: Apply migrations
         run: pnpm --filter @workspace/db run migrate
 
@@ -209,7 +212,8 @@ jobs:
       - name: Preflight (what will be applied, and is it safe to apply)
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
-        run: pnpm --filter @workspace/scripts run check:schema -- --preflight
+          PRODUCTION_EXPECTED_HOST: ${{ vars.PRODUCTION_EXPECTED_HOST }}
+        run: pnpm --filter @workspace/scripts run check:schema -- --preflight --production
 
       - name: Apply migrations to production
         env:
@@ -222,7 +226,8 @@ jobs:
       - name: Verify production schema matches the journal
         env:
           DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
-        run: pnpm --filter @workspace/scripts run check:schema
+          PRODUCTION_EXPECTED_HOST: ${{ vars.PRODUCTION_EXPECTED_HOST }}
+        run: pnpm --filter @workspace/scripts run check:schema -- --production
 
       # System accounts are idempotent and the app refuses to post without
       # them, so provisioning them here keeps a fresh migration from leaving the
