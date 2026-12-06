@@ -73,16 +73,16 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <div
           onClick={onNavigate}
           className={cn(
-            "group relative flex items-center gap-3 px-3.5 py-[7px] rounded-[12px] transition-all cursor-pointer text-[13px] font-medium",
+            "group relative flex items-center gap-3 px-3.5 py-[7px] rounded-[12px] cursor-pointer text-[13px] font-medium",
             isActive
               ? "bg-white/[0.14] text-white shadow-sm"
-              : "text-sidebar-foreground/75 hover:bg-white/[0.07] hover:text-white",
+              : "text-sidebar-foreground/75",
           )}
         >
           {/* mint accent tab on the active item (reference cue) */}
           <span
             className={cn(
-              "absolute inset-y-1.5 start-0 w-[3px] rounded-full bg-secondary transition-opacity",
+              "absolute inset-y-1.5 start-0 w-[3px] rounded-full bg-secondary",
               isActive ? "opacity-100" : "opacity-0",
             )}
             aria-hidden="true"
@@ -143,7 +143,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       <div className="p-2.5 shrink-0">
         <button
           onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-[12.5px] font-medium text-white/85 bg-white/[0.06] hover:bg-white/[0.12] rounded-[12px] transition-colors"
+          className="w-full flex items-center justify-center gap-2 px-3 py-2 text-[12.5px] font-medium text-white/85 bg-white/[0.06] rounded-[12px]"
         >
           <LogOut size={15} />
           <span>تسجيل خروج</span>

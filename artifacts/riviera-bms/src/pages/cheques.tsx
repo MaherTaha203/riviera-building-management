@@ -371,7 +371,7 @@ export default function Cheques() {
             <AlertDialogDescription>هل أنت متأكد من حذف هذا الشيك؟ إن كان محصّلاً فسيُعكَس أثره على رصيد البنك تلقائياً. لا يمكن التراجع عن هذا الإجراء.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive hover:bg-destructive/90">حذف</AlertDialogAction>
+            <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
             <AlertDialogCancel>إلغاء</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>

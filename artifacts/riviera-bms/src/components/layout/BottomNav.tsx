@@ -119,7 +119,7 @@ export function BottomNav() {
               <Link key={item.path} href={item.path}>
                 <div
                   className={cn(
-                    "flex flex-col items-center justify-center gap-1 w-[62px] rounded-[16px] transition-colors cursor-pointer select-none",
+                    "flex flex-col items-center justify-center gap-1 w-[62px] rounded-[16px] cursor-pointer select-none",
                     active ? "text-secondary" : "text-white/70",
                   )}
                 >
@@ -135,7 +135,7 @@ export function BottomNav() {
             type="button"
             onClick={() => setMoreOpen(true)}
             className={cn(
-              "flex flex-col items-center justify-center gap-1 w-[62px] rounded-[16px] transition-colors select-none",
+              "flex flex-col items-center justify-center gap-1 w-[62px] rounded-[16px] select-none",
               !onPrimary ? "text-secondary" : "text-white/70",
             )}
             aria-haspopup="dialog"
@@ -185,10 +185,10 @@ export function BottomNav() {
                         <div
                           onClick={go}
                           className={cn(
-                            "flex flex-col items-center justify-center gap-1.5 py-3 px-1 rounded-[16px] text-center transition-colors cursor-pointer select-none",
+                            "flex flex-col items-center justify-center gap-1.5 py-3 px-1 rounded-[16px] text-center cursor-pointer select-none",
                             active
                               ? "bg-white/[0.14] text-white ring-1 ring-white/10"
-                              : "bg-white/[0.04] text-white/80 hover:bg-white/[0.08]",
+                              : "bg-white/[0.04] text-white/80",
                           )}
                         >
                           <Icon size={20} className={active ? "text-secondary" : "text-white/70"} />
@@ -203,7 +203,7 @@ export function BottomNav() {
 
             <button
               onClick={handleLogout}
-              className="w-full flex items-center justify-center gap-2 px-3 py-3 text-[13px] font-semibold text-white/85 bg-white/[0.06] hover:bg-white/[0.12] rounded-[16px] transition-colors"
+              className="w-full flex items-center justify-center gap-2 px-3 py-3 text-[13px] font-semibold text-white/85 bg-white/[0.06] rounded-[16px]"
             >
               <LogOut size={16} />
               <span>تسجيل خروج</span>
