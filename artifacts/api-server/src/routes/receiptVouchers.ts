@@ -11,6 +11,8 @@ import { allocateReceiptFIFO, deallocateReceipt, lockTenantReceivables } from ".
 import { validateBody } from "../lib/validate";
 import { CreateReceiptVoucherBody, UpdateReceiptVoucherBody } from "@workspace/api-zod";
 
+import { validVoucherAmounts } from "../lib/voucherValidation";
+
 const router = Router();
 
 const toNum = (v: unknown) => v != null ? Number(v) : null;
@@ -54,8 +56,13 @@ router.post("/receipt-vouchers", authMiddleware, validateBody(CreateReceiptVouch
     if (!tenantRef) { res.status(400).json({ error: "Tenant not found" }); return; }
   }
   if (contractId) {
-    const [contractRef] = await db.select({ id: contractsTable.id }).from(contractsTable).where(eq(contractsTable.id, Number(contractId)));
+    const [contractRef] = await db.select({ id: contractsTable.id, tenantId: contractsTable.tenantId }).from(contractsTable).where(eq(contractsTable.id, Number(contractId)));
     if (!contractRef) { res.status(400).json({ error: "Contract not found" }); return; }
+    if (tenantId != null && Number(tenantId) !== contractRef.tenantId) { res.status(400).json({ error: "العقد لا يعود للمستأجر المحدد" }); return; }
+  }
+  if (!validVoucherAmounts(amount, exchangeRate, amountILS)) {
+    res.status(400).json({ error: "تحقق من المبلغ وسعر الصرف والمبلغ المعادل بالشيكل" });
+    return;
   }
   const isCheque = paymentMethod === "cheque";
   if (isCheque && missingChequeFields({ chequeNumber, bankName, chequeDate, dueDate })) {
@@ -154,7 +161,7 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
   // Every check that can reject the request runs BEFORE the first write, so a
   // rejection never leaves a partial mutation to roll back.
   const result = await db.transaction(async (tx) => {
-    const [existing] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id));
+    const [existing] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
     const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id));
 
@@ -162,6 +169,13 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
     const newTenantId = req.body.tenantId !== undefined
       ? (req.body.tenantId ? Number(req.body.tenantId) : null)
       : oldTenantId;
+    const newContractId = req.body.contractId !== undefined ? (req.body.contractId ? Number(req.body.contractId) : null) : existing.contractId;
+    if (req.body.tenantId !== undefined || req.body.contractId !== undefined) {
+      if (newContractId != null) {
+        const [contract] = await tx.select({ tenantId: contractsTable.tenantId }).from(contractsTable).where(eq(contractsTable.id, newContractId));
+        if (!contract || (newTenantId != null && contract.tenantId !== newTenantId)) return { kind: "invalidLink" as const };
+      }
+    }
     const oldAmountILS = Number(existing.amountILS);
     const newAmountILS = req.body.amountILS != null ? Number(req.body.amountILS) : oldAmountILS;
 
@@ -173,6 +187,10 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
     const newBankAccountId = req.body.bankAccountId !== undefined
       ? (req.body.bankAccountId != null ? Number(req.body.bankAccountId) : null)
       : oldBankAccountId;
+    if ((req.body.amount !== undefined || req.body.exchangeRate !== undefined || req.body.amountILS !== undefined) &&
+        !validVoucherAmounts(req.body.amount ?? existing.amount, req.body.exchangeRate ?? existing.exchangeRate, newAmountILS)) {
+      return { kind: "invalidAmount" as const };
+    }
     const isOldCheque = oldMethod === "cheque";
     const isNewCheque = newMethod === "cheque";
 
@@ -298,6 +316,8 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
 
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
   if (result.kind === "linked") { res.status(409).json({ error: "تعذّر التعديل: الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً؛ صحّح ذلك بسند جديد" }); return; }
+  if (result.kind === "invalidLink") { res.status(400).json({ error: "العقد لا يعود للمستأجر المحدد أو غير موجود" }); return; }
+  if (result.kind === "invalidAmount") { res.status(400).json({ error: "تحقق من المبلغ وسعر الصرف والمبلغ المعادل بالشيكل" }); return; }
   if (result.kind === "missingChequeFields") { res.status(400).json({ error: "بيانات الشيك مطلوبة عند اختيار طريقة الدفع «شيك» (رقم الشيك، البنك، تاريخ الشيك، تاريخ الاستحقاق)" }); return; }
   // Defensive: a concurrent delete of this same voucher between our SELECT and
   // UPDATE (no explicit row lock is taken) could make the update affect 0 rows.
@@ -313,7 +333,7 @@ router.delete("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   // Fetch, reverse the tenant + bank balances, and delete — all atomically.
   const result = await db.transaction(async (tx) => {
-    const [row] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id));
+    const [row] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!row) return { kind: "notFound" as const };
     const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id));
     // A cheque that has already cleared/bounced carries a real financial effect
