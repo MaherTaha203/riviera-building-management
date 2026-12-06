@@ -112,7 +112,7 @@ function GlobalSearch() {
         onChange={e => { setQ(e.target.value); setOpen(true); }}
         onFocus={() => { setArmed(true); setOpen(true); }}
         placeholder="بحث شامل... (مستأجر، وحدة، عقد، سند، شيك)"
-        className="w-full h-10 rounded-full border border-white/10 bg-white/[0.08] text-[12.5px] text-white placeholder:text-white/45 pr-10 pl-4 outline-none transition-colors focus:border-primary focus:bg-white/[0.13]"
+        className="w-full h-10 rounded-full border border-white/10 bg-white/[0.08] text-[12.5px] text-white placeholder:text-white/45 pr-10 pl-4 outline-none focus:border-primary focus:bg-white/[0.13]"
         data-global-search
       />
       {open && q.trim().length >= 2 && (
@@ -128,7 +128,7 @@ function GlobalSearch() {
                   <button
                     key={h.key}
                     onClick={() => go(h)}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground text-start"
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-start"
                   >
                     <Icon size={14} className="text-muted-foreground shrink-0" />
                     <span className="font-medium truncate">{h.title}</span>
@@ -214,7 +214,7 @@ function NotificationsBell() {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
-          className="relative h-9 w-9 rounded-full flex items-center justify-center text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+          className="relative h-9 w-9 rounded-full flex items-center justify-center text-white/70"
           title="التنبيهات"
         >
           <Bell size={16} />
@@ -238,7 +238,7 @@ function NotificationsBell() {
               <button
                 key={n.key}
                 onClick={() => { setOpen(false); navigate(n.path); }}
-                className="w-full flex items-start gap-2 px-3 py-2 text-start hover:bg-accent hover:text-accent-foreground border-b last:border-b-0"
+                className="w-full flex items-start gap-2 px-3 py-2 text-start border-b last:border-b-0"
               >
                 <Icon size={14} className={`mt-0.5 shrink-0 ${n.tone === "danger" ? "text-destructive" : "text-amber-600"}`} />
                 <span className="min-w-0">
@@ -329,7 +329,7 @@ export function HeaderBar({ onMenuClick }: { onMenuClick?: () => void }) {
   return (
     <header className="mx-3 mt-3 mb-1 h-[60px] shrink-0 rounded-2xl rv-bar ring-1 ring-white/5 shadow-lg flex items-center gap-4 px-3 sm:px-5">
       {onMenuClick && (
-        <Button variant="ghost" size="sm" className="h-9 w-9 p-0 lg:hidden text-white hover:bg-white/10" title="القائمة" onClick={onMenuClick}>
+        <Button variant="ghost" size="sm" className="h-9 w-9 p-0 lg:hidden text-white" title="القائمة" onClick={onMenuClick}>
           <Menu size={18} />
         </Button>
       )}
