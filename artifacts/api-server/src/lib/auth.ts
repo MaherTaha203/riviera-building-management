@@ -1,4 +1,6 @@
 import jwt from "jsonwebtoken";
+import { db, usersTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { Request, Response, NextFunction } from "express";
 
 // Fail fast on a misconfigured deploy: without a signing secret the server would
@@ -25,23 +27,31 @@ export function signToken(payload: JwtPayload): string {
 }
 
 export function verifyToken(token: string): JwtPayload {
-  return jwt.verify(token, JWT_SECRET) as JwtPayload;
+  const payload = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] });
+  if (typeof payload === "string" || !Number.isSafeInteger(payload.userId) || payload.userId <= 0) throw new Error("Invalid token subject");
+  return payload as JwtPayload;
 }
 
-export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
+export async function authMiddleware(req: Request, res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
-  const token = authHeader.slice(7);
-  try {
-    const payload = verifyToken(token);
-    (req as Request & { user: JwtPayload }).user = payload;
-    next();
-  } catch {
-    res.status(401).json({ error: "Invalid token" });
+  let payload: JwtPayload;
+  try { payload = verifyToken(authHeader.slice(7)); }
+  catch { res.status(401).json({ error: "Invalid token" }); return; }
+  // Use the current database identity, never stale token role claims.
+  const [user] = await db.select({ id: usersTable.id, username: usersTable.username, name: usersTable.name, role: usersTable.role }).from(usersTable).where(eq(usersTable.id, payload.userId));
+  if (!user || !["admin", "manager", "viewer"].includes(user.role)) {
+    res.status(401).json({ error: "Invalid account" }); return;
   }
+  const safe = ["GET","HEAD","OPTIONS"].includes(req.method);
+  if (!safe && user.role === "viewer" && req.path !== "/auth/logout") {
+    res.status(403).json({ error: "حسابك للاطّلاع فقط ولا يمكنه إجراء تعديلات" }); return;
+  }
+  (req as Request & { user: JwtPayload }).user = { userId: user.id, username: user.username, name: user.name, role: user.role };
+  next();
 }
 
 /**
@@ -59,29 +69,3 @@ export function requireRole(...roles: string[]) {
   };
 }
 
-/**
- * Global guard: make `viewer` accounts read-only. Applied once at the top of the
- * API router. Lets all safe methods (GET/HEAD/OPTIONS) and the auth endpoints
- * (login/logout) through; for any other write it rejects viewers with 403.
- * Invalid/absent tokens are left for the downstream authMiddleware to handle.
- */
-export function blockViewerWrites(req: Request, res: Response, next: NextFunction): void {
-  const safe = req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS";
-  if (safe || req.path.startsWith("/auth/")) {
-    next();
-    return;
-  }
-  const authHeader = req.headers.authorization;
-  if (authHeader?.startsWith("Bearer ")) {
-    try {
-      const payload = verifyToken(authHeader.slice(7));
-      if (payload.role === "viewer") {
-        res.status(403).json({ error: "حسابك للاطّلاع فقط ولا يمكنه إجراء تعديلات" });
-        return;
-      }
-    } catch {
-      // Leave invalid-token handling to authMiddleware on the matched route.
-    }
-  }
-  next();
-}
