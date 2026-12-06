@@ -8,6 +8,29 @@ import { CreateDocumentBody } from "@workspace/api-zod";
 
 const router = Router();
 
+// Accept only supported binary document formats; verify declared MIME and magic bytes.
+function validDocument(fileUrl: unknown, fileType: unknown): boolean {
+  if (fileUrl == null || fileUrl === "") return true;
+  if (typeof fileUrl !== "string" || typeof fileType !== "string") return false;
+  const m = /^data:([^;,]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(fileUrl);
+  if (!m || m[2].length > 24_000_000 || m[2].length % 4 !== 0) return false;
+  const data = Buffer.from(m[2], "base64");
+  if (data.toString("base64") !== m[2] || data.length === 0) return false;
+  const ext = fileType.toLowerCase();
+  const starts = (hex: string) => data.subarray(0, hex.length / 2).equals(Buffer.from(hex, "hex"));
+  switch (ext) {
+    case "pdf": return m[1] === "application/pdf" && starts("255044462d");
+    case "jpg": case "jpeg": return m[1] === "image/jpeg" && starts("ffd8ff");
+    case "png": return m[1] === "image/png" && starts("89504e470d0a1a0a");
+    case "doc": return m[1] === "application/msword" && starts("d0cf11e0a1b11ae1");
+    case "xls": return m[1] === "application/vnd.ms-excel" && starts("d0cf11e0a1b11ae1");
+    case "docx": return m[1] === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && starts("504b0304");
+    case "xlsx": return m[1] === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" && starts("504b0304");
+    default: return false;
+  }
+}
+
+
 router.get("/documents", authMiddleware, async (req, res): Promise<void> => {
   const entityType = req.query.entityType as string | undefined;
   const entityId = req.query.entityId ? parseInt(req.query.entityId as string, 10) : null;
@@ -38,6 +61,9 @@ router.post("/documents", authMiddleware, validateBody(CreateDocumentBody), asyn
   if (!name || !entityType || !fileType) {
     res.status(400).json({ error: "Missing required fields" });
     return;
+  }
+  if (!validDocument(fileUrl, fileType)) {
+    res.status(400).json({ error: "نوع الملف أو محتواه غير صالح" }); return;
   }
   const [doc] = await db.insert(documentsTable).values({
     name, entityType, entityId: entityId ? Number(entityId) : null,

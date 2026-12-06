@@ -1,3 +1,4 @@
+import { openStoredDocument } from "@/lib/safe-document";
 import { useState, useRef } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useListContracts, useCreateContract, useUpdateContract, useDeleteContract, useListTenants, useListUnits, useGetExchangeRates, useListDocuments, useCreateDocument, useDeleteDocument, useGetContractChargeSchedule } from "@workspace/api-client-react";
@@ -117,21 +118,12 @@ export default function Contracts() {
 
   const viewAttachment = (doc: any) => {
     if (!doc.fileUrl) return;
-    const w = window.open();
-    if (w) {
-      w.document.write(`<html><body style="margin:0"><iframe src="${doc.fileUrl}" style="width:100%;height:100vh;border:none"></iframe></body></html>`);
-      w.document.close();
-    }
+    if (!openStoredDocument(doc.fileUrl, doc.name)) toast({ title: "نوع الملف غير مدعوم أو غير آمن", variant: "destructive" });
   };
 
   const downloadAttachment = (doc: any) => {
     if (!doc.fileUrl) return;
-    const a = document.createElement("a");
-    a.href = doc.fileUrl;
-    a.download = doc.name || "attachment";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    if (!openStoredDocument(doc.fileUrl, doc.name, true)) toast({ title: "نوع الملف غير مدعوم أو غير آمن", variant: "destructive" });
   };
 
   const rateForCurrency = (cur: string) =>
