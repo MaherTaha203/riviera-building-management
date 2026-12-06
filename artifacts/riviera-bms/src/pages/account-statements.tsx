@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
-import { useListAccountStatements, useListTenants } from "@workspace/api-client-react";
+import { useListAccountStatements, useListTenants, useListContracts } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollText } from "lucide-react";
 import { formatAmount, formatDate } from "@/lib/format";
 import { usePrint, PrintButton } from "@/lib/print";
+import { contractDisplay, paymentLabel } from "@/lib/contract-display";
 import { AccountStatementDoc } from "@/lib/print/documents";
 
 // Settle-on-clear redesign: a cheque-method entry posts zero debit/credit
@@ -42,6 +43,9 @@ export default function AccountStatements() {
   };
 
   const entries = (statement as any)?.entries ?? [];
+  const { data: contracts = [], isLoading: contractsLoading, isError: contractsError } = useListContracts({ query: { enabled: !!queryParams.tenantId } } as any);
+  const tenantContracts = (contracts as any[]).filter(c => c.tenantId === queryParams.tenantId &&
+    (!queryParams.from || c.endDate >= queryParams.from) && (!queryParams.to || c.startDate <= queryParams.to));
   const print = usePrint();
   const isBuilding = !(statement as any)?.tenantName;
 
@@ -58,7 +62,7 @@ export default function AccountStatements() {
       ? (v > 0.005 ? "text-rose-600" : "text-emerald-600")
       : (v >= 0 ? "text-emerald-600" : "text-rose-600");
   const printStatement = () => print(
-    <AccountStatementDoc statement={statement} from={queryParams.from} to={queryParams.to} />,
+    <AccountStatementDoc statement={statement} from={queryParams.from} to={queryParams.to} contracts={tenantContracts} />,
     { title: isBuilding ? "كشف حساب العمارة" : `كشف حساب: ${(statement as any).tenantName}` },
   );
 
@@ -115,6 +119,19 @@ export default function AccountStatements() {
         </div>
       )}
 
+      {statement && !isBuilding && <Card>
+        <CardHeader><CardTitle className="text-base">العقود — بيانات تعاقدية</CardTitle></CardHeader>
+        <CardContent className="p-0">
+          {contractsLoading || contractsError ? <p className="p-4 text-muted-foreground">{contractsError ? "تعذر تحميل العقود" : "جاري تحميل العقود..."}</p> :
+          <Table><TableHeader><TableRow>{["العقد","الوحدة","الدورية","الدفعة (₪)","العدد","المعادل السنوي (₪)","إجمالي العقد (₪)"].map(h => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
+          <TableBody>{tenantContracts.map(c => <TableRow key={c.id}>
+            <TableCell>{c.contractNumber}</TableCell><TableCell>{c.unitNumber}</TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
+            <TableCell>{paymentLabel(c, n => formatAmount(n, "ILS"))}</TableCell><TableCell>{contractDisplay(c).count ?? "—"}</TableCell>
+            <TableCell>{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
+            <TableCell>{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}</TableCell>
+          </TableRow>)}{tenantContracts.length === 0 && <TableRow><TableCell colSpan={7} className="text-center p-4">لا توجد عقود في الفترة</TableCell></TableRow>}</TableBody></Table>}
+        </CardContent>
+      </Card>}
       {statement && (
         <Card>
           <CardHeader><CardTitle>{(statement as any).tenantName ? `كشف حساب: ${(statement as any).tenantName}` : "كشف الحساب"}</CardTitle></CardHeader>

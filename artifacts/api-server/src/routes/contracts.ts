@@ -19,6 +19,15 @@ router.get("/contracts", authMiddleware, async (_req, res): Promise<void> => {
   const unitMap = Object.fromEntries(units.map(u => [u.id, u.unitNumber]));
   res.json(contracts.map(c => ({
     ...c,
+    displaySchedule: (() => {
+      const periods = contractChargeSchedule(c, c.endDate);
+      return {
+        count: periods.length,
+        firstILS: periods[0]?.amountILS ?? null,
+        lastILS: periods[periods.length - 1]?.amountILS ?? null,
+        totalILS: Math.round(periods.reduce((sum, p) => sum + p.amountILS, 0) * 100) / 100,
+      };
+    })(),
     rentAmount: Number(c.rentAmount),
     exchangeRate: Number(c.exchangeRate),
     rentAmountILS: Number(c.rentAmountILS),

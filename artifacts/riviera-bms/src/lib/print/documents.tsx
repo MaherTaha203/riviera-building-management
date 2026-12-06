@@ -1,4 +1,5 @@
 import { type ReactNode } from "react";
+import { contractDisplay, frequencyLabel, paymentLabel } from "../contract-display";
 import { fmtMoney, fmtNum, fmtDate } from "./index";
 
 // ---------------------------------------------------------------------------
@@ -137,7 +138,7 @@ export function PaymentVoucherDoc({ v }: { v: any }) {
   );
 }
 
-const freqLabels: Record<string, string> = { monthly: "شهري", quarterly: "ربع سنوي", yearly: "سنوي" };
+
 
 export function ContractDoc({ c, attachments }: { c: any; attachments?: any[] }) {
   const items: any[] = [
@@ -146,7 +147,7 @@ export function ContractDoc({ c, attachments }: { c: any; attachments?: any[] })
     ["قيمة الإيجار", <span className="ltr-nums">{fmtMoney(c.rentAmount, c.currency)}</span>],
     ["العملة", c.currency],
     ["سعر الصرف", <span className="ltr-nums">{c.exchangeRate}</span>],
-    ["دورية الدفع", freqLabels[c.paymentFrequency] ?? c.paymentFrequency],
+    ["دورية الدفع", frequencyLabel(c.paymentFrequency)],
   ];
   if (c.depositAmount != null) items.push(["مبلغ التأمين", <span className="ltr-nums">{fmtMoney(c.depositAmount, c.currency)}</span>]);
   if (c.paymentCount != null) items.push(["عدد الدفعات", <span className="ltr-nums">{c.paymentCount}</span>]);
@@ -159,7 +160,7 @@ export function ContractDoc({ c, attachments }: { c: any; attachments?: any[] })
         <div className="c"><div className="l">رقم العقد</div><div className="v ltr-nums">{c.contractNumber ?? "-"}</div></div>
       </div>
       <KV items={items} />
-      <AmountBand label="الإيجار الشهري (بالشيكل)" value={fmtMoney(c.rentAmountILS, "ILS")} />
+      <AmountBand label={c.rentBasis === "annual" ? "قيمة كامل مدة العقد (بالشيكل)" : "إيجار فترة الدفع (بالشيكل)"} value={fmtMoney(c.rentAmountILS, "ILS")} />
       {c.additionalTerms && <div className="print-note"><b>شروط إضافية:</b> {c.additionalTerms}</div>}
       {c.notes && <div className="print-note"><b>ملاحظات:</b> {c.notes}</div>}
       {attachments && attachments.length > 0 && (
@@ -200,7 +201,7 @@ function splitDesc(desc: string): { vno: string; rest: string } {
   return { vno: desc.slice(0, idx), rest: desc.slice(idx + 3) };
 }
 
-export function AccountStatementDoc({ statement, from, to }: { statement: any; from?: string; to?: string }) {
+export function AccountStatementDoc({ statement, from, to, contracts = [] }: { statement: any; from?: string; to?: string; contracts?: any[] }) {
   const entries: any[] = statement?.entries ?? [];
   const tenantName = statement?.tenantName;
   const periodLabel = (from || to) ? `${from ? fmtDate(from) : "البداية"} — ${to ? fmtDate(to) : "النهاية"}` : "كل الفترات";
@@ -215,6 +216,18 @@ export function AccountStatementDoc({ statement, from, to }: { statement: any; f
         <div className="c"><div className="l">الحساب</div><div className="v">{tenantName || "حساب العمارة"}</div></div>
         <div className="c"><div className="l">الفترة (من — إلى)</div><div className="v ltr-nums">{periodLabel}</div></div>
       </div>
+      {tenantName && contracts.length > 0 && <>
+        <div className="print-sec">العقود (بيانات تعاقدية وليست حركات مالية)</div>
+        <ReportTable rows={contracts} columns={[
+          { label: "العقد", render: c => c.contractNumber },
+          { label: "الوحدة", render: c => c.unitNumber },
+          { label: "الدورية", render: c => contractDisplay(c).frequency },
+          { label: "الدفعة (₪)", render: c => paymentLabel(c, n => fmtMoney(n, "ILS")) },
+          { label: "العدد", render: c => contractDisplay(c).count ?? "—" },
+          { label: "المعادل السنوي (₪)", render: c => contractDisplay(c).annual == null ? "—" : fmtMoney(contractDisplay(c).annual!, "ILS") },
+          { label: "إجمالي العقد (₪)", render: c => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total!, "ILS") },
+        ]}/>
+      </>}
       <div className="print-bar"><span className="t">الرصيد الافتتاحي</span><span className="v ltr-nums">{fmtMoney(statement?.openingBalance, "ILS")}</span></div>
       <div className="print-sec">حركات الحساب</div>
       <table className="print-table">
