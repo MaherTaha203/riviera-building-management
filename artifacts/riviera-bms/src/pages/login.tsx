@@ -193,8 +193,7 @@ export default function Login() {
               className={cn(
                 "relative w-full rounded-[30px] border border-white/65 bg-[rgba(255,255,255,0.92)]",
                 "px-8 pb-11 pt-16 sm:px-10",
-                "shadow-sm",
-                ""
+                "shadow-sm"
               )}
             >
               <div className="mb-8 text-center">
