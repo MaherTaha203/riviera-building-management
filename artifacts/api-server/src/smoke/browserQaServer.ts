@@ -13,3 +13,6 @@ await db.insert(usersTable).values({
   passwordHash:await hashPassword("local-only-browser-fixture"),
 });
 app.listen(8099,"127.0.0.1",()=>console.log("Isolated browser API ready"));
+
+// Explicit module marker for TypeScript top-level await.
+export {};
