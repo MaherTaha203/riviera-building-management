@@ -147,7 +147,7 @@ export default function Login() {
 
   const inputBaseClass =
     "h-14 rounded-2xl border-[#E8ECEF] bg-white/70 ps-12 text-[15px] text-[#1E293B] " +
-    "placeholder:text-[#94A3B8] transition-all duration-200 " +
+    "placeholder:text-[#94A3B8] " +
     "focus-visible:border-[#22A277] focus-visible:ring-4 focus-visible:ring-[#22A277]/15";
 
   return (
@@ -169,7 +169,7 @@ export default function Login() {
       {/* ───────────────────────────── Content ───────────────────────────── */}
       <div className="relative z-10 mx-auto flex min-h-screen max-w-[1160px] flex-col items-center justify-center gap-16 px-6 py-16 lg:flex-row lg:gap-20 lg:px-10">
         {/* Brand column — first in RTL flow = right side, as in the reference */}
-        <section className="flex w-full flex-col items-center text-center duration-700 animate-in fade-in slide-in-from-bottom-4 motion-reduce:animate-none lg:w-[45%]">
+        <section className="flex w-full flex-col items-center text-center lg:w-[45%]">
           <RivieraLogo />
 
           <h1 className="text-[32px] font-bold leading-snug text-[#1A1C21]">
@@ -192,9 +192,9 @@ export default function Login() {
             <div
               className={cn(
                 "relative w-full rounded-[30px] border border-white/65 bg-[rgba(255,255,255,0.92)]",
-                "px-8 pb-11 pt-16 backdrop-blur-[20px] sm:px-10",
-                "shadow-[0_45px_100px_rgba(0,0,0,0.10),0_20px_50px_rgba(0,0,0,0.06),inset_0_4px_10px_rgba(255,255,255,0.8)]",
-                "duration-700 animate-in fade-in slide-in-from-bottom-4 motion-reduce:animate-none"
+                "px-8 pb-11 pt-16 sm:px-10",
+                "shadow-sm",
+                ""
               )}
             >
               <div className="mb-8 text-center">
@@ -264,7 +264,7 @@ export default function Login() {
                                 showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"
                               }
                               aria-pressed={showPassword}
-                              className="absolute end-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#94A3B8] transition-colors hover:bg-[#EDEFF2] hover:text-[#1A1C21] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22A277]/40"
+                              className="absolute end-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#94A3B8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22A277]/40"
                             >
                               {showPassword ? (
                                 <EyeOff className="h-5 w-5" />
@@ -279,15 +279,12 @@ export default function Login() {
                     )}
                   />
 
-                  {/* Primary submit — royal indigo → soft mint on hover */}
+                  {/* Primary submit — static brand color */}
                   <Button
                     type="submit"
                     disabled={loginMutation.isPending}
                     className={cn(
                       "mt-1 h-11 w-full rounded-[6px] bg-[#22A277] text-base font-semibold text-white",
-                      "shadow-[0_12px_30px_rgba(75,76,192,0.24)] transition-all duration-300",
-                      "hover:-translate-y-0.5 hover:bg-[#5FC091] hover:text-[#0F3D2A] hover:shadow-[0_16px_36px_rgba(95,192,145,0.32)]",
-                      "motion-reduce:hover:translate-y-0"
                     )}
                   >
                     {isPending ? (
