@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -44,7 +45,7 @@ export function PrintExportButton({ prints = [], exportSpec, exportSpecs = [], d
           </DropdownMenuItem>
         ))}
         {specs.map(spec => (
-          <div key={spec.filename}>
+          <Fragment key={spec.filename}>
             <DropdownMenuItem disabled={disabled} onClick={() => downloadXlsx(spec.filename, spec.headers, spec.getRows())} className="gap-2">
               <FileSpreadsheet size={14} className="text-muted-foreground" />
               <span>{spec.label ? `${spec.label} — ` : ""}Excel (.xlsx)</span>
@@ -53,7 +54,7 @@ export function PrintExportButton({ prints = [], exportSpec, exportSpecs = [], d
               <FileDown size={14} className="text-muted-foreground" />
               <span>{spec.label ? `${spec.label} — ` : ""}CSV (.csv)</span>
             </DropdownMenuItem>
-          </div>
+          </Fragment>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>

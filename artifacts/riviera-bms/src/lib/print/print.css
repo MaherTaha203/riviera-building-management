@@ -19,6 +19,12 @@
   @page {
     size: A4;
     margin: 12mm 10mm 17mm 10mm;
+    /* Supported by modern Chromium print engines; ignored by older engines. */
+    @bottom-center {
+      content: counter(page) " / " counter(pages);
+      font-size: 9px;
+      color: #475569;
+    }
   }
 
   html,
@@ -382,3 +388,7 @@
 .print-doc .text-end { text-align: left; }
 .print-doc .text-danger { color: #b3261e; }
 .print-doc .text-success { color: #15803d; }
+
+/* A cell with numeric bidi styling must remain a table cell, not inline-block. */
+.print-doc .print-table td.ltr-nums,
+.print-doc .print-table th.ltr-nums { display: table-cell; }

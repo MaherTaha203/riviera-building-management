@@ -85,6 +85,7 @@ export default function Units() {
     }
   };
 
+  const print = usePrint();
   if (isLoading) return <div className="p-8 text-center text-muted-foreground animate-pulse">جاري التحميل...</div>;
 
   const q = search.trim();
@@ -93,7 +94,6 @@ export default function Units() {
     (!q || String(u.unitNumber).includes(q) || String(u.floor).includes(q) || (u.description ?? "").includes(q))
   );
 
-  const print = usePrint();
   const printList = () => print(
     <ReportTable
       columns={[
@@ -102,6 +102,7 @@ export default function Units() {
         { label: "النوع", render: (u: any) => typeLabels[u.type] ?? u.type },
         { label: "المساحة (م²)", render: (u: any) => <span className="ltr-nums">{u.area}</span> },
         { label: "الحالة", render: (u: any) => statusLabels[u.status]?.label ?? u.status },
+        { label: "الوصف", render: (u: any) => u.description ?? "" },
       ]}
       rows={filtered}
     />,
@@ -119,7 +120,7 @@ export default function Units() {
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة القائمة", onClick: printList }]}
             exportSpec={{ filename: "units", headers: ["رقم الوحدة","الطابق","النوع","المساحة","الحالة","الوصف"],
-              getRows: () => filtered.map((u: any) => [u.unitNumber, u.floor, u.type, u.area, u.status, u.description ?? ""]) }}
+              getRows: () => filtered.map((u: any) => [String(u.unitNumber), u.floor, typeLabels[u.type] ?? u.type, Number(u.area), statusLabels[u.status]?.label ?? u.status, u.description ?? ""]) }}
           />
           <Button onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إضافة وحدة
