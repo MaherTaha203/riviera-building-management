@@ -352,12 +352,13 @@ export default function Contracts() {
 
       {/* Form Dialog */}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg" dir="rtl">
-          <DialogHeader><DialogTitle>{editing ? "تعديل عقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
-          <div className="grid gap-3 py-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل عقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
+            <h3 className="text-xs font-semibold text-muted-foreground">بيانات العقد</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <Label>المستأجر *</Label>
+                <Label htmlFor="tenantId">المستأجر *</Label>
                 <SearchableSelect
                   id="tenantId"
                   className="mt-1"
@@ -371,7 +372,7 @@ export default function Contracts() {
                 <FieldError msg={errors.tenantId} />
               </div>
               <div>
-                <Label>الوحدة *</Label>
+                <Label htmlFor="unitId">الوحدة *</Label>
                 <SearchableSelect
                   id="unitId"
                   className="mt-1"
@@ -385,15 +386,16 @@ export default function Contracts() {
                 <FieldError msg={errors.unitId} />
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div><Label>تاريخ البداية *</Label><SmartDateInput id="startDate" value={form.startDate} onChange={v => { setForm(f => ({ ...f, startDate: v })); clear("startDate"); }} className="mt-1" invalid={!!errors.startDate} /><FieldError msg={errors.startDate} /></div>
-              <div><Label>تاريخ الانتهاء *</Label><SmartDateInput id="endDate" value={form.endDate} onChange={v => { setForm(f => ({ ...f, endDate: v })); clear("endDate"); }} className="mt-1" invalid={!!errors.endDate} /><FieldError msg={errors.endDate} /></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div><Label htmlFor="startDate">تاريخ البداية *</Label><SmartDateInput id="startDate" value={form.startDate} onChange={v => { setForm(f => ({ ...f, startDate: v })); clear("startDate"); }} className="mt-1" invalid={!!errors.startDate} /><FieldError msg={errors.startDate} /></div>
+              <div><Label htmlFor="endDate">تاريخ الانتهاء *</Label><SmartDateInput id="endDate" value={form.endDate} onChange={v => { setForm(f => ({ ...f, endDate: v })); clear("endDate"); }} className="mt-1" invalid={!!errors.endDate} /><FieldError msg={errors.endDate} /></div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <h3 className="border-t pt-2 text-xs font-semibold text-muted-foreground">قيمة الإيجار وطريقة احتسابه</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <Label>العملة *</Label>
+                <Label htmlFor="currency">العملة *</Label>
                 <Select value={form.currency} onValueChange={onCurrencyChange}>
-                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="currency" className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ILS">₪ ILS</SelectItem>
                     <SelectItem value="USD">$ USD</SelectItem>
@@ -401,17 +403,17 @@ export default function Contracts() {
                   </SelectContent>
                 </Select>
               </div>
-              <div><Label>مبلغ الإيجار *</Label><Input id="rentAmount" type="number" value={form.rentAmount} onChange={e => { setForm(f => ({ ...f, rentAmount: e.target.value })); clear("rentAmount"); }} aria-invalid={!!errors.rentAmount} className={`mt-1 ltr-nums ${errors.rentAmount ? "border-destructive" : ""}`} /><FieldError msg={errors.rentAmount} /></div>
-              <div><Label>سعر الصرف</Label><Input type="number" step="0.0001" value={form.exchangeRate} onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value }))} className="mt-1 ltr-nums" /></div>
+              <div><Label htmlFor="rentAmount">مبلغ الإيجار *</Label><Input id="rentAmount" type="number" value={form.rentAmount} onChange={e => { setForm(f => ({ ...f, rentAmount: e.target.value })); clear("rentAmount"); }} aria-invalid={!!errors.rentAmount} className={`mt-1 ltr-nums ${errors.rentAmount ? "border-destructive" : ""}`} /><FieldError msg={errors.rentAmount} /></div>
+              <div><Label htmlFor="exchangeRate">سعر الصرف</Label><Input id="exchangeRate" type="number" step="0.0001" value={form.exchangeRate} onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value }))} className="mt-1 ltr-nums" /></div>
             </div>
             {form.currency !== "ILS" && (
               <p className="text-sm text-muted-foreground ltr-nums">المبلغ بالشيقل: {formatAmount(amountILS, "ILS")}</p>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <Label>دورية الدفع</Label>
+                <Label htmlFor="paymentFrequency">دورية الدفع</Label>
                 <Select value={form.paymentFrequency} onValueChange={v => setForm(f => ({ ...f, paymentFrequency: v }))}>
-                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="paymentFrequency" className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="monthly">شهري</SelectItem>
                     <SelectItem value="quarterly">ربع سنوي</SelectItem>
@@ -420,9 +422,9 @@ export default function Contracts() {
                 </Select>
               </div>
               <div>
-                <Label>المبلغ المُدخَل يمثّل</Label>
+                <Label htmlFor="rentBasis">المبلغ المُدخَل يمثّل</Label>
                 <Select value={form.rentBasis} onValueChange={v => setForm(f => ({ ...f, rentBasis: v }))}>
-                  <SelectTrigger className="mt-1" data-testid="select-rent-basis"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="rentBasis" className="mt-1" data-testid="select-rent-basis"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="per_period">إيجار الفترة الواحدة</SelectItem>
                     <SelectItem value="annual">إيجار كامل مدة العقد (يُقسَّم)</SelectItem>
@@ -430,38 +432,35 @@ export default function Contracts() {
                 </Select>
               </div>
             </div>
-            {/* The one line that makes the meaning of the amount visible before
-                it is saved, computed by the server that will generate the
-                charges — not re-derived here. */}
-            {canPreview && schedule != null && (
-              <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="text-schedule-preview">
-                {schedule.totalPeriods === 0 ? (
+            {canPreview && (
+              <div className="rounded-[6px] border bg-muted/40 px-3 py-2 text-sm" data-testid="text-schedule-preview" aria-live="polite">
+                {schedule == null ? (
+                  <span className="text-muted-foreground">معاينة الاستحقاقات غير متاحة حالياً؛ تحقق من البيانات.</span>
+                ) : schedule.totalPeriods === 0 ? (
                   <span className="text-amber-700">لن يُولَّد أي استحقاق — راجع التواريخ وعدد الدفعات.</span>
-                ) : form.rentBasis === "annual" ? (
-                  <>
-                    <span className="font-medium">سيُقسَّم المبلغ على {schedule.totalPeriods} فترة:</span>{" "}
-                    <span className="ltr-nums">{formatAmount(perPeriodILS ?? 0, "ILS")}</span> لكل فترة
-                    {lastPeriodILS != null && perPeriodILS != null && Math.abs(lastPeriodILS - perPeriodILS) >= 0.005 && (
-                      <> (والأخيرة <span className="ltr-nums">{formatAmount(lastPeriodILS, "ILS")}</span> لاستيعاب الكسور)</>
-                    )}
-                    {" — "}الإجمالي <span className="ltr-nums">{formatAmount(schedule.totalILS, "ILS")}</span>
-                  </>
                 ) : (
                   <>
-                    <span className="font-medium">{schedule.totalPeriods} فترة</span> ×{" "}
-                    <span className="ltr-nums">{formatAmount(perPeriodILS ?? 0, "ILS")}</span>
-                    {" — "}الإجمالي <span className="ltr-nums">{formatAmount(schedule.totalILS, "ILS")}</span>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div><p className="text-xs text-muted-foreground">عدد الفترات</p><span className="font-semibold ltr-nums">{schedule.totalPeriods}</span></div>
+                      <div><p className="text-xs text-muted-foreground">قيمة الدفعة الأولى</p><span className="font-semibold ltr-nums">{formatAmount(perPeriodILS ?? 0, "ILS")}</span></div>
+                      <div><p className="text-xs text-muted-foreground">إجمالي مدة العقد</p><span className="font-semibold ltr-nums">{formatAmount(schedule.totalILS, "ILS")}</span></div>
+                    </div>
+                    {lastPeriodILS != null && perPeriodILS != null && Math.abs(lastPeriodILS - perPeriodILS) >= 0.005 && (
+                      <p className="mt-1 text-xs">الدفعة الأخيرة: <span className="ltr-nums">{formatAmount(lastPeriodILS, "ILS")}</span></p>
+                    )}
+                    <p className="mt-1 text-xs text-muted-foreground">معاينة من الخادم — لا تُنشئ استحقاقات تلقائياً.</p>
                   </>
                 )}
               </div>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div><Label>مبلغ التأمين</Label><Input type="number" value={form.depositAmount} onChange={e => setForm(f => ({ ...f, depositAmount: e.target.value }))} className="mt-1 ltr-nums" /></div>
-              <div><Label>عدد الدفعات</Label><Input type="number" value={form.paymentCount} onChange={e => setForm(f => ({ ...f, paymentCount: e.target.value }))} className="mt-1 ltr-nums" /></div>
+            <h3 className="border-t pt-2 text-xs font-semibold text-muted-foreground">شروط الدفع والملاحظات</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div><Label htmlFor="depositAmount">مبلغ التأمين</Label><Input id="depositAmount" type="number" value={form.depositAmount} onChange={e => setForm(f => ({ ...f, depositAmount: e.target.value }))} className="mt-1 ltr-nums" /></div>
+              <div><Label htmlFor="paymentCount">عدد الدفعات</Label><Input id="paymentCount" type="number" value={form.paymentCount} onChange={e => setForm(f => ({ ...f, paymentCount: e.target.value }))} className="mt-1 ltr-nums" /></div>
               <div>
-                <Label>طريقة الدفع</Label>
+                <Label htmlFor="paymentMethod">طريقة الدفع</Label>
                 <Select value={form.paymentMethod || "none"} onValueChange={v => setForm(f => ({ ...f, paymentMethod: v === "none" ? "" : v }))}>
-                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="paymentMethod" className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">—</SelectItem>
                     <SelectItem value="cash">نقداً</SelectItem>
@@ -471,11 +470,11 @@ export default function Contracts() {
                 </Select>
               </div>
             </div>
-            <div><Label>شروط إضافية</Label><Input value={form.additionalTerms} onChange={e => setForm(f => ({ ...f, additionalTerms: e.target.value }))} className="mt-1" /></div>
-            <div><Label>ملاحظات</Label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="additionalTerms">شروط إضافية</Label><Input id="additionalTerms" value={form.additionalTerms} onChange={e => setForm(f => ({ ...f, additionalTerms: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="notes">ملاحظات</Label><Input id="notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
-          <DialogFooter className="flex-row-reverse gap-2">
-            <Button onClick={handleSave} disabled={create.isPending || update.isPending}>{editing ? "حفظ" : "إضافة"}</Button>
+          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
+            <Button onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : "إضافة العقد"}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
