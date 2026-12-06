@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
-import { downloadCsv, type ExportCell } from "@/lib/export";
+import { downloadXlsx, type ExportCell } from "@/lib/export";
 
 /**
  * Shared "تصدير Excel" button (V1.1 §6). Every table page passes its headers
@@ -23,7 +23,7 @@ export function ExcelExportButton({
       variant="outline"
       size={size}
       className="flex items-center gap-1 no-print"
-      onClick={() => downloadCsv(filename, headers, getRows())}
+      onClick={() => downloadXlsx(filename, headers, getRows())}
     >
       <Download size={14} />
       تصدير Excel
