@@ -57,7 +57,7 @@ export function SearchableSelect({
           aria-expanded={open}
           disabled={disabled}
           aria-invalid={invalid || undefined}
-          className={cn("w-full justify-between font-normal", !selected && "text-muted-foreground", invalid && "border-destructive", className)}
+          className={cn("w-full justify-between font-normal text-base md:text-sm", !selected && "text-muted-foreground", invalid && "border-destructive", className)}
         >
           <span className="truncate">{selected ? selected.label : placeholder}</span>
           <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />

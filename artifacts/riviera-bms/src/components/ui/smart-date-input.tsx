@@ -62,9 +62,8 @@ export function SmartDateInput({ value, onChange, id, className, placeholder, in
         <PopoverTrigger asChild>
           <button
             type="button"
-            tabIndex={-1}
             aria-label="اختر من التقويم"
-            className="absolute left-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute left-1.5 top-1/2 -translate-y-1/2 grid size-7 place-items-center rounded text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <CalendarDays size={15} />
           </button>
