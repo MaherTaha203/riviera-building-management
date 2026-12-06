@@ -84,7 +84,7 @@ router.get("/settings/users", authMiddleware, async (_req, res): Promise<void> =
 router.post("/settings/users", authMiddleware, requireRole("admin"), validateBody(CreateUserBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const { username, name, password, role } = req.body;
-  if (!username || !name || !password || !role) {
+  if (!username || !name || !password || !["admin", "manager", "viewer"].includes(role) || Buffer.byteLength(password, "utf8") > 72) {
     res.status(400).json({ error: "Missing required fields" });
     return;
   }
@@ -98,10 +98,17 @@ router.patch("/settings/users/:id", authMiddleware, requireRole("admin"), valida
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const { name, password, role } = req.body;
+  if (!Number.isSafeInteger(id) || id <= 0 || (role != null && !["admin","manager","viewer"].includes(role)) || (password && Buffer.byteLength(password, "utf8") > 72)) {
+    res.status(400).json({error:"بيانات المستخدم غير صالحة"}); return;
+  }
+  if (id === user.userId && role != null && role !== "admin") {
+    res.status(400).json({error:"لا يمكن للمدير إزالة صلاحياته بنفسه"}); return;
+  }
   const updates: Record<string, unknown> = {};
   if (name != null) updates.name = name;
   if (role != null) updates.role = role;
   if (password) updates.passwordHash = await hashPassword(password);
+  if (!Object.keys(updates).length) { res.status(400).json({error:"لا توجد تعديلات"}); return; }
   const [u] = await db.update(usersTable).set(updates).where(eq(usersTable.id, id)).returning();
   if (!u) { res.status(404).json({ error: "User not found" }); return; }
   await logAction(user, "UPDATE", "user", u.id);
