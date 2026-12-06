@@ -156,7 +156,7 @@ export default function Tenants() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filtered.map((t: any) => (
-            <Card key={t.id} className="transition-colors hover:border-primary/30">
+            <Card key={t.id} className=" ">
               <CardHeader className="pb-2 flex flex-row items-start justify-between">
                 <div className="flex items-center gap-2">
                   <div className="p-2 bg-primary/10 rounded-md text-primary"><Users size={18} /></div>
@@ -235,7 +235,7 @@ export default function Tenants() {
             <AlertDialogDescription>هل أنت متأكد من حذف هذا المستأجر؟ سيتم حذف جميع البيانات المرتبطة به.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive hover:bg-destructive/90">حذف</AlertDialogAction>
+            <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
             <AlertDialogCancel>إلغاء</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
