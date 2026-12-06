@@ -10,7 +10,8 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # Pin the supported runner for the isolated Playwright browser gate.
+    runs-on: ubuntu-24.04
     # mockup-sandbox's vite.config.ts requires these at config-load time.
     env:
       PORT: "5000"
