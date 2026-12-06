@@ -139,9 +139,9 @@ router.post("/receipt-vouchers", authMiddleware, validateBody(CreateReceiptVouch
         bankAccountId: cheque.bankAccountId, txnDate: cheque.dueDate, tenantId: cheque.tenantId, createdBy: user.userId,
       });
     }
+    await logAction(user, "CREATE", "receipt_voucher", inserted.id, undefined, tx);
     return inserted;
   });
-  await logAction(user, "CREATE", "receipt_voucher", voucher.id);
   res.status(201).json({ ...voucher, amount: Number(voucher.amount), exchangeRate: Number(voucher.exchangeRate), amountILS: Number(voucher.amountILS), previousBalance: toNum(voucher.previousBalance), newBalance: toNum(voucher.newBalance) });
 });
 
@@ -163,7 +163,7 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
-    const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id));
+    const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id)).for("update");
 
     const oldTenantId = existing.tenantId;
     const newTenantId = req.body.tenantId !== undefined
@@ -200,7 +200,8 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
     // system (freeze: never mutate a posted effect in place).
     const touchesSettlement = req.body.amountILS != null || req.body.amount != null || req.body.currency != null
       || req.body.exchangeRate != null || req.body.tenantId !== undefined || req.body.paymentMethod != null;
-    if (existingCheque && existingCheque.status !== "pending" && touchesSettlement) {
+    if (existingCheque && existingCheque.status !== "pending" && (touchesSettlement ||
+        (req.body.bankAccountId !== undefined && newBankAccountId !== oldBankAccountId))) {
       return { kind: "linked" as const };
     }
     const newChequeNumber = req.body.chequeNumber !== undefined ? req.body.chequeNumber : existing.chequeNumber;
@@ -217,8 +218,9 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
     // pending, i.e. it never ran this effect either).
     const oldHasEffect = !isOldCheque;
     const newHasEffect = !isNewCheque;
-    if (oldTenantId) await lockTenantReceivables(tx, oldTenantId);
-    if (newTenantId && newTenantId !== oldTenantId) await lockTenantReceivables(tx, newTenantId);
+    // Stable ordering prevents opposite tenant transfers from locking in reverse order.
+    const tenantIds = [...new Set([oldTenantId, newTenantId].filter((v): v is number => v != null))].sort((a, b) => a - b);
+    for (const tenantId of tenantIds) await lockTenantReceivables(tx, tenantId);
 
     if (oldHasEffect && oldTenantId) {
       await tx.update(tenantsTable).set({ balance: sql`${tenantsTable.balance} - ${oldAmountILS}` }).where(eq(tenantsTable.id, oldTenantId));
@@ -273,7 +275,10 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
       if (req.body.exchangeRate != null) chequeUpdates.exchangeRate = String(req.body.exchangeRate);
       if (newAmountILS !== oldAmountILS) chequeUpdates.amountILS = String(newAmountILS);
       if (newTenantId !== existingCheque.tenantId) chequeUpdates.tenantId = newTenantId;
-      if (newBankAccountId !== existingCheque.bankAccountId) chequeUpdates.bankAccountId = newBankAccountId;
+      if (req.body.bankAccountId !== undefined && newBankAccountId !== oldBankAccountId) {
+        // A settled cheque's account is corrected through its existing cheque workflow.
+        chequeUpdates.bankAccountId = newBankAccountId;
+      }
       if (req.body.chequeNumber != null) chequeUpdates.chequeNumber = req.body.chequeNumber;
       if (req.body.bankName != null) chequeUpdates.bankName = req.body.bankName;
       if (req.body.chequeDate != null) chequeUpdates.chequeDate = req.body.chequeDate;
@@ -283,10 +288,7 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
       }
       if (Object.keys(chequeUpdates).length > 0) {
         const [updatedCheque] = await tx.update(chequesTable).set(chequeUpdates).where(eq(chequesTable.id, existingCheque.id)).returning();
-        // dueDate feeds syncChequeLedger as the settlement txn date — re-sync so
-        // an already-cleared cheque's ledger entry never drifts from its record
-        // (dueDate/bankAccountId are editable from the voucher even once cleared;
-        // amount/currency/tenant are not, so those can't go stale here).
+        // Keep the existing settlement-date convention; account corrections use the cheque workflow.
         await syncChequeLedger(tx, {
           chequeId: updatedCheque.id, type: updatedCheque.type, status: updatedCheque.status,
           amountILS: updatedCheque.amountILS, bankAccountId: updatedCheque.bankAccountId,
@@ -311,7 +313,9 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
       });
     }
 
-    return { kind: "ok" as const, updated: updated ?? null };
+    if (!updated) throw new Error("Locked voucher disappeared");
+    await logAction(user, "UPDATE", "receipt_voucher", updated.id, undefined, tx);
+    return { kind: "ok" as const, updated };
   });
 
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
@@ -324,7 +328,6 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
   if (result.updated == null) { res.status(404).json({ error: "Not found" }); return; }
 
   const v = result.updated;
-  await logAction(user, "UPDATE", "receipt_voucher", v.id);
   res.json({ ...v, amount: Number(v.amount), exchangeRate: Number(v.exchangeRate), amountILS: Number(v.amountILS), previousBalance: toNum(v.previousBalance), newBalance: toNum(v.newBalance) });
 });
 
@@ -335,7 +338,7 @@ router.delete("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!row) return { kind: "notFound" as const };
-    const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id));
+    const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id)).for("update");
     // A cheque that has already cleared/bounced carries a real financial effect
     // (bank balance, ledger, and possibly a settled receivable) — deleting the
     // voucher out from under it would silently erase that history. Void it via
@@ -359,11 +362,11 @@ router.delete("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise
     // The linked cheque (still pending, per the guard above) goes with it.
     if (existingCheque) await tx.delete(chequesTable).where(eq(chequesTable.id, existingCheque.id));
     await tx.delete(receiptVouchersTable).where(eq(receiptVouchersTable.id, id));
+    await logAction(user, "DELETE", "receipt_voucher", row.id, undefined, tx);
     return { kind: "ok" as const, row };
   });
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
   if (result.kind === "linked") { res.status(409).json({ error: "تعذّر الحذف: الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" }); return; }
-  await logAction(user, "DELETE", "receipt_voucher", result.row.id);
   res.sendStatus(204);
 });
 
