@@ -378,8 +378,8 @@ export default function Cheques() {
       </AlertDialog>
 
       <Dialog open={legacyOpen} onOpenChange={setLegacyOpen}>
-        <DialogContent className="sm:max-w-2xl" dir="rtl">
-          <DialogHeader>
+        <DialogContent className="sm:max-w-2xl flex flex-col overflow-hidden" dir="rtl">
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7">
             <DialogTitle>ربط شيكات قديمة</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
@@ -387,7 +387,7 @@ export default function Cheques() {
             استخدم هذا فقط للشيك الذي تحصّل أو صُرف فعلياً — فالربط يسجّل أثره على رصيد البنك فوراً كـ«محصّل».
             أما الشيك الذي ما زال معلّقاً فعلياً فيحتاج تصحيحاً يدوياً بدل ذلك.
           </p>
-          <div className="grid gap-3 py-2 max-h-[60vh] overflow-y-auto">
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             {legacyLoading && <p className="text-sm text-muted-foreground text-center py-4">جاري التحميل...</p>}
             {!legacyLoading && legacyCount === 0 && (
               <p className="text-sm text-muted-foreground text-center py-6">لا توجد سندات شيك قديمة بحاجة إلى ربط.</p>
@@ -445,7 +445,7 @@ export default function Cheques() {
               </div>
             )}
           </div>
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t pt-3">
             <Button variant="outline" onClick={() => setLegacyOpen(false)}>إغلاق</Button>
           </DialogFooter>
         </DialogContent>
