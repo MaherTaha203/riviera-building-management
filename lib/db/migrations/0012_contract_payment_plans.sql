@@ -28,3 +28,15 @@ CREATE TABLE "contract_payment_installments" (
 );
 --> statement-breakpoint
 CREATE INDEX "contract_payment_installments_due_date_idx" ON "contract_payment_installments" USING btree ("due_date");
+--> statement-breakpoint
+CREATE UNIQUE INDEX "contract_payment_plans_approved_uq" ON "contract_payment_plans" ("contract_id") WHERE "status" = 'approved';
+--> statement-breakpoint
+ALTER TABLE "rent_charges" ADD COLUMN "payment_installment_id" integer;
+--> statement-breakpoint
+ALTER TABLE "rent_charges" ADD CONSTRAINT "rent_charges_payment_installment_id_contract_payment_installments_id_fk" FOREIGN KEY ("payment_installment_id") REFERENCES "public"."contract_payment_installments"("id") ON DELETE restrict;
+--> statement-breakpoint
+DROP INDEX "rent_charges_contract_period_kind_uq";
+--> statement-breakpoint
+CREATE UNIQUE INDEX "rent_charges_contract_period_kind_uq" ON "rent_charges" ("contract_id","period_start","kind") WHERE "status" <> 'cancelled' AND "payment_installment_id" IS NULL;
+--> statement-breakpoint
+CREATE UNIQUE INDEX "rent_charges_installment_kind_uq" ON "rent_charges" ("payment_installment_id","kind") WHERE "status" <> 'cancelled' AND "payment_installment_id" IS NOT NULL;
