@@ -1,0 +1,56 @@
+import { Router } from "express";
+import { authMiddleware, type JwtPayload } from "../lib/auth";
+import { PaymentPlanError, readPaymentPlans, savePaymentPlanDraft, approvePaymentPlan } from "../lib/paymentPlanStore";
+import type { PaymentPlanRow } from "../lib/paymentPlan";
+
+const router = Router();
+
+function contractIdOf(value: unknown): number | null {
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id <= 2147483647 ? id : null;
+}
+
+router.get("/contracts/:id/payment-plans", authMiddleware, async (req, res): Promise<void> => {
+  const id = contractIdOf(req.params.id);
+  if (id === null) { res.status(400).json({ error: "رقم العقد غير صالح" }); return; }
+  try { res.json(await readPaymentPlans(id)); }
+  catch (error) {
+    if (error instanceof PaymentPlanError) { res.status(error.status).json({ error: error.message }); return; }
+    throw error;
+  }
+});
+
+router.post("/contracts/:id/payment-plans/draft", authMiddleware, async (req, res): Promise<void> => {
+  const id = contractIdOf(req.params.id);
+  const body = req.body;
+  if (id === null || !body || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0 ||
+      body.expectedRevision >= 2147483647 || !Array.isArray(body.rows) || body.rows.length > 600 ||
+      body.rows.some((row: unknown) => !row || typeof row !== "object" ||
+        typeof (row as PaymentPlanRow).dueDate !== "string" ||
+        !["string", "number"].includes(typeof (row as PaymentPlanRow).amount))) {
+    res.status(400).json({ error: "بيانات جدول الدفعات غير صالحة" }); return;
+  }
+  const user = (req as typeof req & {user: JwtPayload}).user;
+  try { res.status(201).json(await savePaymentPlanDraft(id, body.rows, body.expectedRevision, user)); }
+  catch (error) {
+    if (error instanceof PaymentPlanError) { res.status(error.status).json({ error: error.message }); return; }
+    throw error;
+  }
+});
+
+router.post("/contracts/:id/payment-plans/approve", authMiddleware, async (req,res): Promise<void> => {
+  const id=contractIdOf(req.params.id);
+  const revision=req.body?.expectedRevision;
+  if(id===null || !Number.isSafeInteger(revision) || revision<=0) {
+    res.status(400).json({error:"رقم إصدار الجدول غير صالح"}); return;
+  }
+  const user=(req as typeof req & {user:JwtPayload}).user;
+  try { res.json(await approvePaymentPlan(id,revision,user)); }
+  catch(error) {
+    if(error instanceof PaymentPlanError){res.status(error.status).json({error:error.message});return;}
+    throw error;
+  }
+});
+
+export default router;

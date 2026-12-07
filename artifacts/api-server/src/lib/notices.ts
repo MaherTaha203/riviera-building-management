@@ -7,10 +7,10 @@
 // Nothing here writes. Powers the arrears / notices dashboard and the header
 // bell, which are now one source instead of two that disagreed.
 // ---------------------------------------------------------------------------
-import { db, contractsTable, tenantsTable, unitsTable, rentChargesTable } from "@workspace/db";
+import { db, contractsTable, tenantsTable, unitsTable, rentChargesTable, contractPaymentPlansTable } from "@workspace/db";
 import { and, asc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { agingReport } from "./reports";
-import { contractChargeSchedule } from "./receivables";
+import { contractChargeSchedule, approvedPaymentSchedule } from "./receivables";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -172,20 +172,49 @@ export async function computeNotices(exec: Exec = db, opts: { asOf?: string; exp
     .select({
       contractId: rentChargesTable.contractId,
       periodStart: rentChargesTable.periodStart,
+      paymentInstallmentId: rentChargesTable.paymentInstallmentId,
       amountILS: rentChargesTable.amountILS,
     })
     .from(rentChargesTable)
     .where(and(ne(rentChargesTable.status, "cancelled"), eq(rentChargesTable.kind, "rent")));
-  const chargesBy = new Map<number, Array<{ periodStart: string; amount: number }>>();
+  const chargesBy = new Map<number, Array<{ periodStart: string; paymentInstallmentId: number | null; amount: number }>>();
   for (const r of liveCharges) {
     const list = chargesBy.get(r.contractId) ?? [];
-    list.push({ periodStart: r.periodStart, amount: Number(r.amountILS) });
+    list.push({ periodStart: r.periodStart, paymentInstallmentId: r.paymentInstallmentId, amount: Number(r.amountILS) });
     chargesBy.set(r.contractId, list);
   }
 
   const contractsMissingCharges: ContractMissingCharges[] = [];
   const contractsOverAccrued: ContractOverAccrued[] = [];
+  const approved = await exec.select({contractId:contractPaymentPlansTable.contractId}).from(contractPaymentPlansTable).where(eq(contractPaymentPlansTable.status,"approved"));
+  const manualIds = new Set(approved.map(p=>p.contractId));
   for (const c of activeContracts) {
+    if (manualIds.has(c.id)) {
+      const plan=await approvedPaymentSchedule(exec,c);
+      if (!plan) continue;
+      const charges=chargesBy.get(c.id)??[];
+      const charged=new Map(charges.map(r=>[r.paymentInstallmentId,r.amount]));
+      const expected=new Map(plan.installments.map(p=>[p.id,p.amountILSCents/100]));
+      const elapsed=plan.installments.filter(p=>p.dueDate<=asOf);
+      const missing=elapsed.filter(p=>!charged.has(p.id));
+      const missingILS=round2(missing.reduce((n,p)=>n+p.amountILSCents/100,0));
+      if(missingILS>0.005) contractsMissingCharges.push({
+        contractId:c.id,contractNumber:c.contractNumber,tenantId:c.tenantId,tenantName:c.tenantName??null,
+        periodsElapsed:elapsed.length,periodsAccrued:elapsed.length-missing.length,
+        expectedILS:round2(elapsed.reduce((n,p)=>n+p.amountILSCents/100,0)),
+        accruedILS:round2(elapsed.reduce((n,p)=>n+(charged.get(p.id)??0),0)),missingILS,
+      });
+      const chargedILS=round2(charges.reduce((n,r)=>n+r.amount,0));
+      const scheduledILS=round2(charges.reduce((n,r)=>n+(r.paymentInstallmentId==null?0:expected.get(r.paymentInstallmentId)??0),0));
+      const excessILS=round2(chargedILS-scheduledILS);
+      if(excessILS>0.005) contractsOverAccrued.push({
+        contractId:c.id,contractNumber:c.contractNumber,tenantId:c.tenantId,tenantName:c.tenantName??null,
+        chargedILS,scheduledILS,excessILS,
+        mismatchedPeriods:charges.filter(r=>Math.abs(r.amount-(r.paymentInstallmentId==null?0:expected.get(r.paymentInstallmentId)??0))>=0.005).length,
+        unscheduledPeriods:charges.filter(r=>r.paymentInstallmentId==null||!expected.has(r.paymentInstallmentId)).length,
+      });
+      continue;
+    }
     // The whole term's schedule, then the part of it that has already elapsed.
     // Comparing against the full term is what keeps a charge generated ahead of
     // time (next month's rent, issued early) from reading as an over-accrual.

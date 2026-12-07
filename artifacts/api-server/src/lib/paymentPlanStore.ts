@@ -1,0 +1,114 @@
+import { db, contractsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, rentChargesTable } from "@workspace/db";
+import { asc, desc, eq } from "drizzle-orm";
+import { contractChargeSchedule, lockTenantReceivables, approvedPaymentSchedule } from "./receivables";
+import { paymentAmountCents, validatePaymentPlan, type PaymentPlanRow } from "./paymentPlan";
+import { logAction } from "./audit";
+import type { JwtPayload } from "./auth";
+
+export class PaymentPlanError extends Error {
+  readonly expose = true;
+  constructor(readonly status: 400 | 404 | 409, message: string) { super(message); }
+}
+
+type Contract = typeof contractsTable.$inferSelect;
+
+/** Snapshot of the original agreement, NOT a balance due. Legacy amount basis
+ * remains authoritative until a manual plan is approved by a future workflow. */
+export function paymentAgreement(contract: Contract) {
+  const periods = contractChargeSchedule(contract, contract.endDate);
+  const unitCents = paymentAmountCents(contract.rentAmount);
+  const totalCents = contract.rentBasis === "annual" ? unitCents : unitCents * periods.length;
+  const totalILSCents = periods.reduce((sum, p) => sum + Math.round(p.amountILS * 100), 0);
+  if (!Number.isSafeInteger(totalCents) || !Number.isSafeInteger(totalILSCents) ||
+      totalCents <= 0 || totalILSCents <= 0 || periods.length === 0) {
+    throw new PaymentPlanError(400, "قيمة العقد أو عدد فتراته غير صالح لإعداد جدول الدفعات");
+  }
+  const total = (totalCents / 100).toFixed(2);
+  const totalILS = (totalILSCents / 100).toFixed(2);
+  paymentAmountCents(total); paymentAmountCents(totalILS);
+  return { total, totalILS, currency: contract.currency, exchangeRate: contract.exchangeRate,
+    startDate: contract.startDate, endDate: contract.endDate };
+}
+
+export async function readPaymentPlans(contractId: number) {
+  const [contract] = await db.select().from(contractsTable).where(eq(contractsTable.id, contractId));
+  if (!contract) throw new PaymentPlanError(404, "العقد غير موجود");
+  const plans = await db.select().from(contractPaymentPlansTable)
+    .where(eq(contractPaymentPlansTable.contractId, contractId)).orderBy(desc(contractPaymentPlansTable.revision));
+  const latest = plans[0] ?? null;
+  const installments = latest ? await db.select().from(contractPaymentInstallmentsTable)
+    .where(eq(contractPaymentInstallmentsTable.planId, latest.id)).orderBy(asc(contractPaymentInstallmentsTable.position)) : [];
+  return { agreement: paymentAgreement(contract), latest, installments, revisions: plans };
+}
+
+/** Append a revision; never edit or remove a saved installment. Saving a draft
+ * neither issues charges nor posts a ledger movement. Tenant lock serializes
+ * concurrent revisions and future approval/generation. A stale client must
+ * reload rather than silently overwrite another user's draft. */
+export async function savePaymentPlanDraft(contractId: number, rows: readonly PaymentPlanRow[], expectedRevision: number, user: JwtPayload) {
+  return db.transaction(async tx => {
+    const [initial] = await tx.select().from(contractsTable).where(eq(contractsTable.id, contractId));
+    if (!initial) throw new PaymentPlanError(404, "العقد غير موجود");
+    await lockTenantReceivables(tx, initial.tenantId);
+    const [contract] = await tx.select().from(contractsTable).where(eq(contractsTable.id, contractId)).for("update");
+    if (!contract) throw new PaymentPlanError(404, "العقد غير موجود");
+    const [latest] = await tx.select().from(contractPaymentPlansTable)
+      .where(eq(contractPaymentPlansTable.contractId, contractId)).orderBy(desc(contractPaymentPlansTable.revision)).limit(1);
+    if ((latest?.revision ?? 0) !== expectedRevision) {
+      throw new PaymentPlanError(409, "تم تغيير جدول الدفعات؛ أعد تحميله قبل الحفظ");
+    }
+    if (latest?.status === "approved") throw new PaymentPlanError(409, "الجدول المعتمد يحتاج إلى إجراء إعادة جدولة مستقل");
+    const agreement = paymentAgreement(contract);
+    let validated;
+    try { validated = validatePaymentPlan({ ...agreement, rows }); }
+    catch { throw new PaymentPlanError(400, "تحقق من مبالغ الدفعات وتواريخها ضمن مدة العقد"); }
+    if (validated.differenceCents < 0) throw new PaymentPlanError(400, "مجموع الدفعات يتجاوز قيمة العقد");
+    const [plan] = await tx.insert(contractPaymentPlansTable).values({
+      contractId, revision: expectedRevision + 1, status: "draft", currency: agreement.currency,
+      exchangeRate: agreement.exchangeRate, total: agreement.total, totalILS: agreement.totalILS,
+      createdBy: user.userId,
+    }).returning();
+    const installments = validated.rows.length === 0 ? [] : await tx.insert(contractPaymentInstallmentsTable)
+      .values(validated.rows.map((row, index) => ({ planId: plan.id, position: index + 1,
+        dueDate: row.dueDate, amount: (row.amountCents / 100).toFixed(2) }))).returning();
+    await logAction(user, "CREATE", "contract_payment_plan", plan.id,
+      JSON.stringify({ contractId, revision: plan.revision, count: installments.length, total: agreement.total, scheduled: (validated.scheduledCents / 100).toFixed(2) }), tx);
+    return { agreement, plan, installments, complete: validated.complete, difference: (validated.differenceCents / 100).toFixed(2) };
+  });
+}
+
+/** Activation is an explicit action, not a posting. Historical charges must
+ * never be replaced automatically. Conversion of a previously charged contract
+ * needs a separate reviewed migration/reconciliation workflow. */
+export async function approvePaymentPlan(contractId: number, expectedRevision: number, user: JwtPayload) {
+  return db.transaction(async tx => {
+    const [initial] = await tx.select().from(contractsTable).where(eq(contractsTable.id,contractId));
+    if (!initial) throw new PaymentPlanError(404,"العقد غير موجود");
+    await lockTenantReceivables(tx, initial.tenantId);
+    const [contract] = await tx.select().from(contractsTable).where(eq(contractsTable.id,contractId)).for("update");
+    if (!contract) throw new PaymentPlanError(404,"العقد غير موجود");
+    if (contract.status !== "active") throw new PaymentPlanError(409,"يمكن اعتماد جدول لعقد نشط فقط");
+    const [latest] = await tx.select().from(contractPaymentPlansTable).where(eq(contractPaymentPlansTable.contractId,contractId))
+      .orderBy(desc(contractPaymentPlansTable.revision)).limit(1);
+    if (!latest || latest.revision !== expectedRevision) throw new PaymentPlanError(409,"تم تغيير الجدول؛ أعد تحميله");
+    if (latest.status === "approved") return {plan:latest,alreadyApproved:true};
+    if (latest.status !== "draft") throw new PaymentPlanError(409,"الجدول ليس مسودة قابلة للاعتماد");
+    const [history] = await tx.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
+    if (history) throw new PaymentPlanError(409,"للعقد استحقاقات سابقة؛ لا يمكن استبدالها تلقائياً بجدول جديد");
+    const agreement = paymentAgreement(contract);
+    if (agreement.total !== latest.total || agreement.totalILS !== latest.totalILS ||
+        agreement.currency !== latest.currency || Number(agreement.exchangeRate) !== Number(latest.exchangeRate)) {
+      throw new PaymentPlanError(409,"بيانات العقد تغيّرت؛ احفظ مسودة جديدة قبل الاعتماد");
+    }
+    const rows = await tx.select().from(contractPaymentInstallmentsTable)
+      .where(eq(contractPaymentInstallmentsTable.planId,latest.id)).orderBy(asc(contractPaymentInstallmentsTable.position));
+    try { validatePaymentPlan({...agreement,rows,requireComplete:true}); }
+    catch { throw new PaymentPlanError(400,"مجموع الدفعات وتواريخها يجب أن يطابق كامل العقد"); }
+    const [plan] = await tx.update(contractPaymentPlansTable).set({status:"approved"}).where(eq(contractPaymentPlansTable.id,latest.id)).returning();
+    // Verify the entire recognition crosswalk before committing the approval.
+    try { await approvedPaymentSchedule(tx,contract); }
+    catch { throw new PaymentPlanError(400,"تعذر مطابقة جدول الدفعات مع قيمة العقد وفتراته المحاسبية"); }
+    await logAction(user,"UPDATE","contract_payment_plan",plan.id,JSON.stringify({contractId,revision:plan.revision,status:"approved"}),tx);
+    return {plan,alreadyApproved:false};
+  });
+}

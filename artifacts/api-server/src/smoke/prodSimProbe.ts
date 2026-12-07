@@ -33,10 +33,11 @@
 //
 // Exit codes: 0 = every probe acceptable, 1 = at least one failure.
 // ---------------------------------------------------------------------------
-import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, receiptVouchersTable } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, receiptVouchersTable, financialMovementsTable, accountsTable } from "@workspace/db";
+import { and, eq, sql } from "drizzle-orm";
 import app from "../app";
 import { hashPassword } from "../lib/hash";
+import { contractChargeSchedule } from "../lib/receivables";
 
 const PORT = Number(process.env.PROBE_PORT ?? 8099);
 const BASE = `http://127.0.0.1:${PORT}/api`;
@@ -233,6 +234,83 @@ async function main(): Promise<void> {
     return summary;
   };
   await assertDashboardTotals();
+
+  // CTR-04 isolated draft round-trip: no charges, cash, or ledger postings.
+  const [planTenant] = await db.insert(tenantsTable).values({name: "CTR04 QA", phone: "0"}).returning();
+  const [planUnit] = await db.insert(unitsTable).values({unitNumber: "CTR04-QA-" + Date.now(), type: "apartment", area: "100", floor: "1", status: "occupied"} as typeof unitsTable.$inferInsert).returning();
+  const [planContract] = await db.insert(contractsTable).values({
+    contractNumber: "CTR04-QA-" + Date.now(), tenantId: planTenant.id, unitId: planUnit.id,
+    startDate: "2096-04-11", endDate: "2097-04-10", rentAmount: "268000", rentAmountILS: "268000",
+    currency: "ILS", exchangeRate: "1", paymentFrequency: "monthly", rentBasis: "annual", paymentCount: 12, status: "active",
+  }).returning();
+  const planPath = "/contracts/" + planContract.id + "/payment-plans";
+  const initialPlan = await read(planPath);
+  check(initialPlan.latest === null && initialPlan.agreement.total === "268000.00", "new plan reads original full-term contract total");
+  const beforeDraft = await read("/dashboard/summary");
+  const beforeStatement = await read("/account-statements?tenantId=" + planTenant.id);
+  const planRows = [
+    {dueDate: "2096-04-11", amount: "50000"},
+    {dueDate: "2096-04-11", amount: "60000"},
+    {dueDate: "2097-01-15", amount: "58000"},
+    {dueDate: "2097-04-10", amount: "100000"},
+  ];
+  check((await req("POST", planPath + "/draft", {expectedRevision: 0, rows: [{dueDate: "2097-04-11", amount: "1"}]})).status === 400, "draft rejects out-of-term date");
+  check((await req("POST", planPath + "/draft", {expectedRevision: 0, rows: [{dueDate: "2097-04-10", amount: "268001"}]})).status === 400, "draft rejects overscheduling");
+  const firstDraft = await req("POST", planPath + "/draft", {expectedRevision: 0, rows: planRows.slice(0, 3)});
+  if (firstDraft.status !== 201) throw new Error("draft fixture: " + firstDraft.status + " " + await firstDraft.text());
+  const draft = await firstDraft.json() as { complete: boolean; difference: string };
+  check(!draft.complete && draft.difference === "100000.00", "partial draft stores exact unplanned amount");
+  check((await req("POST",planPath+"/approve",{expectedRevision:1})).status===400,"incomplete draft cannot be approved");
+  const races = await Promise.all([req("POST", planPath + "/draft", {expectedRevision: 1, rows: planRows}), req("POST", planPath + "/draft", {expectedRevision: 1, rows: planRows})]);
+  check(races.map(x => x.status).sort().join(",") === "201,409", "concurrent draft revisions cannot overwrite each other");
+  const saved = await read(planPath);
+  check(saved.latest.revision === 2 && saved.latest.status === "draft" && saved.revisions.length === 2, "draft versions retained");
+  check(saved.installments.length === 4 && new Set(saved.installments.map((x: {id: number}) => x.id)).size === 4, "same-day payments have distinct stored identities");
+  check((await read("/rent-charges?contractId=" + planContract.id)).length === 0, "saving draft does not generate rent charges");
+  const afterDraft = await read("/dashboard/summary");
+  const afterStatement = await read("/account-statements?tenantId=" + planTenant.id);
+  for (const key of ["activeContractTotalILS", "totalReceivableILS", "cashBalanceILS", "totalBankBalanceILS", "pendingChequesTotalILS"]) {
+    check(beforeDraft[key] === afterDraft[key], "draft preserves dashboard " + key);
+  }
+  check(beforeStatement.closingBalance === afterStatement.closingBalance, "draft preserves tenant statement balance");
+  check((await fetch(BASE + planPath)).status === 401, "payment plan requires authentication");
+
+  // CTR-05: actual approval and generation. No financial changes on approval.
+  const approval = await req("POST",planPath+"/approve",{expectedRevision:2});
+  if(!approval.ok) throw new Error("approval failed "+approval.status+" "+await approval.text());
+  check((await read(planPath)).latest.status==="approved","complete plan approved");
+  check((await read("/rent-charges?contractId="+planContract.id)).length===0,"approval does not issue charges");
+  check((await req("POST",planPath+"/draft",{expectedRevision:2,rows:planRows})).status===409,"approved schedule cannot be overwritten by draft");
+  check((await req("PATCH","/contracts/"+planContract.id,{rentAmount:269000})).status===409,"approved agreement cannot be silently repriced");
+  const manualContract=(await read("/contracts")).find((x:{id:number})=>x.id===planContract.id);
+  check(manualContract.manualPaymentSchedule?.count===4 && manualContract.manualPaymentSchedule?.uniform===false && manualContract.manualPaymentSchedule?.totalILS===268000,"contract list shows approved manual installments");
+  const firstGeneration=await req("POST","/rent-charges/generate",{contractId:planContract.id,upToDate:"2096-04-11"});
+  if(!firstGeneration.ok) throw new Error("manual generation "+firstGeneration.status+" "+await firstGeneration.text());
+  const firstRows=await firstGeneration.json() as Array<{id:number;paymentInstallmentId:number;dueDate:string;amountILS:number}>;
+  check(firstRows.length===2 && firstRows.reduce((n,r)=>n+r.amountILS,0)===110000 && new Set(firstRows.map(r=>r.paymentInstallmentId)).size===2,"two same-day independent charges");
+  const restGeneration=await req("POST","/rent-charges/generate",{contractId:planContract.id});
+  if(!restGeneration.ok) throw new Error("full-term manual generation "+restGeneration.status+" "+await restGeneration.text());
+  const remainingRows=await restGeneration.json() as Array<{id:number;amountILS:number}>;
+  check(remainingRows.length===2,"default manual generation reaches contract end");
+  const repeat=await req("POST","/rent-charges/generate",{contractId:planContract.id});
+  check(repeat.ok && (await repeat.json() as unknown[]).length===0,"manual installment generation idempotent");
+  const manualCharges=await read("/rent-charges?contractId="+planContract.id) as Array<{id:number;amountILS:number;dueDate:string}>;
+  check(manualCharges.length===4 && manualCharges.reduce((n,c)=>n+c.amountILS,0)===268000,"manual charges equal full agreement");
+  check((await read("/account-statements?tenantId="+planTenant.id)).closingBalance===268000,"tenant statement matches approved manual charges");
+  const recognitionRows=await db.select({date:financialMovementsTable.txnDate,amount:financialMovementsTable.amountILS})
+    .from(financialMovementsTable).innerJoin(accountsTable,eq(accountsTable.id,financialMovementsTable.accountId))
+    .where(and(eq(financialMovementsTable.sourceType,"rent_charge"),eq(financialMovementsTable.relatedPartyType,"tenant"),
+      eq(financialMovementsTable.relatedPartyId,planTenant.id),eq(financialMovementsTable.direction,"debit"),eq(accountsTable.code,"4000")));
+  const originalPeriods=contractChargeSchedule(planContract,planContract.endDate);
+  check(originalPeriods.every(p=>Math.round(recognitionRows.filter(r=>r.date===p.periodStart).reduce((n,r)=>n+Number(r.amount),0)*100)===Math.round(p.amountILS*100)),"manual plan preserves original rent revenue per period");
+  check((await req("PATCH","/rent-charges/"+firstRows[0].id,{amountILS:1})).status===409,"reject destructive direct edit to manual charge");
+  check((await req("POST","/rent-charges/"+firstRows[0].id+"/cancel")).status===409,"reject direct cancellation of manual charge");
+  const generatedSummary=await assertDashboardTotals();
+  check(generatedSummary.activeContractTotalILS===afterDraft.activeContractTotalILS,"generation preserves total contract value");
+  check(generatedSummary.cashBalanceILS===afterDraft.cashBalanceILS,"generation does not move cash");
+  check((await read("/reports/trial-balance?asOf=2097-04-10")).balanced===true,"manual accrual entries balance");
+
+
   const bankRes = await req("POST", "/bank-accounts", { bankName: "ACC03 test", accountNumber: "QA-" + Date.now(), accountName: "QA", currency: "ILS" });
   if (!bankRes.ok) throw new Error("bank fixture failed: " + bankRes.status);
   const bank = await bankRes.json() as { id: number };

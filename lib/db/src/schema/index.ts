@@ -20,3 +20,5 @@ export * from "./receiptAllocations";
 export * from "./transfers";
 
 export * from "./auth";
+
+export * from "./contractPaymentPlans";

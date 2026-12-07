@@ -5,6 +5,7 @@ import { z } from "zod/v4";
 import { contractsTable } from "./contracts";
 import { tenantsTable } from "./tenants";
 import { usersTable } from "./users";
+import { contractPaymentInstallmentsTable } from "./contractPaymentPlans";
 
 // A rent charge is a RECEIVABLE (an accrual of what a tenant owes for one rent
 // period), not a cash movement — so it lives here, NOT in the cash/bank ledger,
@@ -22,6 +23,8 @@ export const rentChargesTable = pgTable("rent_charges", {
   kind: text("kind").notNull().default("rent"),
   // For a late fee: the overdue rent charge it penalizes (one late fee per charge).
   sourceChargeId: integer("source_charge_id").references((): AnyPgColumn => rentChargesTable.id, { onDelete: "restrict" }),
+  // Manual agreement instalment identity; legacy rows retain NULL.
+  paymentInstallmentId: integer("payment_installment_id").references(() => contractPaymentInstallmentsTable.id, { onDelete: "restrict" }),
   amountILS: numeric("amount_ils", { precision: 14, scale: 2 }).notNull(),
   // Kept in sync with Σ receipt_allocations for this charge (fast "amount due").
   allocatedILS: numeric("allocated_ils", { precision: 14, scale: 2 }).notNull().default("0"),
@@ -45,7 +48,9 @@ export const rentChargesTable = pgTable("rent_charges", {
   // cancelled charge is void, so it must not hold its period hostage.
   uniqueIndex("rent_charges_contract_period_kind_uq")
     .on(t.contractId, t.periodStart, t.kind)
-    .where(sql`${t.status} <> 'cancelled'`),
+    .where(sql`${t.status} <> 'cancelled' and ${t.paymentInstallmentId} is null`),
+  uniqueIndex("rent_charges_installment_kind_uq").on(t.paymentInstallmentId, t.kind)
+    .where(sql`${t.status} <> 'cancelled' and ${t.paymentInstallmentId} is not null`),
   // One late fee per source charge (idempotent late-fee application; NULL for rent).
   unique("rent_charges_source_charge_uq").on(t.sourceChargeId),
   index("rent_charges_tenant_id_idx").on(t.tenantId),

@@ -34,7 +34,10 @@ async function compare(name:string,old:()=>Promise<{id:number}[]>,next:()=>Promi
   for(let i=0;i<7;i++){
     queries=0;let start=performance.now();const a=await old();oldTimes.push(performance.now()-start);assert.equal(queries,before);
     queries=0;start=performance.now();const b=await next();newTimes.push(performance.now()-start);assert.equal(queries,1);
-    assert.deepEqual(normalized(a),normalized(b));count=a.length;
+    // New manual payment metadata is additive; legacy contract values must
+    // remain byte-for-byte equivalent to the old projection.
+    const legacyProjection=b.map(row=>{const {manualPaymentSchedule,...rest}=row as typeof row & {manualPaymentSchedule?:unknown};return rest;});
+    assert.deepEqual(normalized(a),normalized(legacyProjection));count=a.length;
   }
   assert.ok(count>0,"CI fixture must be nonempty");
   const median=(v:number[])=>v.sort((a,b)=>a-b)[Math.floor(v.length/2)].toFixed(2);
