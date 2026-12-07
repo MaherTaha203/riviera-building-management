@@ -7,6 +7,8 @@
 // "yyyy-mm-dd" (unchanged from the native date inputs it replaces).
 // ---------------------------------------------------------------------------
 
+import { normalizeDigits } from "./form-values.ts";
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Expand a 1–2 digit year to 20xx; leave a 4-digit year as-is. */
@@ -29,7 +31,7 @@ function toIso(y: number, m: number, d: number): string | null {
  * into a valid date. `today` is injectable for testing.
  */
 export function parseSmartDate(raw: string, today: Date = new Date()): string | null {
-  const s = raw.trim();
+  const s = normalizeDigits(raw).trim();
   if (!s) return null;
 
   // Already ISO.
@@ -70,4 +72,13 @@ export function isoToDisplay(iso: string | null | undefined): string {
 /** Local Date → ISO "yyyy-mm-dd" (for the calendar picker). */
 export function dateToIso(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Strict mode for new financial forms. Partial text is not a committed date. */
+export function parseStrictDate(raw: string): string | null {
+  const s = normalizeDigits(raw).trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (iso) return toIso(+iso[1], +iso[2], +iso[3]);
+  const display = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+  return display ? toIso(+display[3], +display[2], +display[1]) : null;
 }

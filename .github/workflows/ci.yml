@@ -69,6 +69,12 @@ jobs:
       - name: Session expiry response regression
         run: node --experimental-strip-types scripts/test-session-expiry.mjs
 
+      - name: UX-01 fixed-point, date and submission rules
+        run: node --experimental-strip-types scripts/test-ux01.mjs
+
+      - name: UX-01 shared component browser regression (local fixture)
+        run: python scripts/check-ux01-browser.py
+
   # Phase 1 — ledger integrity guard. Applies the versioned migrations to a
   # throwaway Postgres, drives receipts/payments/cheques through the real ledger
   # bridges and asserts every projected balance (smoke:ledger), then runs the
