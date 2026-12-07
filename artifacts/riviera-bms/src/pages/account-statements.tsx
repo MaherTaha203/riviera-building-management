@@ -75,7 +75,7 @@ export default function AccountStatements() {
         </div>
         {statement && <PrintExportButton disabled={isLoading || isFetching || isError || (!!queryParams.tenantId && (contractsLoading || contractsFetching || contractsError))}
           prints={[{ label: "طباعة الكشف", onClick: printStatement }]}
-          exportSpec={{ filename: "account-statement", headers: ["التاريخ","البيان",isReceivable ? "مدين (استحقاق)" : "مدين",isReceivable ? "دائن (سداد)" : "دائن",isReceivable ? "الرصيد المستحق" : "الرصيد"],
+          exportSpec={{ filename: "account-statement", headers: ["التاريخ","البيان",isReceivable ? "مدين (استحقاق)" : "مدين",isReceivable ? "دائن (سداد أو خصم)" : "دائن",isReceivable ? "الرصيد المستحق" : "الرصيد"],
             getRows: () => [[null, "الرصيد الافتتاحي", null, null, Number(statement.openingBalance)], ...entries.map((e: any) => [e.date, e.description, Number(e.debit), Number(e.credit), Number(e.balance)]), [null, "الإجماليات والرصيد الختامي", Number(statement.totalDebit), Number(statement.totalCredit), Number(statement.closingBalance)], ["الفترة", `${queryParams.from || "البداية"} — ${queryParams.to || "النهاية"}`], ["الحساب", statement.tenantName || "حساب العمارة"]] }}
         />}
       </div>
@@ -106,8 +106,8 @@ export default function AccountStatements() {
               <p className="text-xl font-bold text-rose-600 ltr-nums">{formatAmount(Number((statement as any).totalDebit), "ILS")}</p></CardContent>
           </Card>
           <Card className="bg-emerald-50 dark:bg-emerald-950/20 border-emerald-100 dark:border-emerald-900/30">
-            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">{isReceivable ? "إجمالي المسدَّد" : "إجمالي المقبوضات"}</p>
-              <p className="text-xl font-bold text-emerald-600 ltr-nums">{formatAmount(Number((statement as any).totalCredit), "ILS")}</p></CardContent>
+            <CardContent className="pt-4"><p className="text-sm text-muted-foreground">{isReceivable ? "إجمالي السداد والخصومات" : "إجمالي المقبوضات"}</p>
+              <p className="text-xl font-bold text-emerald-600 ltr-nums">{formatAmount(Number((statement as any).totalCredit), "ILS")}</p>{isReceivable&&<p className="text-xs text-muted-foreground">سداد: {formatAmount(entries.filter((e:any)=>e.referenceType==="receipt_voucher").reduce((n:number,e:any)=>n+Number(e.credit),0),"ILS")} · خصم: {formatAmount(entries.filter((e:any)=>e.referenceType==="charge_adjustment").reduce((n:number,e:any)=>n+Number(e.credit),0),"ILS")}</p>}</CardContent>
           </Card>
           <Card>
             <CardContent className="pt-4"><p className="text-sm text-muted-foreground">الرصيد الافتتاحي</p>
@@ -145,7 +145,7 @@ export default function AccountStatements() {
                     <TableHead>التاريخ</TableHead>
                     <TableHead>البيان</TableHead>
                     <TableHead>{isReceivable ? "مدين (استحقاق)" : "مدين"}</TableHead>
-                    <TableHead>{isReceivable ? "دائن (سداد)" : "دائن"}</TableHead>
+                    <TableHead>{isReceivable ? "دائن (سداد أو خصم)" : "دائن"}</TableHead>
                     <TableHead>{isReceivable ? "الرصيد المستحق" : "الرصيد"}</TableHead>
                   </TableRow>
                 </TableHeader>

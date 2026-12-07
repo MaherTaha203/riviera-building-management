@@ -166,6 +166,7 @@ router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeB
       return row ?? null;
     }
     const updates: Record<string, unknown> = {};
+    if (req.body.amountILS != null && Number(req.body.amountILS)<Number(existing.allocatedILS)) throw Object.assign(new Error("استخدم التعديل المالي لتخفيض مبلغ سبق سداده"),{status:409,expose:true});
     if (req.body.amountILS != null) updates.amountILS = String(req.body.amountILS);
     if (req.body.dueDate != null) updates.dueDate = req.body.dueDate;
     if (req.body.notes !== undefined) updates.notes = req.body.notes ?? null;
