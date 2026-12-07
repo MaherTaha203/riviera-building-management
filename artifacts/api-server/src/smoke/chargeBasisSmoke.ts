@@ -19,6 +19,7 @@
 import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, rentChargesTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import { contractChargeSchedule, generateChargesForContract, tenantAmountDueILS } from "../lib/receivables";
+import { equalPaymentDraft, validatePaymentPlan, paymentAmountCents } from "../lib/paymentPlan";
 
 let failures = 0;
 const ok = (label: string, actual: number, expected: number) => {
@@ -53,6 +54,34 @@ async function makeContract(opts: {
 async function main() {
   await db.execute(sql`insert into users (id,username,password_hash,name,role) values (1,'basis','x','Smoke','admin') on conflict (id) do nothing`);
   console.log("charge-basis smoke\n");
+
+  // CTR-04: independent contractual payment dates and exact-cent validation.
+  const agreement = { total: "268000", startDate: "2026-04-11", endDate: "2027-04-10" };
+  const manual = [
+    { dueDate: "2026-04-11", amount: "50000" },
+    { dueDate: "2026-07-01", amount: "60000" },
+    { dueDate: "2026-10-15", amount: "58000" },
+    { dueDate: "2027-04-10", amount: "100000" },
+  ];
+  const plan = validatePaymentPlan({ ...agreement, rows: manual, requireComplete: true });
+  chk("manual unequal cross-year plan matches contract exactly", plan.complete && plan.scheduledCents === 26800000);
+  ok("manual partial draft reports the missing amount", validatePaymentPlan({ ...agreement, rows: manual.slice(0, 3) }).differenceCents, 10000000);
+  const sameDate = validatePaymentPlan({ ...agreement, rows: [{ dueDate: agreement.startDate, amount: "100000" }, { dueDate: agreement.startDate, amount: "168000" }], requireComplete: true });
+  chk("same-day instalments remain independent", sameDate.rows.length === 2);
+  const equal = equalPaymentDraft("268000", ["2026-04-11", "2026-05-11", "2026-06-11", "2026-07-11", "2026-08-11", "2026-09-11", "2026-10-11", "2026-11-11", "2026-12-11", "2027-01-11", "2027-02-11", "2027-03-11"]);
+  chk("optional equal draft absorbs cents on last instalment", equal[0]?.amount === "22333.33" && equal[11]?.amount === "22333.37");
+  chk("optional equal draft matches full agreement", validatePaymentPlan({ ...agreement, rows: equal, requireComplete: true }).complete);
+  const rejects = (fn: () => unknown) => { try { fn(); return false; } catch { return true; } };
+  chk("reject incomplete approved schedule", rejects(() => validatePaymentPlan({ ...agreement, rows: manual.slice(0, 3), requireComplete: true })));
+  chk("reject over-scheduled approval", rejects(() => validatePaymentPlan({ ...agreement, rows: [...manual, { dueDate: agreement.endDate, amount: "1" }], requireComplete: true })));
+  for (const amount of ["-1", "0.001", "NaN", "Infinity", "1000000000000"]) {
+    chk("reject invalid amount " + amount, rejects(() => paymentAmountCents(amount)));
+  }
+  for (const dueDate of ["2026-02-30", "2026-04-10", "2027-04-11"]) {
+    chk("reject invalid or out-of-term date " + dueDate, rejects(() => validatePaymentPlan({ ...agreement, rows: [{ dueDate, amount: "1" }] })));
+  }
+  chk("reject zero instalment", rejects(() => validatePaymentPlan({ ...agreement, rows: [{ dueDate: agreement.startDate, amount: "0" }] })));
+  chk("single instalment permitted", validatePaymentPlan({ ...agreement, rows: [{ dueDate: agreement.endDate, amount: agreement.total }], requireComplete: true }).complete);
 
   // --- 1. annual basis divides over the term, remainder on the last period ---
   // 20,000 over 12 monthly periods = 1666.666…; floor to 1666.66 for the first
