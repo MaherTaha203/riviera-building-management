@@ -32,7 +32,7 @@ export default function AccountStatements() {
   const [to, setTo] = useState("");
   const [queryParams, setQueryParams] = useState<any>({});
 
-  const { data: statement, isLoading, isError } = useListAccountStatements(queryParams);
+  const { data: statement, isLoading, isError, isFetching } = useListAccountStatements(queryParams);
 
   const handleSearch = () => {
     const params: any = {};
@@ -43,7 +43,7 @@ export default function AccountStatements() {
   };
 
   const entries = (statement as any)?.entries ?? [];
-  const { data: contracts = [], isLoading: contractsLoading, isError: contractsError } = useListContracts({ query: { enabled: !!queryParams.tenantId } } as any);
+  const { data: contracts = [], isLoading: contractsLoading, isError: contractsError, isFetching: contractsFetching } = useListContracts({ query: { enabled: !!queryParams.tenantId } } as any);
   const tenantContracts = (contracts as any[]).filter(c => c.tenantId === queryParams.tenantId &&
     (!queryParams.from || c.endDate >= queryParams.from) && (!queryParams.to || c.startDate <= queryParams.to));
   const print = usePrint();
@@ -73,10 +73,10 @@ export default function AccountStatements() {
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2"><ScrollText size={28} />كشف الحساب</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">عرض حركات الحساب لكل مستأجر</p>
         </div>
-        {statement && <PrintExportButton
+        {statement && <PrintExportButton disabled={isLoading || isFetching || isError || (!!queryParams.tenantId && (contractsLoading || contractsFetching || contractsError))}
           prints={[{ label: "طباعة الكشف", onClick: printStatement }]}
-          exportSpec={{ filename: "account-statement", headers: ["التاريخ","البيان","مدين","دائن","الرصيد"],
-            getRows: () => entries.map((e: any) => [e.date, e.description, e.debit, e.credit, e.balance]) }}
+          exportSpec={{ filename: "account-statement", headers: ["التاريخ","البيان",isReceivable ? "مدين (استحقاق)" : "مدين",isReceivable ? "دائن (سداد)" : "دائن",isReceivable ? "الرصيد المستحق" : "الرصيد"],
+            getRows: () => [[null, "الرصيد الافتتاحي", null, null, Number(statement.openingBalance)], ...entries.map((e: any) => [e.date, e.description, Number(e.debit), Number(e.credit), Number(e.balance)]), [null, "الإجماليات والرصيد الختامي", Number(statement.totalDebit), Number(statement.totalCredit), Number(statement.closingBalance)], ["الفترة", `${queryParams.from || "البداية"} — ${queryParams.to || "النهاية"}`], ["الحساب", statement.tenantName || "حساب العمارة"]] }}
         />}
       </div>
 

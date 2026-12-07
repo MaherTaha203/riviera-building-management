@@ -22,7 +22,7 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyForm = { name: "", type: "individual", phone: "", email: "", idNumber: "", address: "", notes: "" };
 
 export default function Tenants() {
-  const { data: tenants = [], isLoading } = useListTenants();
+  const { data: tenants = [], isLoading, isError, isFetching } = useListTenants();
   const create = useCreateTenant();
   const update = useUpdateTenant();
   const del = useDeleteTenant();
@@ -123,13 +123,17 @@ export default function Tenants() {
           <p className="text-muted-foreground mt-1 text-[12.5px]">إدارة بيانات المستأجرين</p>
         </div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[
               { label: "طباعة القائمة", onClick: printList },
               { label: "الأرصدة المستحقة", onClick: printOutstanding },
             ]}
-            exportSpec={{ filename: "tenants", headers: ["الاسم","النوع","الهاتف","البريد","رقم الهوية","إجمالي المقبوضات (شيكل)","المستحق عليه (شيكل)"],
-              getRows: () => (tenants as any[]).map((t: any) => [t.name, t.type, t.phone ?? "", t.email ?? "", t.idNumber ?? "", Number(t.balance), Number(t.amountDueILS ?? 0)]) }}
+            exportSpec={{ label: "قائمة المستأجرين", filename: "tenants", headers: ["الاسم","النوع","الهاتف","البريد","رقم الهوية","إجمالي المقبوضات (شيكل)","المستحق عليه (شيكل)"],
+              getRows: () => filtered.map((t: any) => [t.name, t.type === "company" ? "شركة" : "فرد", t.phone ?? "", t.email ?? "", t.idNumber ?? "", Number(t.balance), Number(t.amountDueILS ?? 0)]) }}
+            exportSpecs={[{ label: "الأرصدة المستحقة", filename: "tenant-outstanding", headers: ["الاسم","النوع","الهاتف","المستحق عليه (شيكل)"], getRows: () => {
+              const owing = (tenants as any[]).filter(t => Number(t.amountDueILS ?? 0) > 0);
+              return [...owing.map(t => [t.name, t.type === "company" ? "شركة" : "فرد", t.phone ?? "", Number(t.amountDueILS ?? 0)]), ["الإجمالي", null, null, owing.reduce((sum,t)=>sum+Number(t.amountDueILS ?? 0),0)]];
+            }}]}
           />
           <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة مستأجر</Button>
         </div>
@@ -201,7 +205,7 @@ export default function Tenants() {
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل مستأجر" : "إضافة مستأجر جديد"}</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="sm:col-span-2"><Label>الاسم *</Label><Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className="mt-1" /></div>
+              <div className="sm:col-span-2"><Label htmlFor="qa-tenant-name">الاسم *</Label><Input id="qa-tenant-name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className="mt-1" /></div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -211,14 +215,14 @@ export default function Tenants() {
                   <SelectContent><SelectItem value="individual">فرد</SelectItem><SelectItem value="company">شركة</SelectItem></SelectContent>
                 </Select>
               </div>
-              <div><Label>رقم الهاتف *</Label><Input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} className="mt-1 ltr-nums" /></div>
+              <div><Label htmlFor="qa-tenant-phone">رقم الهاتف *</Label><Input id="qa-tenant-phone" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} className="mt-1 ltr-nums" /></div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div><Label>البريد الإلكتروني</Label><Input value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} className="mt-1" /></div>
-              <div><Label>رقم الهوية</Label><Input value={form.idNumber} onChange={e => setForm(f => ({ ...f, idNumber: e.target.value }))} className="mt-1 ltr-nums" /></div>
+              <div><Label htmlFor="qa-tenant-email">البريد الإلكتروني</Label><Input id="qa-tenant-email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} className="mt-1" /></div>
+              <div><Label htmlFor="qa-tenant-id-number">رقم الهوية</Label><Input id="qa-tenant-id-number" value={form.idNumber} onChange={e => setForm(f => ({ ...f, idNumber: e.target.value }))} className="mt-1 ltr-nums" /></div>
             </div>
-            <div><Label>العنوان</Label><Input value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} className="mt-1" /></div>
-            <div><Label>ملاحظات</Label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="qa-tenant-address">العنوان</Label><Input id="qa-tenant-address" value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="qa-tenant-notes">ملاحظات</Label><Input id="qa-tenant-notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <Button data-save-btn onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ التنفيذ…" : editing ? "حفظ التعديلات" : "إضافة"}</Button>

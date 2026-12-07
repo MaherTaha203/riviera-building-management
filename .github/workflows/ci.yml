@@ -10,7 +10,8 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # Pin the supported runner for the isolated Playwright browser gate.
+    runs-on: ubuntu-24.04
     # mockup-sandbox's vite.config.ts requires these at config-load time.
     env:
       PORT: "5000"
@@ -33,14 +34,34 @@ jobs:
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 
+      - name: Install independent XLSX reader
+        run: python -m pip install openpyxl==3.1.5
+
+      - name: XLSX and CSV regression (independent reader)
+        run: python scripts/check-export.py
+
       - name: Build (all packages)
+        env:
+          # Isolated browser fixture, never a production API URL.
+          VITE_API_URL: http://127.0.0.1:4173
         run: pnpm run build
+
+      - name: Install isolated browser test tools
+        run: |
+          python -m pip install playwright==1.51.0 pymupdf==1.25.5
+          python -m playwright install --with-deps chromium
+
+      - name: Browser print and export regression (mock API, actual UI)
+        run: python scripts/check-print-browser.py
 
       # Phase 5 — fail the build if the frontend bundle regresses past budget
       # (guards the route-splitting + vendor-chunking wins). When a growth is
       # intentional, raise the matching budget in scripts/perf-budget.mjs.
       - name: Performance budget (frontend bundle)
         run: node scripts/perf-budget.mjs
+
+      - name: Bounded route prefetch regression
+        run: node --experimental-strip-types scripts/test-prefetch.mjs
 
   # Phase 1 — ledger integrity guard. Applies the versioned migrations to a
   # throwaway Postgres, drives receipts/payments/cheques through the real ledger
@@ -129,6 +150,19 @@ jobs:
         env:
           SESSION_SECRET: ci-endpoint-probe-secret
         run: pnpm --filter @workspace/api-server run smoke:endpoints
+
+      - name: Security regression (isolated PostgreSQL and real HTTP)
+        env:
+          SESSION_SECRET: ci-security-probe-secret
+        run: pnpm --filter @workspace/api-server exec tsx src/smoke/securitySmoke.ts
+
+      - name: Validate Office ZIP containers (isolated)
+        run: |
+          python scripts/make-document-fixtures.py
+          pnpm --filter @workspace/api-server exec tsx src/smoke/documentValidationSmoke.ts
+
+      - name: Read-list parity and query-count benchmark (isolated)
+        run: pnpm --filter @workspace/api-server exec tsx src/smoke/listPerformanceSmoke.ts
 
   # -------------------------------------------------------------------------
   # Apply the versioned migrations to PRODUCTION, on a push to main only.

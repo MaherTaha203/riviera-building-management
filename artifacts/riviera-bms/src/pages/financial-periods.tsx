@@ -1,3 +1,4 @@
+import { TableReportOutput } from "@/components/TableReportOutput";
 import { useState } from "react";
 import { useListFinancialPeriods, useCreateFinancialPeriod, useCloseFinancialPeriod, useReopenFinancialPeriod, useGetClosingPreview } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -35,7 +36,7 @@ function ClosingPreview({ periodId }: { periodId: number }) {
 const emptyForm = { label: "", startDate: "", endDate: "" };
 
 export default function FinancialPeriods() {
-  const { data: periods = [], isLoading } = useListFinancialPeriods();
+  const { data: periods = [], isLoading, isError, isFetching } = useListFinancialPeriods();
   const create = useCreateFinancialPeriod();
   const close = useCloseFinancialPeriod();
   const reopen = useReopenFinancialPeriod();
@@ -78,6 +79,7 @@ export default function FinancialPeriods() {
           <h1 className="text-2xl font-bold">الفترات المالية</h1>
           <p className="text-muted-foreground text-sm">إقفال الفترات يمنع تسجيل أو تعديل أي حركة بتاريخها</p>
         </div>
+        {!isLoading && !isError && !isFetching && <TableReportOutput title="الفترات المالية" filename="financial-periods" context={"كل الفترات"} headers={["الفترة","من","إلى","الحالة"]} rows={rows.map(p=>[p.label,formatDate(p.startDate),formatDate(p.endDate),p.status==="closed"?"مقفلة":"مفتوحة"])} />}
         <Button onClick={() => setOpen(true)}><Plus className="ms-1 h-4 w-4" /> فترة جديدة</Button>
       </div>
 

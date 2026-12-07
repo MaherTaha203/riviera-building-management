@@ -8,8 +8,8 @@ import { usePrint, PrintButton } from "@/lib/print";
 import { CashFundDoc } from "@/lib/print/documents";
 
 export default function CashFund() {
-  const { data: fund, isLoading } = useGetCashFund();
-  const { data: transactions = [], isLoading: txLoading } = useListCashTransactions();
+  const { data: fund, isLoading, isError, isFetching } = useGetCashFund();
+  const { data: transactions = [], isLoading: txLoading, isError: txError, isFetching: txFetching } = useListCashTransactions();
   const print = usePrint();
 
   if (isLoading) return <div className="p-8 text-center animate-pulse text-muted-foreground">جاري التحميل...</div>;
@@ -30,11 +30,15 @@ export default function CashFund() {
           <h1 className="text-2xl font-extrabold tracking-tight">الصندوق النقدي</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">كشف حساب الصندوق</p>
         </div>
-        <PrintExportButton
+        {!txLoading && <PrintExportButton disabled={isError || isFetching || txError || txFetching || !fund}
           prints={[{ label: "طباعة الصندوق", onClick: printCashFund }]}
           exportSpec={{ filename: "cash-fund", headers: ["التاريخ","البيان","مقبوضات","مدفوعات","الرصيد"],
-            getRows: () => txList.map((t: any) => [t.date, t.description, t.credit, t.debit, t.balance]) }}
-        />
+            getRows: () => {
+              const closing = Number(txList.length ? txList[txList.length - 1].balance : fund?.balanceILS ?? 0);
+              const opening = txList.length ? Math.round((Number(txList[0].balance) - Number(txList[0].credit) + Number(txList[0].debit)) * 100) / 100 : closing;
+              return [[null, "الرصيد الافتتاحي", null, null, opening], ...txList.map((t: any) => [t.date, t.description, Number(t.credit), Number(t.debit), Number(t.balance)]), [null, "الإجمالي والرصيد الختامي", txList.reduce((sum, t) => sum + (Number(t.credit) || 0), 0), txList.reduce((sum, t) => sum + (Number(t.debit) || 0), 0), closing], ...(fund?.balanceILS != null && Math.abs(Number(fund.balanceILS) - closing) >= 0.005 ? [[null, "رصيد الحركات يختلف عن الرصيد الحالي للصندوق؛ أعد تحميل البيانات قبل اعتماد الكشف."]] : [])];
+            } }}
+        />}
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -56,7 +60,7 @@ export default function CashFund() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-emerald-600 ltr-nums">
-              {formatAmount(txList.reduce((s: number, t: any) => s + t.credit, 0), "ILS")}
+              {formatAmount(txList.reduce((s: number, t: any) => s + (Number(t.credit) || 0), 0), "ILS")}
             </div>
           </CardContent>
         </Card>
@@ -67,7 +71,7 @@ export default function CashFund() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-rose-600 ltr-nums">
-              {formatAmount(txList.reduce((s: number, t: any) => s + t.debit, 0), "ILS")}
+              {formatAmount(txList.reduce((s: number, t: any) => s + (Number(t.debit) || 0), 0), "ILS")}
             </div>
           </CardContent>
         </Card>

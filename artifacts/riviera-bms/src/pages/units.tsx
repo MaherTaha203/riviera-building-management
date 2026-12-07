@@ -34,7 +34,7 @@ const typeLabels: Record<string, string> = {
 const emptyForm = { unitNumber: "", floor: "", type: "office", area: "", status: "vacant", description: "" };
 
 export default function Units() {
-  const { data: units = [], isLoading } = useListUnits();
+  const { data: units = [], isLoading, isError, isFetching } = useListUnits();
   const createUnit = useCreateUnit();
   const updateUnit = useUpdateUnit();
   const deleteUnit = useDeleteUnit();
@@ -85,6 +85,7 @@ export default function Units() {
     }
   };
 
+  const print = usePrint();
   if (isLoading) return <div className="p-8 text-center text-muted-foreground animate-pulse">جاري التحميل...</div>;
 
   const q = search.trim();
@@ -93,7 +94,6 @@ export default function Units() {
     (!q || String(u.unitNumber).includes(q) || String(u.floor).includes(q) || (u.description ?? "").includes(q))
   );
 
-  const print = usePrint();
   const printList = () => print(
     <ReportTable
       columns={[
@@ -102,6 +102,7 @@ export default function Units() {
         { label: "النوع", render: (u: any) => typeLabels[u.type] ?? u.type },
         { label: "المساحة (م²)", render: (u: any) => <span className="ltr-nums">{u.area}</span> },
         { label: "الحالة", render: (u: any) => statusLabels[u.status]?.label ?? u.status },
+        { label: "الوصف", render: (u: any) => u.description ?? "" },
       ]}
       rows={filtered}
     />,
@@ -116,10 +117,10 @@ export default function Units() {
           <p className="text-muted-foreground mt-1 text-[12.5px]">إدارة وحدات عمارة الريفييرا</p>
         </div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة القائمة", onClick: printList }]}
             exportSpec={{ filename: "units", headers: ["رقم الوحدة","الطابق","النوع","المساحة","الحالة","الوصف"],
-              getRows: () => (units as any[]).map((u: any) => [u.unitNumber, u.floor, u.type, u.area, u.status, u.description ?? ""]) }}
+              getRows: () => filtered.map((u: any) => [String(u.unitNumber), u.floor, typeLabels[u.type] ?? u.type, Number(u.area), statusLabels[u.status]?.label ?? u.status, u.description ?? ""]) }}
           />
           <Button onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إضافة وحدة
@@ -205,8 +206,8 @@ export default function Units() {
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div><Label>رقم الوحدة *</Label><Input value={form.unitNumber} onChange={e => setForm(f => ({ ...f, unitNumber: e.target.value }))} className="mt-1" /></div>
-              <div><Label>الطابق *</Label><Input value={form.floor} onChange={e => setForm(f => ({ ...f, floor: e.target.value }))} className="mt-1" /></div>
+              <div><Label htmlFor="qa-unit-number">رقم الوحدة *</Label><Input id="qa-unit-number" value={form.unitNumber} onChange={e => setForm(f => ({ ...f, unitNumber: e.target.value }))} className="mt-1" /></div>
+              <div><Label htmlFor="qa-unit-floor">الطابق *</Label><Input id="qa-unit-floor" value={form.floor} onChange={e => setForm(f => ({ ...f, floor: e.target.value }))} className="mt-1" /></div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -230,8 +231,8 @@ export default function Units() {
                 </Select>
               </div>
             </div>
-            <div><Label>المساحة (م²) *</Label><Input type="number" value={form.area} onChange={e => setForm(f => ({ ...f, area: e.target.value }))} className="mt-1 ltr-nums" /></div>
-            <div><Label>الوصف</Label><Input value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="qa-unit-area">المساحة (م²) *</Label><Input id="qa-unit-area" type="number" value={form.area} onChange={e => setForm(f => ({ ...f, area: e.target.value }))} className="mt-1 ltr-nums" /></div>
+            <div><Label htmlFor="qa-unit-description">الوصف</Label><Input id="qa-unit-description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className="mt-1" /></div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <Button onClick={handleSave} disabled={createUnit.isPending || updateUnit.isPending}>{createUnit.isPending || updateUnit.isPending ? "جارٍ التنفيذ…" : editing ? "حفظ التعديلات" : "إضافة"}</Button>

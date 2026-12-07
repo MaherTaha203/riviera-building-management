@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { db, settingsTable, exchangeRatesTable, usersTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { db, settingsTable, exchangeRatesTable, usersTable, authSessionsTable } from "@workspace/db";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { hashPassword } from "../lib/hash";
 import { authMiddleware, requireRole, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -76,6 +76,22 @@ router.patch("/settings/exchange-rates", authMiddleware, validateBody(UpdateExch
 });
 
 // Users
+// All administrator mutations serialize in the same PostgreSQL transaction.
+// Recheck the acting admin after acquiring the lock, not just in middleware.
+type UserTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+function userError(status: number, message: string): never {
+  throw Object.assign(new Error(message), { status, expose: true });
+}
+function strictId(value: unknown): number {
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) > 2147483647) return userError(400, "معرّف غير صالح");
+  return Number(value);
+}
+async function lockedAdmin(tx: UserTx, actor: JwtPayload): Promise<JwtPayload> {
+  await tx.execute(sql`select pg_advisory_xact_lock(68142, 1)`);
+  const [current] = await tx.select({ id: usersTable.id, name: usersTable.name, username: usersTable.username, role: usersTable.role }).from(usersTable).innerJoin(authSessionsTable, eq(authSessionsTable.userId, usersTable.id)).where(and(eq(usersTable.id, actor.userId), eq(authSessionsTable.id, actor.sessionId!), gt(authSessionsTable.expiresAt, new Date())));
+  if (!current || current.role !== "admin") return userError(403, "ليس لديك صلاحية للقيام بهذا الإجراء");
+  return { ...actor, name: current.name, username: current.username, role: current.role };
+}
 router.get("/settings/users", authMiddleware, async (_req, res): Promise<void> => {
   const users = await db.select({ id: usersTable.id, username: usersTable.username, name: usersTable.name, role: usersTable.role, createdAt: usersTable.createdAt }).from(usersTable);
   res.json(users);
@@ -89,14 +105,18 @@ router.post("/settings/users", authMiddleware, requireRole("admin"), validateBod
     return;
   }
   const passwordHash = await hashPassword(password);
-  const [newUser] = await db.insert(usersTable).values({ username, name, passwordHash, role }).returning();
-  await logAction(user, "CREATE", "user", newUser.id);
+  const newUser = await db.transaction(async tx => {
+    const actor = await lockedAdmin(tx, user);
+    const [created] = await tx.insert(usersTable).values({ username, name, passwordHash, role }).returning();
+    await logAction(actor, "CREATE", "user", created.id, undefined, tx);
+    return created;
+  });
   res.status(201).json({ id: newUser.id, username: newUser.username, name: newUser.name, role: newUser.role, createdAt: newUser.createdAt });
 });
 
 router.patch("/settings/users/:id", authMiddleware, requireRole("admin"), validateBody(UpdateUserBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
-  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const id = strictId(req.params.id);
   const { name, password, role } = req.body;
   if (!Number.isSafeInteger(id) || id <= 0 || (role != null && !["admin","manager","viewer"].includes(role)) || (password && Buffer.byteLength(password, "utf8") > 72)) {
     res.status(400).json({error:"بيانات المستخدم غير صالحة"}); return;
@@ -109,22 +129,30 @@ router.patch("/settings/users/:id", authMiddleware, requireRole("admin"), valida
   if (role != null) updates.role = role;
   if (password) updates.passwordHash = await hashPassword(password);
   if (!Object.keys(updates).length) { res.status(400).json({error:"لا توجد تعديلات"}); return; }
-  const [u] = await db.update(usersTable).set(updates).where(eq(usersTable.id, id)).returning();
-  if (!u) { res.status(404).json({ error: "User not found" }); return; }
-  await logAction(user, "UPDATE", "user", u.id);
+  const u = await db.transaction(async tx => {
+    const actor = await lockedAdmin(tx, user);
+    const [updated] = await tx.update(usersTable).set(updates).where(eq(usersTable.id, id)).returning();
+    if (!updated) return userError(404, "User not found");
+    if (password) await tx.delete(authSessionsTable).where(eq(authSessionsTable.userId, id));
+    await logAction(actor, "UPDATE", "user", updated.id, undefined, tx);
+    return updated;
+  });
   res.json({ id: u.id, username: u.username, name: u.name, role: u.role, createdAt: u.createdAt });
 });
 
 router.delete("/settings/users/:id", authMiddleware, requireRole("admin"), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
-  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const id = strictId(req.params.id);
   if (id === user.userId) {
     res.status(400).json({ error: "Cannot delete your own account" });
     return;
   }
-  const [u] = await db.delete(usersTable).where(eq(usersTable.id, id)).returning();
-  if (!u) { res.status(404).json({ error: "User not found" }); return; }
-  await logAction(user, "DELETE", "user", u.id);
+  await db.transaction(async tx => {
+    const actor = await lockedAdmin(tx, user);
+    const [deleted] = await tx.delete(usersTable).where(eq(usersTable.id, id)).returning();
+    if (!deleted) return userError(404, "User not found");
+    await logAction(actor, "DELETE", "user", deleted.id, undefined, tx);
+  });
   res.sendStatus(204);
 });
 

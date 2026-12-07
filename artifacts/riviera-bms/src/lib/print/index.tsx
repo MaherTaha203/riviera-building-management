@@ -24,6 +24,8 @@ export function fmtNum(value: unknown): string {
 
 export function fmtDate(value: unknown): string {
   if (!value) return "-";
+  const iso = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
   const d = new Date(value as string);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleDateString("en-GB"); // dd/mm/yyyy, locale-stable

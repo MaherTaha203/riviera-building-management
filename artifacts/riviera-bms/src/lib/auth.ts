@@ -1,4 +1,4 @@
-import { User } from "@workspace/api-client-react";
+import { logout as revokeSession, type User } from "@workspace/api-client-react";
 
 export function getToken(): string | null {
   return localStorage.getItem("riviera_token");
@@ -25,4 +25,10 @@ export function getUser(): User | null {
 
 export function setUser(user: User): void {
   localStorage.setItem("riviera_user", JSON.stringify(user));
+}
+
+/** Clear local state even if network revocation fails; caller reports failure. */
+export async function logoutSession(): Promise<void> {
+  try { await revokeSession(); }
+  finally { clearToken(); }
 }

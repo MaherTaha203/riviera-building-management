@@ -56,7 +56,7 @@ const chequeStatusLabels: Record<string, string> = { pending: "قيد الصرف
 const chequeStatusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = { pending: "secondary", deposited: "secondary", cleared: "default", bounced: "destructive", cancelled: "outline" };
 
 export default function PaymentVouchers() {
-  const { data: vouchers = [], isLoading } = useListPaymentVouchers();
+  const { data: vouchers = [], isLoading, isError, isFetching } = useListPaymentVouchers();
   const { data: rates } = useGetExchangeRates();
   const { data: bankAccounts = [] } = useListBankAccounts();
   const create = useCreatePaymentVoucher();
@@ -228,10 +228,10 @@ export default function PaymentVouchers() {
           <p className="text-muted-foreground mt-1 text-[12.5px]">تسجيل المصروفات والمدفوعات</p>
         </div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة السجل", onClick: printRegister }]}
             exportSpec={{ filename: "payment-vouchers", headers: ["رقم السند","التاريخ","المستفيد","البند","المبلغ","العملة","المبلغ (شيكل)","طريقة الدفع"],
-              getRows: () => filtered.map((v: any) => [v.voucherNumber, v.date, v.beneficiaryName, v.category, Number(v.amount), v.currency, Number(v.amountILS), v.paymentMethod]) }}
+              getRows: () => [...filtered.map((v: any) => [v.voucherNumber, v.date, v.beneficiaryName, v.category, Number(v.amount), v.currency, Number(v.amountILS), v.paymentMethod]), ["الإجمالي (شيكل)", null, null, null, null, null, filtered.reduce((sum, v) => sum + Number(v.amountILS), 0), null]] }}
           />
           <Button onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إصدار سند صرف

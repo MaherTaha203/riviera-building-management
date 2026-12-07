@@ -16,14 +16,23 @@
     display: block !important;
   }
 
-  @page {
-    size: A4;
-    margin: 14mm 12mm 18mm 12mm;
-  }
 
   html,
   body {
     background: #fff !important;
+  }
+}
+
+@page {
+  size: A4;
+  margin: 12mm 10mm 17mm 10mm;
+  /* Supported by modern Chromium print engines; ignored by older engines. */
+  @bottom-center {
+    content: counter(page) " / " counter(pages);
+    direction: ltr;
+    font-family: Arial, sans-serif;
+    font-size: 9px;
+    color: #475569;
   }
 }
 
@@ -188,20 +197,25 @@
   font-size: 10.5px;
   font-weight: 700;
   text-align: right;
-  padding: 7px 9px;
+  padding: 5px 5px;
   border-bottom: 1.5px solid var(--p-rule);
   border-top: 1px solid var(--p-line);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .print-table td {
   display: table-cell; /* override global .ltr-nums { display:inline-block } on cells */
-  padding: 5.5px 9px;
+  padding: 4px 5px;
+  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--p-soft);
   text-align: right;
   vertical-align: middle;
 }
 .print-table tbody tr:nth-child(even) td { background: #fcfcfd; }
-.print-table tr { page-break-inside: avoid; }
+.print-table tr { break-inside: avoid; page-break-inside: avoid; }
+.print-table tfoot { display: table-row-group; }
+.print-sec { break-after: avoid; }
+.print-signatures, .print-amount-box, .print-ctx, .print-footer { break-inside: avoid; }
 .print-table tfoot td {
   font-weight: 700;
   border-top: 2px solid var(--p-rule);
@@ -265,8 +279,9 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--p-navy);
-  color: #fff;
+  background: #fff;
+  color: var(--p-ink);
+  border: 1.5px solid var(--p-navy);
   border-radius: 6px;
   padding: 11px 16px;
   margin: 12px 0 0;
@@ -353,26 +368,29 @@
   page-break-after: auto;
 }
 
-/* Repeats on every printed page because it is position: fixed. */
+/* Keep the document footer in normal flow: fixed elements in the page
+   margin can be clipped by Chromium and overlap rows in other engines.
+   Per-page numbering remains in the @page margin box above. */
 .print-footer {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  margin-top: 10px;
   display: flex;
   justify-content: space-between;
   font-size: 9px;
-  color: var(--p-faint);
+  color: var(--p-muted);
   border-top: 1px solid var(--p-line);
   padding-top: 4px;
 }
 
-.ltr-nums {
+.print-doc .ltr-nums {
   direction: ltr;
   unicode-bidi: embed;
   display: inline-block;
   font-variant-numeric: tabular-nums;
 }
-.text-end { text-align: left; }
-.text-danger { color: #b3261e; }
-.text-success { color: #15803d; }
+.print-doc .text-end { text-align: left; }
+.print-doc .text-danger { color: #b3261e; }
+.print-doc .text-success { color: #15803d; }
+
+/* A cell with numeric bidi styling must remain a table cell, not inline-block. */
+.print-doc .print-table td.ltr-nums,
+.print-doc .print-table th.ltr-nums { display: table-cell; }

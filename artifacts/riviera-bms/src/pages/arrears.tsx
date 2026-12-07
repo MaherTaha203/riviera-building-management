@@ -1,4 +1,8 @@
 import { useState } from "react";
+import { PrintExportButton } from "@/components/PrintExportButton";
+import { usePrint, fmtNum } from "@/lib/print";
+import { ReportTable } from "@/lib/print/documents";
+import type { ExportCell } from "@/lib/export";
 import { useGetNotices, usePreviewLateFees, useApplyLateFees, useGetSettings } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,9 +19,9 @@ const money = (n: number) => <span className="ltr-nums">{formatAmount(Number(n |
 
 /** Arrears & collections dashboard: notices, overdue tenants, late-fee runner. */
 export default function Arrears() {
-  const { data: notices } = useGetNotices();
-  const { data: settings } = useGetSettings();
-  const { data: preview } = usePreviewLateFees();
+  const { data: notices, isLoading: noticesLoading, isFetching: noticesFetching, isError: noticesError } = useGetNotices();
+  const { data: settings, isLoading: settingsLoading, isFetching: settingsFetching, isError: settingsError } = useGetSettings();
+  const { data: preview, isLoading: previewLoading, isFetching: previewFetching, isError: previewError } = usePreviewLateFees();
   const apply = useApplyLateFees();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -27,6 +31,13 @@ export default function Arrears() {
   const s = settings as any;
   const pv = preview as any;
   const lateFeeOn = s?.lateFeeEnabled === "true";
+  const print = usePrint();
+  const groups: { label: string; filename: string; headers: string[]; rows: ExportCell[][] }[] = [
+    { label: "المستأجرون المتأخرون", filename: "overdue-tenants", headers: ["المستأجر", "المتأخر (شيكل)", "إجمالي المستحق (شيكل)"], rows: (n?.overdueTenants ?? []).map((t: any) => [t.tenantName ?? `#${t.tenantId}`, Number(t.overdueILS), Number(t.totalDueILS)]) },
+    { label: "عقود تنتهي قريباً", filename: "arrears-expiring-contracts", headers: ["العقد", "المستأجر", "الوحدة", "ينتهي", "الأيام المتبقية"], rows: (n?.expiringContracts ?? []).map((c: any) => [c.contractNumber, c.tenantName ?? `#${c.tenantId}`, c.unitNumber ?? `#${c.unitId}`, formatDate(c.endDate), Number(c.daysToExpiry)]) },
+    { label: "رسوم التأخير المعلقة", filename: "pending-late-fees", headers: ["الاستحقاق", "الفترة", "المتبقي (شيكل)", "الرسم (شيكل)"], rows: (lateFeeOn ? pv?.candidates ?? [] : []).map((c: any) => [`#${c.sourceChargeId}`, formatDate(c.periodStart), Number(c.outstandingILS), Number(c.feeILS)]) },
+  ];
+  const reportBusy = !n || !s || !pv || noticesLoading || noticesFetching || noticesError || settingsLoading || settingsFetching || settingsError || previewLoading || previewFetching || previewError;
 
   const doApply = async () => {
     try {
@@ -40,9 +51,12 @@ export default function Arrears() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2"><BellRing size={26} /> المتابعة والتحصيل</h1>
-        <p className="text-muted-foreground mt-1 text-[12.5px]">تنبيهات العقود المنتهية والمستأجرين المتأخرين وإدارة رسوم التأخير</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2"><BellRing size={26} /> المتابعة والتحصيل</h1>
+          <p className="text-muted-foreground mt-1 text-[12.5px]">تنبيهات العقود المنتهية والمستأجرين المتأخرين وإدارة رسوم التأخير</p>
+        </div>
+        <PrintExportButton disabled={reportBusy} prints={groups.map(group => ({ label: `طباعة ${group.label}`, onClick: () => print(<ReportTable rows={group.rows} columns={group.headers.map((label, index) => ({ label, render: (row: ExportCell[]) => typeof row[index] === "number" ? fmtNum(row[index]) : row[index] ?? "" }))}/>, { title: group.label }) }))} exportSpecs={groups.map(group => ({ label: group.label, filename: group.filename, headers: group.headers, getRows: () => group.rows }))}/>
       </div>
 
       {/* KPI row */}

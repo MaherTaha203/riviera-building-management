@@ -18,7 +18,7 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyForm = { bankName: "", accountNumber: "", accountName: "", currency: "ILS", notes: "" };
 
 export default function BankAccounts() {
-  const { data: accounts = [], isLoading } = useListBankAccounts();
+  const { data: accounts = [], isLoading, isError, isFetching } = useListBankAccounts();
   const create = useCreateBankAccount();
   const update = useUpdateBankAccount();
   const del = useDeleteBankAccount();
@@ -59,7 +59,7 @@ export default function BankAccounts() {
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };
 
-  const totalBalance = (accounts as any[]).reduce((s: number, a: any) => s + a.balanceILS, 0);
+  const totalBalance = (accounts as any[]).reduce((s: number, a: any) => s + Number(a.balanceILS), 0);
 
   const print = usePrint();
   const printList = () => print(
@@ -71,7 +71,7 @@ export default function BankAccounts() {
         { label: "الرصيد (شيكل)", render: (b: any) => <span className="ltr-nums">{fmtMoney(b.balanceILS, "ILS")}</span> },
       ]}
       rows={accounts as any[]}
-      footer={<tr><td colSpan={4}>إجمالي الأرصدة: {fmtMoney((accounts as any[]).reduce((s, b) => s + Number(b.balanceILS), 0), "ILS")}</td></tr>}
+      footer={<tr><td colSpan={5}>إجمالي الأرصدة: {fmtMoney(totalBalance, "ILS")}</td></tr>}
     />,
     { title: "تقرير الحسابات البنكية" },
   );
@@ -83,10 +83,10 @@ export default function BankAccounts() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h1 className="text-2xl font-extrabold tracking-tight">الحسابات البنكية</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الحسابات المصرفية</p></div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة التقرير", onClick: printList }]}
             exportSpec={{ filename: "bank-accounts", headers: ["اسم الحساب","البنك","رقم الحساب","العملة","الرصيد (شيكل)"],
-              getRows: () => (accounts as any[]).map((a: any) => [a.accountName, a.bankName, a.accountNumber, a.currency, Number(a.balanceILS)]) }}
+              getRows: () => [...(accounts as any[]).map((a: any) => [a.accountName, a.bankName, a.accountNumber, a.currency, Number(a.balanceILS)]), ["إجمالي الأرصدة", null, null, null, totalBalance]] }}
           />
           <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة حساب</Button>
         </div>

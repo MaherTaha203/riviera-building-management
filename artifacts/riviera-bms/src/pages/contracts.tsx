@@ -44,7 +44,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export default function Contracts() {
-  const { data: contracts = [], isLoading } = useListContracts();
+  const { data: contracts = [], isLoading, isError, isFetching } = useListContracts();
   const { data: tenants = [] } = useListTenants();
   const { data: units = [] } = useListUnits();
   const { data: rates } = useGetExchangeRates();
@@ -266,7 +266,7 @@ export default function Contracts() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h1 className="text-2xl font-extrabold tracking-tight">العقود</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة عقود الإيجار</p></div>
         <div className="flex items-center gap-2">
-          <PrintExportButton
+          <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[
               { label: "طباعة القائمة", onClick: printList },
               { label: "طباعة كل العقود", onClick: printAllContracts },

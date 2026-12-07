@@ -1,3 +1,4 @@
+import { TableReportOutput } from "@/components/TableReportOutput";
 import { useMemo, useState } from "react";
 import {
   useListRentCharges, useGenerateRentCharges, useCancelRentCharge,
@@ -29,7 +30,7 @@ export default function Receivables() {
   const tenantFilter = view.tenantId;
   const tenantIdNum = tenantFilter !== "all" ? Number(tenantFilter) : undefined;
 
-  const { data: charges = [], isLoading } = useListRentCharges(tenantIdNum ? { tenantId: tenantIdNum } : undefined);
+  const { data: charges = [], isLoading, isError, isFetching } = useListRentCharges(tenantIdNum ? { tenantId: tenantIdNum } : undefined);
   const { data: tenants = [] } = useListTenants();
   const { data: contracts = [] } = useListContracts();
   const generate = useGenerateRentCharges();
@@ -86,6 +87,7 @@ export default function Receivables() {
           <h1 className="text-2xl font-bold">الذمم والاستحقاقات</h1>
           <p className="text-muted-foreground text-sm">استحقاقات الإيجار وما هو مستحق على المستأجرين</p>
         </div>
+        {!isLoading && !isError && !isFetching && <TableReportOutput title="الذمم والاستحقاقات" filename="receivables" context={tenantIdNum ? ((tenants as any[]).find(t=>t.id===tenantIdNum)?.name ?? "#"+tenantIdNum) : "كل المستأجرين"} headers={["المستأجر","الفترة","الاستحقاق","المبلغ (₪)","المسدَّد (₪)","المتبقّي (₪)","الحالة"]} rows={[...rows.map(c => [c.tenantName ?? "#"+c.tenantId,formatDate(c.periodStart)+" — "+formatDate(c.periodEnd),formatDate(c.dueDate),Number(c.amountILS),Number(c.allocatedILS),c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS),statusLabel[c.status]??c.status]),["إجمالي المستحق",null,null,null,null,amountDue,null]]} />}
         <Button onClick={() => setGenOpen(true)}>
           <Plus className="ms-1 h-4 w-4" /> توليد استحقاقات
         </Button>

@@ -24,7 +24,9 @@ import {
   LogOut,
   Building2,
 } from "lucide-react";
-import { getUser, clearToken } from "@/lib/auth";
+import { getUser, logoutSession } from "@/lib/auth";
+import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 
 const navItems = [
   { name: "لوحة التحكم", path: "/dashboard", icon: LayoutDashboard },
@@ -60,9 +62,12 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const user = getUser();
   const initial = (user?.name || user?.username || "U").charAt(0);
 
-  const handleLogout = () => {
-    clearToken();
-    setLocation("/login");
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const handleLogout = async () => {
+    try { await logoutSession(); }
+    catch { toast({ title: "تم الخروج محلياً", description: "تعذّر إبطال الجلسة على الخادم. تحقق من الاتصال.", variant: "destructive" }); }
+    finally { queryClient.clear(); setLocation("/login"); }
   };
 
   const NavLink = ({ item }: { item: any }) => {
