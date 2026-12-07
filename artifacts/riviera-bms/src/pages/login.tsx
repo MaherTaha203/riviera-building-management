@@ -203,6 +203,11 @@ export default function Login() {
                 </p>
               </div>
 
+              {new URLSearchParams(window.location.search).get("session") === "expired" && (
+                <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  انتهت صلاحية جلسة الدخول. يرجى تسجيل الدخول مجدداً.
+                </p>
+              )}
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
                   {/* Username */}

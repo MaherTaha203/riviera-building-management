@@ -17,6 +17,12 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 
 let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
+let _unauthorizedHandler: ((token: string) => void) | null = null;
+
+/** Notify the host only when an authenticated API request loses its session. */
+export function setUnauthorizedHandler(handler: ((token: string) => void) | null): void {
+  _unauthorizedHandler = handler;
+}
 
 /**
  * Set a base URL that is prepended to every relative request URL
@@ -351,10 +357,12 @@ export async function customFetch<T = unknown>(
 
   // Attach bearer token when an auth getter is configured and no
   // Authorization header has been explicitly provided.
+  let attachedToken: string | null = null;
   if (_authTokenGetter && !headers.has("authorization")) {
     const token = await _authTokenGetter();
     if (token) {
       headers.set("authorization", `Bearer ${token}`);
+      attachedToken = token;
     }
   }
 
@@ -363,6 +371,18 @@ export async function customFetch<T = unknown>(
   const response = await fetch(input, { ...init, method, headers });
 
   if (!response.ok) {
+    // A login failure is not session expiry. Ignore explicit foreign tokens,
+    // non-API URLs, redirects to another origin, and stale in-flight responses.
+    if (response.status === 401 && attachedToken && _baseUrl && _unauthorizedHandler) {
+      const apiPrefix = _baseUrl + "/api/";
+      const url = requestInfo.url.split("?")[0];
+      const finalUrl = (response.url || requestInfo.url).split("?")[0];
+      if (url.startsWith(apiPrefix) && finalUrl === url &&
+          url !== apiPrefix + "auth/login" && url !== apiPrefix + "auth/logout" &&
+          await _authTokenGetter?.() === attachedToken) {
+        _unauthorizedHandler(attachedToken);
+      }
+    }
     const errorData = await parseErrorBody(response, method);
     throw new ApiError(response, errorData, requestInfo);
   }

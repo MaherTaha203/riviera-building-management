@@ -32,9 +32,10 @@ class SPAHandler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
         super().do_GET()
 
-def login(page):
-    page.goto(FRONT + "/account-statements")
-    expect(page).to_have_url(re.compile(r"/login$"))
+def login(page, navigate=True):
+    if navigate:
+        page.goto(FRONT + "/account-statements")
+        expect(page).to_have_url(re.compile(r"/login$"))
     page.locator('input[name="username"]').fill("qa-browser-admin")
     page.locator('input[name="password"]').fill("local-only-browser-fixture")
     page.get_by_role("button", name="تسجيل الدخول", exact=True).click()
@@ -50,6 +51,32 @@ def api(page, method, path, body=None, status=200):
     result = page.request.fetch(API + path, **kwargs)
     assert result.status == status, f"{method} {path}: HTTP {result.status} (expected {status})"
     return result.json() if result.status != 204 else None
+
+def expect_expired(page):
+    expect(page).to_have_url(re.compile(r"/login\?session=expired$"), timeout=30000)
+    expect(page.get_by_role("alert")).to_contain_text("انتهت صلاحية جلسة الدخول")
+    assert page.evaluate("localStorage.getItem('riviera_token') === null && localStorage.getItem('riviera_user') === null")
+    expect(page.locator("main h1")).to_have_count(0)
+
+def exercise_expired_sessions(page):
+    # Reproduce the production screenshot: a stored user and legacy token
+    # survive a deploy but the API refuses the old credential.
+    page.goto(FRONT + "/login")
+    page.evaluate("""() => {
+        localStorage.setItem('riviera_token', 'legacy-token-without-session');
+        localStorage.setItem('riviera_user', JSON.stringify({id:1,name:'Legacy',role:'manager'}));
+    }""")
+    page.goto(FRONT + "/dashboard")
+    expect_expired(page)
+    login(page, navigate=False)
+    # Revoke a genuine isolated session on the server, then revisit a protected
+    # page with the old browser storage still present.
+    api(page, "POST", "/auth/logout")
+    page.goto(FRONT + "/dashboard")
+    expect_expired(page)
+    login(page, navigate=False)
+    assert api(page, "GET", "/auth/me")["role"] == "admin"
+    print("PASS: legacy and revoked sessions redirect, clear storage, and allow fresh login")
 
 def seed_from_browser(page):
     # Actually exercise the form and its save action for both master-data pages.
@@ -155,7 +182,9 @@ def main():
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.on("response",lambda r: errors.append(f"HTTP {r.status} {urlsplit(r.url).path}") if r.url.startswith(API) and r.status>=500 else None)
-                login(page)
+                exercise_expired_sessions(page)
+                # From here on no protected request should fail authentication.
+                page.on("response", lambda r: errors.append(f"HTTP {r.status} {urlsplit(r.url).path}") if r.url.startswith(API) and r.status in (401,403) else None)
                 if engine == pw.chromium:
                     tenant, _ = seed_from_browser(page)
                     export_statement(page,tenant)
