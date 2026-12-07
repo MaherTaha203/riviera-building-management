@@ -211,7 +211,8 @@ def main():
             assert draft_requests == [{"expectedRevision": 0, "rows": [{"dueDate": "2026-04-11", "amount": "50000"}, {"dueDate": "2026-04-11", "amount": "218000"}]}]
             page.get_by_role("button", name="جدول الدفعات", exact=True).click()
             expect(page.get_by_role("dialog").get_by_label("مبلغ الدفعة 2", exact=True)).to_have_value("218000")
-            page.get_by_role("dialog").get_by_role("button", name="إغلاق", exact=True).click()
+            page.get_by_role("dialog").get_by_role("button", name="إغلاق جدول الدفعات", exact=True).click()
+            expect(page.get_by_role("dialog")).to_have_count(0, timeout=30000)
             print("PASS: actual contract draft UI, unequal same-date rows, over-total guard, save and reload")
             malformed_documents = True
             page.reload(wait_until="domcontentloaded")
