@@ -54,6 +54,10 @@ export const GetDashboardSummaryResponse = zod.object({
   "cashBalanceILS": zod.number(),
   "totalBankBalanceILS": zod.number().optional(),
   "pendingCheques": zod.number().optional(),
+  "activeContractTotalILS": zod.number().optional(),
+  "pendingChequesTotalILS": zod.number().optional(),
+  "pendingIncomingChequesILS": zod.number().optional(),
+  "pendingOutgoingChequesILS": zod.number().optional(),
   "totalReceivableILS": zod.number().optional(),
   "overdueReceivableILS": zod.number().optional(),
   "unaccruedRentILS": zod.number().optional(),
@@ -1138,8 +1142,8 @@ export const ListRentChargesResponse = zod.array(ListRentChargesResponseItem)
 
 export const GenerateRentChargesBody = zod.object({
   "contractId": zod.number(),
-  "fromDate": zod.string().optional().describe('Include scheduled periods starting on or after this date (YYYY-MM-DD). Defaults to contract start.'),
-  "upToDate": zod.string().optional().describe('Include scheduled periods starting on or before this date (YYYY-MM-DD). Defaults to contract end.')
+  "fromDate": zod.string().optional().describe('Include scheduled payment dates on or after this date (YYYY-MM-DD). Defaults to contract start.'),
+  "upToDate": zod.string().optional().describe('Include scheduled payment dates on or before this date (YYYY-MM-DD). Defaults to contract end.')
 })
 
 

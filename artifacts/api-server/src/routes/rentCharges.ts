@@ -5,8 +5,8 @@ import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { validateBody } from "../lib/validate";
 import { GenerateRentChargesBody, UpdateRentChargeBody } from "@workspace/api-zod";
-import { generateChargesForContract, tenantAmountDueILS, computeLateFees, applyLateFees, reconcileTenantCredit, lockTenantReceivables, type LateFeePolicy } from "../lib/receivables";
-import { syncChargeLedger, clearChargeLedger } from "../lib/chargeLedger";
+import { generateChargesForContract, approvedPaymentSchedule, tenantAmountDueILS, computeLateFees, applyLateFees, reconcileTenantCredit, lockTenantReceivables, type LateFeePolicy } from "../lib/receivables";
+import { syncChargeLedger, syncManualInstallmentLedger, clearChargeLedger } from "../lib/chargeLedger";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -53,13 +53,6 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
   const contractId = Number(req.body.contractId);
   const [contract] = await db.select().from(contractsTable).where(eq(contractsTable.id, contractId));
   if (!contract) { res.status(404).json({ error: "Contract not found" }); return; }
-  const fromDate = req.body.fromDate ?? contract.startDate;
-  const upToDate = req.body.upToDate ?? contract.endDate;
-  const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
-  if (!validDate(fromDate) || !validDate(upToDate) || fromDate > upToDate ||
-      (req.body.fromDate != null && (fromDate < contract.startDate || upToDate > contract.endDate))) {
-    res.status(400).json({ error: "نطاق التوليد غير صالح؛ يجب أن يكون ضمن مدة العقد" }); return;
-  }
 
   const created = await db.transaction(async (tx) => {
     // Serializes against any other write that can touch this tenant's open
@@ -67,14 +60,26 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
     // bouncing, another generate call for a different contract of the same
     // tenant) — required for reconcileTenantCredit below to be race-free.
     await lockTenantReceivables(tx, contract.tenantId);
-    const rows = await generateChargesForContract(tx, {
-      id: contract.id, tenantId: contract.tenantId, startDate: contract.startDate, endDate: contract.endDate,
-      rentAmountILS: contract.rentAmountILS, paymentFrequency: contract.paymentFrequency, paymentCount: contract.paymentCount,
-      rentBasis: contract.rentBasis,
-    }, upToDate, user.userId, fromDate);
+    const [current] = await tx.select().from(contractsTable).where(eq(contractsTable.id, contractId)).for("update");
+    if (!current) throw Object.assign(new Error("العقد غير موجود"),{status:404,expose:true});
+    const manual = await approvedPaymentSchedule(tx,current);
+    const fromDate = req.body.fromDate ?? current.startDate;
+    const requestedEnd = req.body.upToDate ?? current.endDate;
+    const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
+    if (!validDate(fromDate) || !validDate(requestedEnd) || fromDate>requestedEnd ||
+        fromDate<current.startDate || (req.body.fromDate!=null && requestedEnd>current.endDate)) {
+      throw Object.assign(new Error("نطاق التوليد غير صالح؛ يجب أن يكون ضمن مدة العقد"),{status:400,expose:true});
+    }
+    // Legacy callers may request a later end; clamp to the contract instead of
+    // re-anchoring its existing recognition or collection schedule.
+    const upToDate = requestedEnd>current.endDate ? current.endDate : requestedEnd;
+    const rows = await generateChargesForContract(tx,current,upToDate,user.userId,fromDate);
     // Post the accrual entry (DR income / CR receivable) for each new charge.
     for (const row of rows) {
-      await syncChargeLedger(tx, { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId });
+      const params = { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId };
+      if (row.paymentInstallmentId != null && manual) {
+        await syncManualInstallmentLedger(tx,params,manual.slices.filter(s=>s.installmentId===row.paymentInstallmentId));
+      } else await syncChargeLedger(tx,params);
     }
     // Charge issuance stays a manual decision, but once a charge exists, money
     // the tenant already paid before it existed to absorb — e.g. a cash
@@ -139,6 +144,12 @@ router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeB
     await lockTenantReceivables(tx, pre.tenantId);
     const [existing] = await tx.select().from(rentChargesTable).where(eq(rentChargesTable.id, id));
     if (!existing) return null;
+    if (existing.paymentInstallmentId != null && existing.kind === "rent") {
+      if (req.body.amountILS != null || req.body.dueDate != null) throw Object.assign(new Error("عدّل الدفعة من إجراءات الخصم أو إعادة الجدولة؛ لا يجوز تغيير استحقاق الجدول المعتمد مباشرة"),{status:409,expose:true});
+      if (req.body.notes === undefined) return existing;
+      const [row] = await tx.update(rentChargesTable).set({notes:req.body.notes??null}).where(eq(rentChargesTable.id,id)).returning();
+      return row ?? null;
+    }
     const updates: Record<string, unknown> = {};
     if (req.body.amountILS != null) updates.amountILS = String(req.body.amountILS);
     if (req.body.dueDate != null) updates.dueDate = req.body.dueDate;
@@ -170,6 +181,7 @@ router.post("/rent-charges/:id/cancel", authMiddleware, async (req, res): Promis
     await lockTenantReceivables(tx, pre.tenantId);
     const [existing] = await tx.select().from(rentChargesTable).where(eq(rentChargesTable.id, id));
     if (!existing) return { notFound: true as const };
+    if (existing.paymentInstallmentId != null && existing.kind === "rent") throw Object.assign(new Error("لا يمكن إلغاء دفعة من جدول معتمد مباشرة"),{status:409,expose:true});
     if (Number(existing.allocatedILS) > 0.005) return { conflict: true as const };
     const [row] = await tx.update(rentChargesTable).set({ status: "cancelled" }).where(eq(rentChargesTable.id, id)).returning();
     await clearChargeLedger(tx, id); // reverse the accrual entry

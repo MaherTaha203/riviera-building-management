@@ -80,6 +80,10 @@ export interface DashboardSummary {
   cashBalanceILS: number;
   totalBankBalanceILS?: number;
   pendingCheques?: number;
+  activeContractTotalILS?: number;
+  pendingChequesTotalILS?: number;
+  pendingIncomingChequesILS?: number;
+  pendingOutgoingChequesILS?: number;
   totalReceivableILS?: number;
   overdueReceivableILS?: number;
   unaccruedRentILS?: number;
@@ -1481,9 +1485,9 @@ export interface LateFeeApplyResult {
 
 export interface GenerateRentChargesInput {
   contractId: number;
-  /** Include scheduled periods starting on or after this date (YYYY-MM-DD). Defaults to contract start. */
+  /** Include scheduled payment dates on or after this date (YYYY-MM-DD). Defaults to contract start. */
   fromDate?: string;
-  /** Include scheduled periods starting on or before this date (YYYY-MM-DD). Defaults to contract end. */
+  /** Include scheduled payment dates on or before this date (YYYY-MM-DD). Defaults to contract end. */
   upToDate?: string;
 }
 

@@ -20,6 +20,7 @@ import transfersRouter from "./transfers";
 import financialPeriodsRouter from "./financialPeriods";
 import reportsRouter from "./reports";
 import noticesRouter from "./notices";
+import paymentPlansRouter from "./paymentPlans";
 
 const router: IRouter = Router();
 
@@ -31,6 +32,7 @@ router.use(dashboardRouter);
 router.use(unitsRouter);
 router.use(tenantsRouter);
 router.use(contractsRouter);
+router.use(paymentPlansRouter);
 router.use(receiptVouchersRouter);
 router.use(paymentVouchersRouter);
 router.use(cashFundRouter);

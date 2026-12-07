@@ -170,7 +170,7 @@ export default function Receivables() {
                       <TableCell className="font-medium">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</TableCell>
                       <TableCell><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
                       <TableCell className="text-end">
-                        {c.status !== "cancelled" && Number(c.allocatedILS) === 0 ? (
+                        {c.status !== "cancelled" && Number(c.allocatedILS) === 0 && !(c.paymentInstallmentId != null && c.kind === "rent") ? (
                           <Button variant="ghost" size="sm" onClick={() => setCancelId(c.id)} aria-label="إلغاء">
                             <Ban className="h-4 w-4" />
                           </Button>
@@ -216,7 +216,7 @@ export default function Receivables() {
                   onChange={e => setGenForm(f => ({ ...f, upToDate: e.target.value }))} />
               </div>
             </div>
-            <p className="text-muted-foreground text-xs">تُولَّد الدفعات التي يبدأ موعدها ضمن النطاق المحدد، دون تغيير تقسيم العقد أو تكرار استحقاقات موجودة.</p>
+            <p className="text-muted-foreground text-xs">تُولَّد الدفعات التي يقع تاريخ استحقاقها ضمن النطاق المحدد، دون تغيير تقسيم العقد أو تكرار استحقاقات موجودة.</p>
             {selectedContract && !rangeValid && <p className="text-destructive text-xs">اختر تاريخين صحيحين ضمن مدة العقد وبترتيب زمني.</p>}
             {selectedContract && <Button type="button" variant="outline" size="sm" onClick={() => selectContract(genForm.contractId)}>استعادة كامل مدة العقد</Button>}
           </div>

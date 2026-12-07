@@ -6,8 +6,10 @@
 //
 //   tenant amount due = Σ (amount − allocated) over their non-cancelled charges
 // ---------------------------------------------------------------------------
-import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable } from "@workspace/db";
+import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable } from "@workspace/db";
 import { and, eq, lte, ne, sql, asc, inArray } from "drizzle-orm";
+
+import { validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, paymentAmountCents } from "./paymentPlan";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -149,6 +151,28 @@ export function contractChargeSchedule(contract: ScheduleInput, upToDate: string
     .filter((p) => p.periodStart <= upToDate);
 }
 
+/** One collection charge per installment; recognition may span several
+ * original rental periods. The original agreement, not a mutable receipt or
+ * an arbitrary payment date, determines the income for each period. */
+export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike) {
+  const [plan] = await exec.select().from(contractPaymentPlansTable).where(and(
+    eq(contractPaymentPlansTable.contractId, contract.id), eq(contractPaymentPlansTable.status, "approved"),
+  ));
+  if (!plan) return null;
+  const rows = await exec.select().from(contractPaymentInstallmentsTable)
+    .where(eq(contractPaymentInstallmentsTable.planId, plan.id)).orderBy(asc(contractPaymentInstallmentsTable.position));
+  const periods = contractChargeSchedule(contract, contract.endDate);
+  const recognition = periods.map(p => ({periodStart:p.periodStart, periodEnd:p.periodEnd, amountILSCents:Math.round(p.amountILS * 100)}))
+    .filter(p => p.amountILSCents > 0);
+  const validated = validatePaymentPlan({total:plan.total,startDate:contract.startDate,endDate:contract.endDate,rows,requireComplete:true});
+  if (recognition.reduce((sum,p)=>sum+p.amountILSCents,0) !== paymentAmountCents(plan.totalILS)) {
+    throw Object.assign(new Error("قيمة العقد تغيّرت عن جدول الدفعات المعتمد"), {status:409, expose:true});
+  }
+  const installments = convertPaymentPlanToILS(validated, plan.totalILS).map((p,i)=>({...p,id:rows[i].id}));
+  const slices = matchPaymentRecognition(recognition,installments);
+  return { plan, installments, slices };
+}
+
 /**
  * Generate rent charges for a contract, one per payment period, from its start
  * up to `upToDate` (and never past the contract end or its paymentCount). Each
@@ -163,8 +187,23 @@ export function contractChargeSchedule(contract: ScheduleInput, upToDate: string
  * be generated again.
  */
 export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null, fromDate = contract.startDate) {
-  // Filter the original schedule, never re-anchor or re-divide the contract.
-  const schedule = contractChargeSchedule(contract, upToDate).filter(p => p.periodStart >= fromDate);
+  const manual = await approvedPaymentSchedule(tx, contract);
+  if (manual) {
+    const live = await tx.select({id:rentChargesTable.paymentInstallmentId}).from(rentChargesTable).where(and(
+      eq(rentChargesTable.contractId,contract.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"),
+    ));
+    if (live.some(r=>r.id === null)) throw Object.assign(new Error("توجد استحقاقات قديمة لا تتوافق مع الجدول اليدوي"),{status:409,expose:true});
+    const taken = new Set(live.map(r=>r.id));
+    const pending = manual.installments.filter(p=>p.dueDate>=fromDate && p.dueDate<=upToDate && !taken.has(p.id));
+    if (!pending.length) return [];
+    return tx.insert(rentChargesTable).values(pending.map(p=>{
+      const slices = manual.slices.filter(s=>s.installmentId===p.id);
+      return {contractId:contract.id,tenantId:contract.tenantId,paymentInstallmentId:p.id,
+        periodStart:slices[0].periodStart,periodEnd:slices[slices.length-1].periodEnd,dueDate:p.dueDate,
+        amountILS:(p.amountILSCents/100).toFixed(2),createdBy:createdBy??null};
+    })).returning();
+  }
+  const schedule = contractChargeSchedule(contract, upToDate).filter(p=>p.periodStart>=fromDate);
   if (schedule.length === 0) return [];
 
   const live = await tx
@@ -370,6 +409,7 @@ export interface LateFeePolicy {
 
 export interface LateFeeCandidate {
   sourceChargeId: number;
+  paymentInstallmentId?: number | null;
   contractId: number;
   tenantId: number;
   periodStart: string;
@@ -407,7 +447,7 @@ export async function computeLateFees(exec: Exec, policy: LateFeePolicy, asOf: s
     if (existing) continue;
     const feeILS = feeFor(policy, outstanding);
     if (feeILS <= 0.005) continue;
-    out.push({ sourceChargeId: c.id, contractId: c.contractId, tenantId: c.tenantId, periodStart: c.periodStart, periodEnd: c.periodEnd, outstandingILS: outstanding, feeILS });
+    out.push({ sourceChargeId: c.id, paymentInstallmentId: c.paymentInstallmentId, contractId: c.contractId, tenantId: c.tenantId, periodStart: c.periodStart, periodEnd: c.periodEnd, outstandingILS: outstanding, feeILS });
   }
   return out;
 }
@@ -427,7 +467,7 @@ export async function applyLateFees(tx: Exec, policy: LateFeePolicy, asOf: strin
       .values({
         contractId: cand.contractId, tenantId: cand.tenantId,
         periodStart: cand.periodStart, periodEnd: cand.periodEnd, dueDate: asOf,
-        kind: "late_fee", sourceChargeId: cand.sourceChargeId,
+        kind: "late_fee", sourceChargeId: cand.sourceChargeId, paymentInstallmentId: cand.paymentInstallmentId ?? null,
         amountILS: cand.feeILS.toFixed(2), createdBy: createdBy ?? null,
         notes: `رسوم تأخير على استحقاق #${cand.sourceChargeId}`,
       })

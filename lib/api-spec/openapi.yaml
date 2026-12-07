@@ -1675,6 +1675,14 @@ components:
           type: number
         pendingCheques:
           type: integer
+        activeContractTotalILS:
+          type: number
+        pendingChequesTotalILS:
+          type: number
+        pendingIncomingChequesILS:
+          type: number
+        pendingOutgoingChequesILS:
+          type: number
         totalReceivableILS:
           # What tenants owe in total, from the aging report — the same source
           # as the arrears page, so the two cannot disagree.
@@ -2921,10 +2929,10 @@ components:
         contractId:
           type: integer
         fromDate:
-          description: "Include scheduled periods starting on or after this date (YYYY-MM-DD). Defaults to contract start."
+          description: "Include scheduled payment dates on or after this date (YYYY-MM-DD). Defaults to contract start."
           type: string
         upToDate:
-          description: "Include scheduled periods starting on or before this date (YYYY-MM-DD). Defaults to contract end."
+          description: "Include scheduled payment dates on or before this date (YYYY-MM-DD). Defaults to contract end."
           type: string
 
     RentChargeUpdate:

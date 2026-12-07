@@ -6,6 +6,7 @@ import { authMiddleware } from "../lib/auth";
 import { smark } from "../lib/diag";
 import { cashBalanceILS, resolveBankBalances } from "../lib/accounts";
 import { computeNotices } from "../lib/notices";
+import { contractChargeSchedule } from "../lib/receivables";
 
 const router = Router();
 
@@ -27,9 +28,13 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     }).from(unitsTable),
     db.select({ count: sql<number>`count(*)` }).from(tenantsTable),
     db.select({
-      active: sql<number>`count(*) filter (where status = 'active')`,
-      expiring: sql<number>`count(*) filter (where status = 'active' and end_date <= ${thirtyDaysFromNow})`,
-    }).from(contractsTable),
+      startDate: contractsTable.startDate,
+      endDate: contractsTable.endDate,
+      rentAmountILS: contractsTable.rentAmountILS,
+      rentBasis: contractsTable.rentBasis,
+      paymentFrequency: contractsTable.paymentFrequency,
+      paymentCount: contractsTable.paymentCount,
+    }).from(contractsTable).where(eq(contractsTable.status, "active")),
     // Settle-on-clear: a cheque-method voucher's amount counts toward "monthly
     // receipts" only once its linked cheque actually clears — otherwise this
     // KPI would show money as "received this month" that hasn't moved yet,
@@ -53,7 +58,11 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
       ), 0)`,
       cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)`,
     }).from(paymentVouchersTable),
-    db.select({ pending: sql<number>`count(*) filter (where status = 'pending')` }).from(chequesTable),
+    db.select({
+      pending: sql<number>`count(*) filter (where status in ('pending', 'deposited'))`,
+      incoming: sql<number>`coalesce(sum(amount_ils) filter (where type = 'incoming' and status in ('pending', 'deposited')), 0)`,
+      outgoing: sql<number>`coalesce(sum(amount_ils) filter (where type = 'outgoing' and status in ('pending', 'deposited')), 0)`,
+    }).from(chequesTable),
     db.select({ id: bankAccountsTable.id, balanceILS: bankAccountsTable.balanceILS }).from(bankAccountsTable),
   ]);
   const legacyCashBalance = Number(receipts[0]?.cash ?? 0) - Number(payments[0]?.cash ?? 0);
@@ -67,6 +76,11 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     resolveBankBalances(db, banks),
   ]);
   const totalBankBalance = [...bankBalances.values()].reduce((s, v) => s + v, 0);
+  // Full contractual value, independent of charge generation and collections.
+  const activeContractTotalILS = contracts.reduce((sum, c) => sum + contractChargeSchedule(c, c.endDate).reduce((cents, p) => cents + Math.round(p.amountILS * 100), 0), 0) / 100;
+  const pendingIncomingChequesILS = Number(cheques[0]?.incoming ?? 0);
+  const pendingOutgoingChequesILS = Number(cheques[0]?.outgoing ?? 0);
+  const pendingChequesTotalILS = Math.round((pendingIncomingChequesILS + pendingOutgoingChequesILS) * 100) / 100;
 
   // Receivables. The dashboard previously reported cash, banks, cheques and
   // the month's collections but nothing at all about what tenants owe — the
@@ -83,8 +97,12 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     occupiedUnits: Number(units[0]?.occupied ?? 0),
     vacantUnits: Number(units[0]?.vacant ?? 0),
     totalTenants: Number(tenants[0]?.count ?? 0),
-    activeContracts: Number(contracts[0]?.active ?? 0),
-    expiringContractsSoon: Number(contracts[0]?.expiring ?? 0),
+    activeContracts: contracts.length,
+    expiringContractsSoon: contracts.filter(c => c.endDate <= thirtyDaysFromNow).length,
+    activeContractTotalILS,
+    pendingIncomingChequesILS,
+    pendingOutgoingChequesILS,
+    pendingChequesTotalILS,
     monthlyReceiptsILS: Number(receipts[0]?.monthly ?? 0),
     monthlyPaymentsILS: Number(payments[0]?.monthly ?? 0),
     cashBalanceILS: cashBalance,

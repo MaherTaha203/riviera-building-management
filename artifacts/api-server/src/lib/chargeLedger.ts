@@ -16,7 +16,7 @@
 // ---------------------------------------------------------------------------
 import { db } from "@workspace/db";
 import { requireSystemAccountId, SYSTEM_ACCOUNTS } from "./accounts";
-import { setSourceJournalEffect, type JournalLeg } from "./ledger";
+import { setSourceJournalEffect, postJournalEntry, type JournalLeg } from "./ledger";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -51,4 +51,27 @@ export async function syncChargeLedger(tx: Exec, p: ChargeLedgerParams): Promise
 /** Cancel/delete: reverse a charge's accrual entry (leaves an audit trail). */
 export async function clearChargeLedger(tx: Exec, chargeId: number): Promise<void> {
   await setSourceJournalEffect(tx, { sourceType: "rent_charge", sourceId: chargeId }, null);
+}
+
+/** Collection is one charge, but revenue is booked in its original periods.
+ * Each slice is a balanced journal entry; the charge ID stays the source for
+ * reconciliation and future corrections. Never post the full instalment again
+ * on its collection date. */
+export async function syncManualInstallmentLedger(tx: Exec, p: ChargeLedgerParams, slices: readonly {periodStart:string;amountILSCents:number}[]) {
+  if (!slices.length || slices.some(s=>!Number.isSafeInteger(s.amountILSCents) || s.amountILSCents<=0) ||
+      slices.reduce((n,s)=>n+s.amountILSCents,0)!==Math.round(Number(p.amountILS)*100)) {
+    throw new Error("Manual installment recognition total differs from charge");
+  }
+  const key = {sourceType:"rent_charge" as const,sourceId:p.chargeId};
+  const receivableId = await requireSystemAccountId(tx,SYSTEM_ACCOUNTS.RECEIVABLE);
+  const incomeId = await requireSystemAccountId(tx,SYSTEM_ACCOUNTS.RENT_INCOME);
+  const party = {relatedPartyType:"tenant",relatedPartyId:p.tenantId};
+  await setSourceJournalEffect(tx,key,null,p.createdBy??null);
+  for (const slice of slices) {
+    const amountILS=slice.amountILSCents/100;
+    await postJournalEntry(tx,[
+      {accountId:receivableId,direction:"credit",amountILS,...party},
+      {accountId:incomeId,direction:"debit",amountILS,...party},
+    ],{...key,txnDate:slice.periodStart,createdBy:p.createdBy??null});
+  }
 }

@@ -1,13 +1,13 @@
 import { Router } from "express";
-import { db, contractsTable, tenantsTable, unitsTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { db, contractsTable, tenantsTable, unitsTable, contractPaymentPlansTable } from "@workspace/db";
+import { and, eq } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { generateContractNumber } from "../lib/vouchers";
 import { syncUnitStatus } from "../lib/occupancy";
 import { validateBody } from "../lib/validate";
 import { CreateContractBody, UpdateContractBody } from "@workspace/api-zod";
-import { contractChargeSchedule } from "../lib/receivables";
+import { contractChargeSchedule, lockTenantReceivables } from "../lib/receivables";
 import { listContracts } from "../lib/listQueries";
 
 const router = Router();
@@ -184,6 +184,26 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
   // Update + re-derive unit occupancy atomically: a status change to/from
   // "active" (e.g. terminating a contract) must flip the unit in the same step.
   const contract = await db.transaction(async (tx) => {
+    await lockTenantReceivables(tx,existing.tenantId);
+    const [current] = await tx.select().from(contractsTable).where(eq(contractsTable.id,id)).for("update");
+    if (!current) return null;
+    const [approved] = await tx.select({id:contractPaymentPlansTable.id}).from(contractPaymentPlansTable).where(and(
+      eq(contractPaymentPlansTable.contractId,id),eq(contractPaymentPlansTable.status,"approved"),
+    ));
+    if (approved) {
+      // Keep the recognition basis fixed until a dedicated, audited adjustment
+      // procedure can revise the schedule. Allow notes/status/attachments.
+      const frozen = ["startDate","endDate","rentAmount","currency","exchangeRate","rentAmountILS","paymentFrequency","rentBasis","paymentCount"] as const;
+      for (const field of frozen) {
+        if (!(field in updates)) continue;
+        const proposed = updates[field];
+        const actual = current[field];
+        const numeric = ["rentAmount","exchangeRate","rentAmountILS","paymentCount"].includes(field);
+        if (proposed == null ? actual != null : actual == null || (numeric ? Number(proposed)!==Number(actual) : String(proposed)!==String(actual))) {
+          throw Object.assign(new Error("للعقد جدول دفعات معتمد؛ استخدم إجراء التعديل المالي أو إعادة الجدولة"),{status:409,expose:true});
+        }
+      }
+    }
     const [updated] = await tx.update(contractsTable).set(updates).where(eq(contractsTable.id, id)).returning();
     if (updated) await syncUnitStatus(tx, updated.unitId);
     return updated ?? null;

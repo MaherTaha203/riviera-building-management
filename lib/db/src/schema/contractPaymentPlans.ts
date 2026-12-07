@@ -1,0 +1,38 @@
+import { pgTable, serial, integer, text, numeric, timestamp, date, unique, check, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { contractsTable } from "./contracts";
+import { usersTable } from "./users";
+
+// Immutable revisions of contractual payment agreements. Drafts are not
+// financial events. Approval/generation must be integrated before activation.
+export const contractPaymentPlansTable = pgTable("contract_payment_plans", {
+  id: serial("id").primaryKey(),
+  contractId: integer("contract_id").notNull().references(() => contractsTable.id, { onDelete: "restrict" }),
+  revision: integer("revision").notNull(),
+  status: text("status").notNull().default("draft"),
+  currency: text("currency").notNull(),
+  exchangeRate: numeric("exchange_rate", { precision: 10, scale: 4 }).notNull(),
+  total: numeric("total", { precision: 14, scale: 2 }).notNull(),
+  totalILS: numeric("total_ils", { precision: 14, scale: 2 }).notNull(),
+  createdBy: integer("created_by").notNull().references(() => usersTable.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique("contract_payment_plans_revision_uq").on(t.contractId, t.revision),
+  uniqueIndex("contract_payment_plans_approved_uq").on(t.contractId).where(sql`${t.status} = 'approved'`),
+  check("contract_payment_plans_revision_ck", sql`${t.revision} > 0`),
+  check("contract_payment_plans_status_ck", sql`${t.status} in ('draft', 'approved', 'superseded')`),
+  check("contract_payment_plans_amount_ck", sql`${t.total} > 0 and ${t.totalILS} > 0 and ${t.exchangeRate} > 0`),
+]);
+
+export const contractPaymentInstallmentsTable = pgTable("contract_payment_installments", {
+  id: serial("id").primaryKey(),
+  planId: integer("plan_id").notNull().references(() => contractPaymentPlansTable.id, { onDelete: "restrict" }),
+  position: integer("position").notNull(),
+  dueDate: date("due_date", { mode: "string" }).notNull(),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+}, t => [
+  unique("contract_payment_installments_position_uq").on(t.planId, t.position),
+  check("contract_payment_installments_position_ck", sql`${t.position} > 0`),
+  check("contract_payment_installments_amount_ck", sql`${t.amount} > 0`),
+  index("contract_payment_installments_due_date_idx").on(t.dueDate),
+]);
