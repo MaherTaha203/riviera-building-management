@@ -43,7 +43,16 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
     onSuccess: async () => { await qc.invalidateQueries({queryKey:[path]}); await invalidateFinancial(qc); toast({title:"تم حفظ مسودة جدول الدفعات"}); onClose(); },
     onError: (e: Error) => toast({ title:"تعذر الحفظ", description:e.message, variant:"destructive" }),
   });
-  const locked = viewer || save.isPending;
+  const [confirmApproval,setConfirmApproval] = useState(false);
+  const approved = data.latest?.status === "approved";
+  const unchanged = rows.length === data.installments.length && rows.every((r,i)=>r.dueDate===data.installments[i].dueDate && cents(r.amount)===cents(data.installments[i].amount));
+  const approve = useMutation({
+    mutationFn: () => customFetch(path + "/approve", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedRevision:data.latest?.revision})}),
+    onSuccess: async () => {await qc.invalidateQueries({queryKey:[path]});await invalidateFinancial(qc);toast({title:"تم اعتماد جدول الدفعات؛ توليد الاستحقاقات إجراء مستقل"});onClose();},
+    onError:(e:Error)=>{setConfirmApproval(false);toast({title:"تعذر الاعتماد",description:e.message,variant:"destructive"});},
+  });
+  const locked = viewer || approved || save.isPending || approve.isPending;
+  const canApprove = !locked && unchanged && valid && rows.length>0 && sum===total && data.latest?.status==="draft";
   const add = () => {setRows(old => [...old, {key: nextKey, dueDate:data.agreement.startDate, amount:""}]); setNextKey(k=>k+1);};
   return <>
     <div className="min-h-0 overflow-y-auto space-y-3 px-1 py-2">
@@ -52,7 +61,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
         <div className="flex justify-between"><span>مجموع الدفعات</span><strong dir="ltr">{money(sum)}</strong></div>
         <div className="flex justify-between"><span>المتبقي للتوزيع</span><strong dir="ltr" className={sum > (total ?? 0) ? "text-destructive" : ""}>{total === null ? "—" : money(total-sum)}</strong></div>
       </div>
-      <p className="text-xs text-muted-foreground">مسودة تخطيطية فقط — لا تغيّر الاستحقاقات أو الأرصدة أو الإيرادات حتى اعتماد التكامل المالي.</p>
+      <p className="text-xs text-muted-foreground">{approved ? "جدول معتمد — توليد الاستحقاقات إجراء مستقل، والتغييرات المالية تتطلب إجراءً موثقاً." : "احفظ المسودة أولاً ثم اعتمدها. الاعتماد لا يولّد استحقاقات ولا يقبض أموالاً."}</p>
       {data.latest && <p className="text-xs text-muted-foreground">الإصدار {data.latest.revision} · {data.revisions.length} إصدار محفوظ</p>}
       <div className="grid grid-cols-[1fr_1fr_32px] gap-2 text-xs text-muted-foreground"><span>تاريخ الدفعة</span><span>المبلغ ({data.agreement.currency})</span><span/></div>
       {rows.map((r,i) => <div key={r.key} className="grid grid-cols-[1fr_1fr_32px] gap-2 items-center">
@@ -64,11 +73,13 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
         <Button size="sm" variant="outline" disabled={locked || rows.length>=600} onClick={add}><Plus size={14}/> إضافة دفعة</Button>
         <Button size="sm" variant="outline" disabled={locked || !rows.length || total===null || total<rows.length} onClick={()=>{if(total===null || !rows.length)return; const share=Math.floor(total/rows.length);setRows(old=>old.map((r,i)=>({...r,amount:((i===old.length-1?total-share*(old.length-1):share)/100).toFixed(2)})));}}>توزيع متساوٍ على الدفعات الحالية</Button>
       </div>
+      {confirmApproval && <div className="border rounded-md p-3 text-sm space-y-2"><p>سيصبح هذا الجدول أساس توليد الاستحقاقات للعقد. لن يتم تسجيل أي حركة مالية الآن. لا يمكن استبدال استحقاقات سابقة.</p><Button disabled={!canApprove} onClick={()=>approve.mutate()}>تأكيد الاعتماد</Button><Button variant="outline" disabled={approve.isPending} onClick={()=>setConfirmApproval(false)}>رجوع</Button></div>}
       {!valid && <p role="alert" className="text-xs text-destructive">راجع التواريخ والمبالغ؛ لا يجوز تجاوز كامل قيمة العقد.</p>}
     </div>
     <DialogFooter className="shrink-0 border-t pt-3 gap-2 flex-row-reverse">
-      <Button variant="outline" onClick={onClose} disabled={save.isPending}>إغلاق</Button>
-      {!viewer && <Button disabled={!valid || save.isPending} onClick={()=>save.mutate()}>{save.isPending?"جارٍ الحفظ…":"حفظ مسودة"}</Button>}
+      <Button variant="outline" onClick={onClose} disabled={save.isPending || approve.isPending}>إغلاق</Button>
+      {canApprove && !confirmApproval && <Button variant="outline" onClick={()=>setConfirmApproval(true)}>اعتماد الجدول</Button>}
+      {!viewer && !approved && <Button disabled={!valid || save.isPending || approve.isPending} onClick={()=>save.mutate()}>{save.isPending?"جارٍ الحفظ…":"حفظ مسودة"}</Button>}
     </DialogFooter>
   </>;
 }
