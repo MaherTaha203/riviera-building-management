@@ -8,35 +8,23 @@ import { CreateDocumentBody } from "@workspace/api-zod";
 
 const router = Router();
 
-// Accept only supported binary document formats; verify declared MIME and magic bytes.
-function validDocument(fileUrl: unknown, fileType: unknown): boolean {
-  if (fileUrl == null || fileUrl === "") return true;
-  if (typeof fileUrl !== "string" || typeof fileType !== "string") return false;
-  const m = /^data:([^;,]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(fileUrl);
-  if (!m || m[2].length > 24_000_000 || m[2].length % 4 !== 0) return false;
-  const data = Buffer.from(m[2], "base64");
-  if (data.toString("base64") !== m[2] || data.length === 0) return false;
-  const ext = fileType.toLowerCase();
-  const starts = (hex: string) => data.subarray(0, hex.length / 2).equals(Buffer.from(hex, "hex"));
-  switch (ext) {
-    case "pdf": return m[1] === "application/pdf" && starts("255044462d");
-    case "jpg": case "jpeg": return m[1] === "image/jpeg" && starts("ffd8ff");
-    case "png": return m[1] === "image/png" && starts("89504e470d0a1a0a");
-    case "doc": return m[1] === "application/msword" && starts("d0cf11e0a1b11ae1");
-    case "xls": return m[1] === "application/vnd.ms-excel" && starts("d0cf11e0a1b11ae1");
-    case "docx": return m[1] === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && starts("504b0304");
-    case "xlsx": return m[1] === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" && starts("504b0304");
-    default: return false;
-  }
+import { validatedDocumentSize } from "../lib/documentValidation";
+
+const entityTypes = new Set(["general","tenant","contract","unit"]);
+function strictId(value: unknown): number | null {
+  if(typeof value!=="string" || !/^[1-9][0-9]*$/.test(value)) return null;
+  const n=Number(value); return Number.isSafeInteger(n)&&n<=2147483647?n:null;
 }
 
-
 router.get("/documents", authMiddleware, async (req, res): Promise<void> => {
-  const entityType = req.query.entityType as string | undefined;
-  const entityId = req.query.entityId ? parseInt(req.query.entityId as string, 10) : null;
+  const entityType = req.query.entityType;
+  const entityId = req.query.entityId == null ? null : strictId(req.query.entityId);
+  if ((entityType != null && (typeof entityType !== "string" || !entityTypes.has(entityType))) || (req.query.entityId != null && entityId == null)) {
+    res.status(400).json({error:"مرشح غير صالح"}); return;
+  }
 
   const conditions: SQL[] = [];
-  if (entityType) conditions.push(eq(documentsTable.entityType, entityType));
+  if (typeof entityType === "string") conditions.push(eq(documentsTable.entityType, entityType));
   if (entityId) conditions.push(eq(documentsTable.entityId, entityId));
 
   const docs = await db.select().from(documentsTable)
@@ -58,23 +46,31 @@ router.get("/documents", authMiddleware, async (req, res): Promise<void> => {
 router.post("/documents", authMiddleware, validateBody(CreateDocumentBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const { name, entityType, entityId, fileType, fileSize, fileUrl, notes } = req.body;
-  if (!name || !entityType || !fileType) {
-    res.status(400).json({ error: "Missing required fields" });
-    return;
+  if(typeof name!=="string" || !name.trim() || name.length>255 || /[\x00-\x1f\x7f]/.test(name) ||
+     !entityTypes.has(entityType) || typeof fileType!=="string" || (entityType==="general" ? entityId!=null : !Number.isInteger(entityId)||entityId<=0||entityId>2147483647)) {
+    res.status(400).json({error:"بيانات المستند أو الكيان غير صالحة"}); return;
   }
-  if (!validDocument(fileUrl, fileType)) {
-    res.status(400).json({ error: "نوع الملف أو محتواه غير صالح" }); return;
+  const actualSize=validatedDocumentSize(fileUrl,fileType);
+  if(actualSize===false || (fileSize!=null && fileSize!==actualSize)){
+    res.status(400).json({error:"نوع الملف أو حجمه أو بنيته غير صالح"}); return;
   }
-  const [doc] = await db.insert(documentsTable).values({
-    name, entityType, entityId: entityId ? Number(entityId) : null,
-    fileType, fileSize: fileSize ?? null, fileUrl: fileUrl ?? null, notes: notes ?? null,
-  }).returning();
-  await logAction(user, "CREATE", "document", doc.id);
+  const doc=await db.transaction(async tx=>{
+    let exists=true;
+    if(entityType==="tenant") exists=(await tx.select({id:tenantsTable.id}).from(tenantsTable).where(eq(tenantsTable.id,entityId)).limit(1)).length===1;
+    if(entityType==="contract") exists=(await tx.select({id:contractsTable.id}).from(contractsTable).where(eq(contractsTable.id,entityId)).limit(1)).length===1;
+    if(entityType==="unit") exists=(await tx.select({id:unitsTable.id}).from(unitsTable).where(eq(unitsTable.id,entityId)).limit(1)).length===1;
+    if(!exists) return null;
+    const [created]=await tx.insert(documentsTable).values({name:name.trim(),entityType,entityId:entityId??null,fileType:fileType.toLowerCase(),fileSize:actualSize,fileUrl:fileUrl||null,notes:notes??null}).returning();
+    await logAction(user,"CREATE","document",created.id,undefined,tx);
+    return created;
+  });
+  if(!doc){res.status(400).json({error:"الكيان المرتبط غير موجود"});return;}
   res.status(201).json({ ...doc, entityName: null });
 });
 
 router.get("/documents/:id", authMiddleware, async (req, res): Promise<void> => {
-  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const id = strictId(req.params.id);
+  if(id==null){res.status(400).json({error:"معرّف غير صالح"});return;}
   const [d] = await db.select().from(documentsTable).where(eq(documentsTable.id, id));
   if (!d) { res.status(404).json({ error: "Not found" }); return; }
   res.json({ ...d, entityName: null });
@@ -82,10 +78,14 @@ router.get("/documents/:id", authMiddleware, async (req, res): Promise<void> => 
 
 router.delete("/documents/:id", authMiddleware, async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
-  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const [d] = await db.delete(documentsTable).where(eq(documentsTable.id, id)).returning();
+  const id = strictId(req.params.id);
+  if(id==null){res.status(400).json({error:"معرّف غير صالح"});return;}
+  const d=await db.transaction(async tx=>{
+    const [deleted]=await tx.delete(documentsTable).where(eq(documentsTable.id,id)).returning();
+    if(deleted) await logAction(user,"DELETE","document",deleted.id,undefined,tx);
+    return deleted;
+  });
   if (!d) { res.status(404).json({ error: "Not found" }); return; }
-  await logAction(user, "DELETE", "document", d.id);
   res.sendStatus(204);
 });
 

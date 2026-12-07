@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
+import { db, pool, contractsTable, tenantsTable, unitsTable, rentChargesTable } from "@workspace/db";
+import { ne, sql } from "drizzle-orm";
+import { contractChargeSchedule } from "../lib/receivables";
+import { listContracts,listTenants } from "../lib/listQueries";
+if(process.env.DATABASE_URL!=="postgres://ci:ci@localhost:5432/riviera_ci") throw Error("Refusing non-CI database");
+
+async function oldContracts() {
+  const contracts=await db.select().from(contractsTable).orderBy(contractsTable.createdAt);
+  const tenants=await db.select({id:tenantsTable.id,name:tenantsTable.name}).from(tenantsTable);
+  const units=await db.select({id:unitsTable.id,unitNumber:unitsTable.unitNumber}).from(unitsTable);
+  const tenantMap=Object.fromEntries(tenants.map(t=>[t.id,t.name]));
+  const unitMap=Object.fromEntries(units.map(u=>[u.id,u.unitNumber]));
+  return contracts.map(c=>{
+    const periods=contractChargeSchedule(c,c.endDate);
+    return {...c,displaySchedule:{count:periods.length,firstILS:periods[0]?.amountILS??null,lastILS:periods[periods.length-1]?.amountILS??null,totalILS:Math.round(periods.reduce((sum,p)=>sum+p.amountILS,0)*100)/100},rentAmount:Number(c.rentAmount),exchangeRate:Number(c.exchangeRate),rentAmountILS:Number(c.rentAmountILS),depositAmount:c.depositAmount!=null?Number(c.depositAmount):null,tenantName:tenantMap[c.tenantId]??"",unitNumber:unitMap[c.unitId]??""};
+  });
+}
+async function oldTenants() {
+  const tenants=await db.select().from(tenantsTable).orderBy(tenantsTable.name);
+  const dues=await db.select({tenantId:rentChargesTable.tenantId,due:sql<string>`coalesce(sum(${rentChargesTable.amountILS} - ${rentChargesTable.allocatedILS}), 0)`}).from(rentChargesTable).where(ne(rentChargesTable.status,"cancelled")).groupBy(rentChargesTable.tenantId);
+  const dueMap=Object.fromEntries(dues.map(d=>[d.tenantId,Number(d.due)]));
+  return tenants.map(t=>({...t,balance:Number(t.balance),amountDueILS:dueMap[t.id]??0}));
+}
+let queries=0;
+const original=pool.query.bind(pool);
+(pool as any).query=(...args:any[])=>{queries++;return (original as any)(...args)};
+const normalized=(rows:{id:number}[])=>[...rows].sort((a,b)=>a.id-b.id);
+async function compare(name:string,old:()=>Promise<{id:number}[]>,next:()=>Promise<{id:number}[]>,before:number) {
+  await old();await next();
+  const oldTimes:number[]=[],newTimes:number[]=[];
+  let count=0;
+  for(let i=0;i<7;i++){
+    queries=0;let start=performance.now();const a=await old();oldTimes.push(performance.now()-start);assert.equal(queries,before);
+    queries=0;start=performance.now();const b=await next();newTimes.push(performance.now()-start);assert.equal(queries,1);
+    assert.deepEqual(normalized(a),normalized(b));count=a.length;
+  }
+  assert.ok(count>0,"CI fixture must be nonempty");
+  const median=(v:number[])=>v.sort((a,b)=>a-b)[Math.floor(v.length/2)].toFixed(2);
+  console.log(JSON.stringify({name,records:count,oldQueries:before,newQueries:1,oldMedianMs:median(oldTimes),newMedianMs:median(newTimes)}));
+}
+try {
+  await compare("contracts",oldContracts,listContracts,3);
+  await compare("tenants",oldTenants,listTenants,2);
+  console.log("PASS: identical responses, including rent schedule and live dues; fewer DB round trips");
+} finally { (pool as any).query=original;await pool.end(); }

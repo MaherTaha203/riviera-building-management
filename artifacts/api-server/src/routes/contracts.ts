@@ -8,33 +8,12 @@ import { syncUnitStatus } from "../lib/occupancy";
 import { validateBody } from "../lib/validate";
 import { CreateContractBody, UpdateContractBody } from "@workspace/api-zod";
 import { contractChargeSchedule } from "../lib/receivables";
+import { listContracts } from "../lib/listQueries";
 
 const router = Router();
 
 router.get("/contracts", authMiddleware, async (_req, res): Promise<void> => {
-  const contracts = await db.select().from(contractsTable).orderBy(contractsTable.createdAt);
-  const tenants = await db.select({ id: tenantsTable.id, name: tenantsTable.name }).from(tenantsTable);
-  const units = await db.select({ id: unitsTable.id, unitNumber: unitsTable.unitNumber }).from(unitsTable);
-  const tenantMap = Object.fromEntries(tenants.map(t => [t.id, t.name]));
-  const unitMap = Object.fromEntries(units.map(u => [u.id, u.unitNumber]));
-  res.json(contracts.map(c => ({
-    ...c,
-    displaySchedule: (() => {
-      const periods = contractChargeSchedule(c, c.endDate);
-      return {
-        count: periods.length,
-        firstILS: periods[0]?.amountILS ?? null,
-        lastILS: periods[periods.length - 1]?.amountILS ?? null,
-        totalILS: Math.round(periods.reduce((sum, p) => sum + p.amountILS, 0) * 100) / 100,
-      };
-    })(),
-    rentAmount: Number(c.rentAmount),
-    exchangeRate: Number(c.exchangeRate),
-    rentAmountILS: Number(c.rentAmountILS),
-    depositAmount: c.depositAmount != null ? Number(c.depositAmount) : null,
-    tenantName: tenantMap[c.tenantId] ?? "",
-    unitNumber: unitMap[c.unitId] ?? "",
-  })));
+  res.json(await listContracts());
 });
 
 router.post("/contracts", authMiddleware, validateBody(CreateContractBody), async (req, res): Promise<void> => {
