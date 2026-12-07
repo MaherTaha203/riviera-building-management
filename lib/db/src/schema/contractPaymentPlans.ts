@@ -1,4 +1,4 @@
-import { pgTable, serial, integer, text, numeric, timestamp, date, unique, check, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, numeric, timestamp, date, unique, check, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { contractsTable } from "./contracts";
 import { usersTable } from "./users";
@@ -18,6 +18,7 @@ export const contractPaymentPlansTable = pgTable("contract_payment_plans", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   unique("contract_payment_plans_revision_uq").on(t.contractId, t.revision),
+  uniqueIndex("contract_payment_plans_approved_uq").on(t.contractId).where(sql`${t.status} = 'approved'`),
   check("contract_payment_plans_revision_ck", sql`${t.revision} > 0`),
   check("contract_payment_plans_status_ck", sql`${t.status} in ('draft', 'approved', 'superseded')`),
   check("contract_payment_plans_amount_ck", sql`${t.total} > 0 and ${t.totalILS} > 0 and ${t.exchangeRate} > 0`),
