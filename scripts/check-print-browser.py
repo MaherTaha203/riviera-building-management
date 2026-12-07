@@ -99,7 +99,7 @@ def main():
             context.route("**/*", route_request)
             page = context.new_page()
             errors = []
-            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("pageerror", lambda error: (errors.append(str(error)), print("BROWSER ERROR:", error, flush=True)))
             page.goto(BASE + "/units", wait_until="domcontentloaded")
             button = page.locator("[data-print-export]")
             expect(button).to_be_enabled(timeout=30000)
@@ -163,7 +163,11 @@ def main():
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(BASE + "/contracts", wait_until="domcontentloaded")
-            expect(page.get_by_text("CTR-QA-42", exact=True)).to_be_visible(timeout=30000)
+            try:
+                expect(page.get_by_text("CTR-QA-42", exact=True)).to_be_visible(timeout=30000)
+            except AssertionError:
+                print("CONTRACT FIXTURE URL:", page.url, "BODY:", page.locator("body").inner_text()[:1800], "ERRORS:", errors, flush=True)
+                raise
             expect(page.locator("[data-print-export]")).to_be_enabled(timeout=30000)
             page.get_by_role("button", name="جدول الدفعات", exact=True).click(timeout=30000)
             dialog = page.get_by_role("dialog")
