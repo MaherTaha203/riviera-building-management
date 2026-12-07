@@ -1,3 +1,4 @@
+import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
 import { openStoredDocument } from "@/lib/safe-document";
 import { useState, useRef } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
@@ -16,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useFormErrors } from "@/lib/useFormErrors";
 import { FieldError } from "@/components/ui/field-error";
-import { Plus, Pencil, Trash2, FileText, Printer, Paperclip, Eye, Download } from "lucide-react";
+import { Plus, Pencil, Trash2, FileText, Printer, Paperclip, Eye, Download, CalendarDays } from "lucide-react";
 import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
 import { ContractDoc, ReportTable } from "@/lib/print/documents";
 import { contractDisplay, paymentLabel } from "@/lib/contract-display";
@@ -56,6 +57,7 @@ export default function Contracts() {
   const qc = useQueryClient();
 
   const [open, setOpen] = useState(false);
+  const [planContract, setPlanContract] = useState<{id:number;contractNumber:string} | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...empty });
@@ -329,6 +331,7 @@ export default function Contracts() {
                         <div className="flex gap-1">
                           <Button size="sm" variant="ghost" title="طباعة" onClick={() => print(<ContractDoc c={c} attachments={attachmentsByContract[c.id] ?? []} />, { title: `عقد إيجار ${c.contractNumber}`, refNumber: c.contractNumber })}><Printer size={14} /></Button>
                           <Button size="sm" variant="ghost" title="المرفقات" onClick={() => setAttachContract(c)}><Paperclip size={14} /></Button>
+                          <Button size="sm" variant="ghost" title="جدول الدفعات" aria-label="جدول الدفعات" onClick={() => setPlanContract({id:c.id,contractNumber:c.contractNumber})}><CalendarDays size={14}/></Button>
                           <Button size="sm" variant="ghost" onClick={() => openEdit(c)}><Pencil size={14} /></Button>
                           <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(c.id)}><Trash2 size={14} /></Button>
                         </div>
@@ -341,6 +344,8 @@ export default function Contracts() {
           )}
         </CardContent>
       </Card>
+
+      <PaymentPlanDialog contract={planContract} onClose={() => setPlanContract(null)} />
 
       {/* Form Dialog */}
       <Dialog open={open} onOpenChange={setOpen}>
