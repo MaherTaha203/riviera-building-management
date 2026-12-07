@@ -6,7 +6,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { SmartDateInput } from "@/components/ui/smart-date-input";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -20,6 +20,7 @@ import { Plus, Ban } from "lucide-react";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 
+const emptyGeneration = { tenantId: "", contractId: "", fromDate: "", upToDate: "" };
 const statusLabel: Record<string, string> = { open: "مفتوح", settled: "مسدَّد", cancelled: "ملغى" };
 const statusColor: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
   open: "secondary", settled: "default", cancelled: "destructive",
@@ -39,8 +40,29 @@ export default function Receivables() {
   const qc = useQueryClient();
 
   const [genOpen, setGenOpen] = useState(false);
-  const [genForm, setGenForm] = useState({ contractId: "", upToDate: new Date().toISOString().split("T")[0] });
+  const [genForm, setGenForm] = useState(emptyGeneration);
   const [cancelId, setCancelId] = useState<number | null>(null);
+
+  const contractList = contracts as any[];
+  const eligibleTenants = (tenants as any[]).filter(t => contractList.some(c => c.tenantId === t.id));
+  const availableContracts = contractList.filter(c => String(c.tenantId) === genForm.tenantId);
+  const selectedContract = availableContracts.find(c => String(c.id) === genForm.contractId);
+  const selectTenant = (id: string) => {
+    const matching = contractList.filter(c => String(c.tenantId) === id);
+    const only = matching.length === 1 ? matching[0] : null;
+    setGenForm({ tenantId: id, contractId: only ? String(only.id) : "", fromDate: only?.startDate ?? "", upToDate: only?.endDate ?? "" });
+  };
+  const selectContract = (id: string) => {
+    const c = availableContracts.find(item => String(item.id) === id);
+    setGenForm(f => ({ ...f, contractId: c ? id : "", fromDate: c?.startDate ?? "", upToDate: c?.endDate ?? "" }));
+  };
+  const openGeneration = () => {
+    selectTenant(tenantFilter === "all" ? "" : tenantFilter);
+    setGenOpen(true);
+  };
+  const rangeValid = !!selectedContract && !!genForm.fromDate && !!genForm.upToDate &&
+    genForm.fromDate >= selectedContract.startDate && genForm.upToDate <= selectedContract.endDate &&
+    genForm.fromDate <= genForm.upToDate;
 
   const rows = charges as any[];
   const amountDue = useMemo(
@@ -50,8 +72,9 @@ export default function Receivables() {
 
   const handleGenerate = async () => {
     if (!genForm.contractId) { toast({ title: "اختر عقداً", variant: "destructive" }); return; }
+    if (!rangeValid) { toast({ title: "حدد نطاقاً صحيحاً ضمن مدة العقد", variant: "destructive" }); return; }
     try {
-      const created = await generate.mutateAsync({ data: { contractId: Number(genForm.contractId), upToDate: genForm.upToDate } });
+      const created = await generate.mutateAsync({ data: { contractId: Number(genForm.contractId), fromDate: genForm.fromDate, upToDate: genForm.upToDate } });
       invalidateFinancial(qc);
       // Charge generation auto-settles any credit the tenant already had on
       // hand (a cash deposit or a cleared cheque with no charge yet to absorb
@@ -66,7 +89,7 @@ export default function Receivables() {
         toast({ title: `تم توليد ${created.length} استحقاق` });
       }
       setGenOpen(false);
-      setGenForm({ contractId: "", upToDate: new Date().toISOString().split("T")[0] });
+      setGenForm(emptyGeneration);
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };
 
@@ -88,7 +111,7 @@ export default function Receivables() {
           <p className="text-muted-foreground text-sm">استحقاقات الإيجار وما هو مستحق على المستأجرين</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="الذمم والاستحقاقات" filename="receivables" context={tenantIdNum ? ((tenants as any[]).find(t=>t.id===tenantIdNum)?.name ?? "#"+tenantIdNum) : "كل المستأجرين"} headers={["المستأجر","الفترة","الاستحقاق","المبلغ (₪)","المسدَّد (₪)","المتبقّي (₪)","الحالة"]} rows={[...rows.map(c => [c.tenantName ?? "#"+c.tenantId,formatDate(c.periodStart)+" — "+formatDate(c.periodEnd),formatDate(c.dueDate),Number(c.amountILS),Number(c.allocatedILS),c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS),statusLabel[c.status]??c.status]),["إجمالي المستحق",null,null,null,null,amountDue,null]]} />}
-        <Button onClick={() => setGenOpen(true)}>
+        <Button onClick={openGeneration}>
           <Plus className="ms-1 h-4 w-4" /> توليد استحقاقات
         </Button>
       </div>
@@ -167,24 +190,39 @@ export default function Receivables() {
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>توليد استحقاقات الإيجار</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div>
-              <Label>العقد</Label>
-              <SearchableSelect
-                className="mt-1"
-                value={genForm.contractId}
-                onChange={(v) => setGenForm((f) => ({ ...f, contractId: v }))}
-                options={(contracts as any[]).map((c) => ({ value: String(c.id), label: `${c.contractNumber} — ${c.tenantName ?? ""}` }))}
-                placeholder="اختر عقداً"
-              />
+              <Label>المستأجر</Label>
+              <SearchableSelect className="mt-1" value={genForm.tenantId} onChange={selectTenant}
+                options={eligibleTenants.map(t => ({ value: String(t.id), label: t.name }))}
+                placeholder="اختر مستأجراً لديه عقد" />
             </div>
             <div>
-              <Label>حتى تاريخ</Label>
-              <SmartDateInput className="mt-1" value={genForm.upToDate} onChange={(v) => setGenForm((f) => ({ ...f, upToDate: v }))} />
-              <p className="text-muted-foreground mt-1 text-xs">تُولَّد استحقاقات دورية من بداية العقد حتى هذا التاريخ (لا تتكرر).</p>
+              <Label>العقد</Label>
+              <SearchableSelect className="mt-1" value={genForm.contractId} onChange={selectContract}
+                options={availableContracts.map(c => ({ value: String(c.id), label: `${c.contractNumber} — ${formatDate(c.startDate)} إلى ${formatDate(c.endDate)}` }))}
+                placeholder="اختر عقداً" />
             </div>
+            {selectedContract && <p className="text-xs text-muted-foreground">مدة العقد: {formatDate(selectedContract.startDate)} — {formatDate(selectedContract.endDate)}</p>}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label htmlFor="generation-from">من تاريخ</Label>
+                <Input id="generation-from" type="date" dir="ltr" className="mt-1" value={genForm.fromDate}
+                  min={selectedContract?.startDate} max={selectedContract?.endDate} disabled={!selectedContract}
+                  onChange={e => setGenForm(f => ({ ...f, fromDate: e.target.value }))} />
+              </div>
+              <div>
+                <Label htmlFor="generation-to">حتى تاريخ</Label>
+                <Input id="generation-to" type="date" dir="ltr" className="mt-1" value={genForm.upToDate}
+                  min={selectedContract?.startDate} max={selectedContract?.endDate} disabled={!selectedContract}
+                  onChange={e => setGenForm(f => ({ ...f, upToDate: e.target.value }))} />
+              </div>
+            </div>
+            <p className="text-muted-foreground text-xs">تُولَّد الدفعات التي يبدأ موعدها ضمن النطاق المحدد، دون تغيير تقسيم العقد أو تكرار استحقاقات موجودة.</p>
+            {selectedContract && !rangeValid && <p className="text-destructive text-xs">اختر تاريخين صحيحين ضمن مدة العقد وبترتيب زمني.</p>}
+            {selectedContract && <Button type="button" variant="outline" size="sm" onClick={() => selectContract(genForm.contractId)}>استعادة كامل مدة العقد</Button>}
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <Button variant="outline" onClick={() => setGenOpen(false)}>إلغاء</Button>
-            <Button onClick={handleGenerate} disabled={generate.isPending}>{generate.isPending ? "جارٍ التنفيذ…" : "توليد"}</Button>
+            <Button onClick={handleGenerate} disabled={generate.isPending || !rangeValid}>{generate.isPending ? "جارٍ التنفيذ…" : "توليد"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
