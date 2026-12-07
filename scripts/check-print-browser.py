@@ -37,6 +37,15 @@ def main():
     thread.start()
     fail_units = False
     writes = []
+    draft_requests = []
+    agreement = {"total": "268000.00", "totalILS": "268000.00", "currency": "ILS", "startDate": "2026-04-11", "endDate": "2027-04-10"}
+    plan = {"agreement": agreement, "latest": None, "installments": [], "revisions": []}
+    contract = {"id": 42, "contractNumber": "CTR-QA-42", "tenantId": 1, "tenantName": "QA Tenant",
+                "unitId": 1, "unitNumber": "000001", "startDate": agreement["startDate"],
+                "endDate": agreement["endDate"], "rentAmount": 268000, "rentAmountILS": 268000,
+                "currency": "ILS", "exchangeRate": 1, "paymentFrequency": "monthly",
+                "rentBasis": "annual", "status": "active", "paymentCount": 12,
+                "displaySchedule": {"count": 12, "firstILS": 22333.33, "lastILS": 22333.37, "totalILS": 268000}}
     try:
         with tempfile.TemporaryDirectory() as directory, sync_playwright() as playwright:
             out = Path(directory)
@@ -57,6 +66,19 @@ def main():
                 if not url.path.startswith("/api/"):
                     route.continue_()
                     return
+                if request.method == "POST" and url.path == "/api/contracts/42/payment-plans/draft":
+                    body = request.post_data_json
+                    draft_requests.append(body)
+                    if body["expectedRevision"] != (plan["latest"]["revision"] if plan["latest"] else 0):
+                        route.fulfill(status=409, json={"error": "stale revision"})
+                        return
+                    revision = body["expectedRevision"] + 1
+                    saved = {"id": revision, "revision": revision, "status": "draft", "total": agreement["total"], "currency": "ILS"}
+                    plan["latest"] = saved
+                    plan["revisions"].insert(0, saved)
+                    plan["installments"] = [{"id": i + 1, **row} for i, row in enumerate(body["rows"])]
+                    route.fulfill(status=201, json=plan)
+                    return
                 if request.method != "GET":
                     writes.append((request.method, url.path))
                     route.fulfill(status=405, json={"error": "isolated fixture is read-only"})
@@ -66,6 +88,8 @@ def main():
                     return
                 payload = {
                     "/api/units": UNITS,
+                    "/api/contracts": [contract],
+                    "/api/contracts/42/payment-plans": plan,
                     "/api/settings": {"buildingName": "RIVIERA-QA-FIXTURE"},
                     "/api/settings/exchange-rates": {"usdToILS": 3.5, "jodToILS": 4.9},
                     "/api/dashboard/notices": [],
@@ -130,6 +154,27 @@ def main():
             fail_units = True
             page.reload(wait_until="domcontentloaded")
             expect(page.locator("[data-print-export]")).to_be_disabled(timeout=30000)
+            # CTR-04: exercise the real contract payment draft editor. All
+            # requests are intercepted locally; only the draft route may write.
+            fail_units = False
+            page.goto(BASE + "/contracts", wait_until="domcontentloaded")
+            page.get_by_role("button", name="جدول الدفعات", exact=True).click(timeout=30000)
+            dialog = page.get_by_role("dialog")
+            expect(dialog).to_contain_text("268,000.00")
+            dialog.get_by_role("button", name="إضافة دفعة", exact=True).click()
+            dialog.get_by_label("مبلغ الدفعة 1", exact=True).fill("50000")
+            dialog.get_by_role("button", name="إضافة دفعة", exact=True).click()
+            dialog.get_by_label("مبلغ الدفعة 2", exact=True).fill("218001")
+            expect(dialog.get_by_role("button", name="حفظ مسودة", exact=True)).to_be_disabled()
+            dialog.get_by_label("مبلغ الدفعة 2", exact=True).fill("218000")
+            expect(dialog.get_by_role("button", name="حفظ مسودة", exact=True)).to_be_enabled()
+            dialog.get_by_role("button", name="حفظ مسودة", exact=True).click()
+            expect(dialog).to_have_count(0, timeout=30000)
+            assert draft_requests == [{"expectedRevision": 0, "rows": [{"dueDate": "2026-04-11", "amount": "50000"}, {"dueDate": "2026-04-11", "amount": "218000"}]}]
+            page.get_by_role("button", name="جدول الدفعات", exact=True).click()
+            expect(page.get_by_role("dialog").get_by_label("مبلغ الدفعة 2", exact=True)).to_have_value("218000")
+            page.get_by_role("dialog").get_by_role("button", name="إغلاق", exact=True).click()
+            print("PASS: actual contract draft UI, unequal same-date rows, over-total guard, save and reload")
             assert not writes, f"unexpected writes: {writes}"
             assert not errors, f"browser errors: {errors}"
             browser.close()
