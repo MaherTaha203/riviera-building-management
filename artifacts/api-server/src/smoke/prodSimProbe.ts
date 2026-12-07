@@ -233,6 +233,46 @@ async function main(): Promise<void> {
     return summary;
   };
   await assertDashboardTotals();
+
+  // CTR-04 isolated draft round-trip: no charges, cash, or ledger postings.
+  const [planTenant] = await db.insert(tenantsTable).values({name: "CTR04 QA", phone: "0"}).returning();
+  const [planUnit] = await db.insert(unitsTable).values({unitNumber: "CTR04-QA-" + Date.now(), type: "apartment", area: "100", floor: "1", status: "occupied"} as typeof unitsTable.$inferInsert).returning();
+  const [planContract] = await db.insert(contractsTable).values({
+    contractNumber: "CTR04-QA-" + Date.now(), tenantId: planTenant.id, unitId: planUnit.id,
+    startDate: "2096-04-11", endDate: "2097-04-10", rentAmount: "268000", rentAmountILS: "268000",
+    currency: "ILS", exchangeRate: "1", paymentFrequency: "monthly", rentBasis: "annual", paymentCount: 12, status: "active",
+  }).returning();
+  const planPath = "/contracts/" + planContract.id + "/payment-plans";
+  const initialPlan = await read(planPath);
+  check(initialPlan.latest === null && initialPlan.agreement.total === "268000.00", "new plan reads original full-term contract total");
+  const beforeDraft = await read("/dashboard/summary");
+  const beforeStatement = await read("/account-statements?tenantId=" + planTenant.id);
+  const planRows = [
+    {dueDate: "2096-04-11", amount: "50000"},
+    {dueDate: "2096-04-11", amount: "60000"},
+    {dueDate: "2097-01-15", amount: "58000"},
+    {dueDate: "2097-04-10", amount: "100000"},
+  ];
+  check((await req("POST", planPath + "/draft", {expectedRevision: 0, rows: [{dueDate: "2097-04-11", amount: "1"}]})).status === 400, "draft rejects out-of-term date");
+  check((await req("POST", planPath + "/draft", {expectedRevision: 0, rows: [{dueDate: "2097-04-10", amount: "268001"}]})).status === 400, "draft rejects overscheduling");
+  const firstDraft = await req("POST", planPath + "/draft", {expectedRevision: 0, rows: planRows.slice(0, 3)});
+  if (firstDraft.status !== 201) throw new Error("draft fixture: " + firstDraft.status + " " + await firstDraft.text());
+  const draft = await firstDraft.json();
+  check(!draft.complete && draft.difference === "100000.00", "partial draft stores exact unplanned amount");
+  const races = await Promise.all([req("POST", planPath + "/draft", {expectedRevision: 1, rows: planRows}), req("POST", planPath + "/draft", {expectedRevision: 1, rows: planRows})]);
+  check(races.map(x => x.status).sort().join(",") === "201,409", "concurrent draft revisions cannot overwrite each other");
+  const saved = await read(planPath);
+  check(saved.latest.revision === 2 && saved.latest.status === "draft" && saved.revisions.length === 2, "draft versions retained");
+  check(saved.installments.length === 4 && new Set(saved.installments.map((x: {id: number}) => x.id)).size === 4, "same-day payments have distinct stored identities");
+  check((await read("/rent-charges?contractId=" + planContract.id)).length === 0, "saving draft does not generate rent charges");
+  const afterDraft = await read("/dashboard/summary");
+  const afterStatement = await read("/account-statements?tenantId=" + planTenant.id);
+  for (const key of ["activeContractTotalILS", "totalReceivableILS", "cashBalanceILS", "totalBankBalanceILS", "pendingChequesTotalILS"]) {
+    check(beforeDraft[key] === afterDraft[key], "draft preserves dashboard " + key);
+  }
+  check(beforeStatement.closingBalance === afterStatement.closingBalance, "draft preserves tenant statement balance");
+  check((await fetch(BASE + planPath)).status === 401, "payment plan requires authentication");
+
   const bankRes = await req("POST", "/bank-accounts", { bankName: "ACC03 test", accountNumber: "QA-" + Date.now(), accountName: "QA", currency: "ILS" });
   if (!bankRes.ok) throw new Error("bank fixture failed: " + bankRes.status);
   const bank = await bankRes.json() as { id: number };
