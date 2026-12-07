@@ -243,6 +243,7 @@ export function AccountStatementDoc({ statement, from, to, contracts = [] }: { s
           { label: "العدد", render: c => contractDisplay(c).count ?? "—" },
           { label: "المعادل السنوي (₪)", render: c => contractDisplay(c).annual == null ? "—" : fmtMoney(contractDisplay(c).annual!, "ILS") },
           { label: "إجمالي العقد (₪)", render: c => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total!, "ILS") },
+          { label: "الصافي بعد التعديلات (₪)", render: c => c.netContractTotalILS==null?(contractDisplay(c).total==null?"—":fmtMoney(contractDisplay(c).total!,"ILS")):fmtMoney(c.netContractTotalILS,"ILS") },
         ]}/>
       </>}
       <div className="print-bar"><span className="t">الرصيد الافتتاحي</span><span className="v ltr-nums">{fmtMoney(statement?.openingBalance, "ILS")}</span></div>

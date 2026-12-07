@@ -199,7 +199,8 @@ export default function Dashboard() {
               <CardContent className="pt-3.5 pb-3.5 px-4">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><FileText size={14} />إجمالي قيمة العقود النشطة</div>
                 <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(s.activeContractTotalILS == null ? "—" : formatAmount(s.activeContractTotalILS, "ILS"), <Sk className="h-6 w-24" />)}</div>
-                <div className="text-[11px] text-muted-foreground mt-2">كامل مدة العقد — دون خصم المدفوعات</div>
+                <div className="text-[11px] text-muted-foreground mt-2">القيمة الأصلية لكامل المدة — دون خصم المدفوعات</div>
+                {s.activeContractNetTotalILS!=null && <div className="text-xs mt-2 font-medium">الصافي بعد التعديلات: {formatAmount(s.activeContractNetTotalILS,"ILS")}</div>}
                 <div className="text-[11px] text-muted-foreground mt-1">
                   {slot(
                     <><span className="font-medium ltr-nums">{s.activeContracts ?? "—"}</span> عقد نشط · <span className="text-amber-600 font-medium ltr-nums">{s.expiringContractsSoon || 0}</span> تنتهي خلال 30 يوماً</>,

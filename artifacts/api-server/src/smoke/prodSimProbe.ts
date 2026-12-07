@@ -315,6 +315,41 @@ async function main(): Promise<void> {
   check((await read("/reports/trial-balance?asOf=2097-04-10")).balanced===true,"manual accrual entries balance");
 
 
+  // CTR-06: paid-charge discount and addition, no fabricated cash effect.
+  const target=firstRows.slice().sort((a,b)=>a.id-b.id)[0];
+  const pay=await req("POST","/receipt-vouchers",{date:fx.today,payerName:"CTR06 QA",tenantId:planTenant.id,contractId:planContract.id,amount:target.amountILS,amountILS:target.amountILS,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
+  if(!pay.ok)throw new Error("CTR06 receipt fixture "+pay.status+" "+await pay.text());
+  const adjustmentPath="/rent-charges/"+target.id+"/adjustments";
+  const currentCharge=async()=> (await read("/rent-charges?contractId="+planContract.id)).find((c:{id:number})=>c.id===target.id);
+  const paidCharge=await currentCharge();
+  check(paidCharge.allocatedILS===paidCharge.amountILS,"adjustment fixture charge fully paid");
+  const beforeAdjustment=await read("/dashboard/summary");
+  const beforeTenantStatement=await read("/account-statements?tenantId="+planTenant.id);
+  const discount={requestKey:"qa-ctr06-discount-001",effectiveDate:fx.today,reason:"Agreed discount QA",deltaCents:-100000,expectedAmountCents:Math.round(paidCharge.amountILS*100),expectedAllocatedCents:Math.round(paidCharge.allocatedILS*100)};
+  const d=await req("POST",adjustmentPath,discount);
+  if(!d.ok)throw new Error("discount failed "+d.status+" "+await d.text());
+  check((await req("POST",adjustmentPath,discount)).status===200,"same adjustment request cannot post twice");
+  const discounted=await currentCharge();
+  check(discounted.amountILS===paidCharge.amountILS-1000&&discounted.allocatedILS===discounted.amountILS,"paid discount releases excess allocation");
+  const afterDiscount=await read("/dashboard/summary");
+  check(afterDiscount.cashBalanceILS===beforeAdjustment.cashBalanceILS&&afterDiscount.monthlyReceiptsILS===beforeAdjustment.monthlyReceiptsILS&&afterDiscount.monthlyPaymentsILS===beforeAdjustment.monthlyPaymentsILS,"discount creates no cash movement");
+  check(afterDiscount.totalReceivableILS===beforeAdjustment.totalReceivableILS-1000,"discount reduces receivables after FIFO reconciliation");
+  check(afterDiscount.activeContractNetTotalILS===beforeAdjustment.activeContractNetTotalILS-1000&&afterDiscount.activeContractTotalILS===beforeAdjustment.activeContractTotalILS,"discount changes net not original contract value");
+  const st=await read("/account-statements?tenantId="+planTenant.id);
+  check(st.closingBalance===beforeTenantStatement.closingBalance-1000&&st.entries.some((e:{referenceType:string;credit:number})=>e.referenceType==="charge_adjustment"&&e.credit===1000),"discount appears as separate dated noncash entry");
+  check((await read("/account-statements")).entries.every((e:{referenceType:string})=>e.referenceType!=="charge_adjustment"),"building cash statement excludes adjustments");
+  check((await req("POST",adjustmentPath,{...discount,requestKey:"qa-ctr06-stale-0001"})).status===409,"stale financial preview rejected");
+  const addition={...discount,requestKey:"qa-ctr06-addition-001",deltaCents:50000,reason:"Agreed addition QA",expectedAmountCents:Math.round(discounted.amountILS*100),expectedAllocatedCents:Math.round(discounted.allocatedILS*100)};
+  const ad=await req("POST",adjustmentPath,addition);
+  if(!ad.ok)throw new Error("addition failed "+ad.status+" "+await ad.text());
+  check((await read(adjustmentPath)).length===2,"adjustment audit events retained");
+  check((await read("/account-statements?tenantId="+planTenant.id)).closingBalance===beforeTenantStatement.closingBalance-500,"addition raises balance by exact amount");
+  const finalAdjustment=await read("/dashboard/summary");
+  check(finalAdjustment.totalReceivableILS===beforeAdjustment.totalReceivableILS-500&&finalAdjustment.activeContractNetTotalILS===beforeAdjustment.activeContractNetTotalILS-500,"net dashboard and receivables reflect both events");
+  check(finalAdjustment.cashBalanceILS===beforeAdjustment.cashBalanceILS,"addition does not move cash");
+  check((await req("PATCH","/rent-charges/"+target.id,{amountILS:1})).status===409,"protect adjustment history against legacy edit");
+  check((await read("/reports/trial-balance?asOf=2097-04-10")).balanced===true,"adjustment journal remains balanced");
+
   const bankRes = await req("POST", "/bank-accounts", { bankName: "ACC03 test", accountNumber: "QA-" + Date.now(), accountName: "QA", currency: "ILS" });
   if (!bankRes.ok) throw new Error("bank fixture failed: " + bankRes.status);
   const bank = await bankRes.json() as { id: number };

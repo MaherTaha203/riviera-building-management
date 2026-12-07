@@ -129,7 +129,7 @@ export default function AccountStatements() {
             <TableCell>{c.contractNumber}</TableCell><TableCell>{c.unitNumber}</TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
             <TableCell>{paymentLabel(c, n => formatAmount(n, "ILS"))}</TableCell><TableCell>{contractDisplay(c).count ?? "—"}</TableCell>
             <TableCell>{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
-            <TableCell>{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}</TableCell>
+            <TableCell>{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}{c.netContractTotalILS!=null&&<div className="text-xs">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>
           </TableRow>)}{tenantContracts.length === 0 && <TableRow><TableCell colSpan={7} className="text-center p-4">لا توجد عقود في الفترة</TableCell></TableRow>}</TableBody></Table>}
         </CardContent>
       </Card>}

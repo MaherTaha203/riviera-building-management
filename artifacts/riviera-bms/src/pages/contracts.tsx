@@ -263,6 +263,7 @@ export default function Contracts() {
         { label: "عدد الدفعات", render: (c: any) => contractDisplay(c).count ?? "—" },
         { label: "المعادل السنوي (₪)", render: (c: any) => contractDisplay(c).annual == null ? "—" : fmtMoney(contractDisplay(c).annual, "ILS") },
         { label: "إجمالي العقد (₪)", render: (c: any) => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total, "ILS") },
+        { label: "الصافي بعد التعديلات (₪)", render: (c:any)=>c.netContractTotalILS==null?(contractDisplay(c).total==null?"—":fmtMoney(contractDisplay(c).total,"ILS")):fmtMoney(c.netContractTotalILS,"ILS") },
       ]}
       rows={contracts as any[]}
     />,
@@ -281,8 +282,8 @@ export default function Contracts() {
               { label: "طباعة القائمة", onClick: printList },
               { label: "طباعة كل العقود", onClick: printAllContracts },
             ]}
-            exportSpec={{ filename: "contracts", headers: ["رقم العقد","المستأجر","الوحدة","البداية","الانتهاء","دورية الدفع","الدفعة (شيكل)","الدفعة الأخيرة (شيكل)","عدد الدفعات","المعادل السنوي (شيكل)","إجمالي العقد (شيكل)","الحالة"],
-              getRows: () => (contracts as any[]).map((c: any) => [c.contractNumber, c.tenantName, c.unitNumber, c.startDate, c.endDate, contractDisplay(c).frequency, contractDisplay(c).first ?? "", contractDisplay(c).last ?? "", contractDisplay(c).count ?? "", contractDisplay(c).annual ?? "", contractDisplay(c).total ?? "", c.status]) }}
+            exportSpec={{ filename: "contracts", headers: ["رقم العقد","المستأجر","الوحدة","البداية","الانتهاء","دورية الدفع","الدفعة (شيكل)","الدفعة الأخيرة (شيكل)","عدد الدفعات","المعادل السنوي (شيكل)","إجمالي العقد (شيكل)","الصافي بعد التعديلات (شيكل)","الحالة"],
+              getRows: () => (contracts as any[]).map((c: any) => [c.contractNumber, c.tenantName, c.unitNumber, c.startDate, c.endDate, contractDisplay(c).frequency, contractDisplay(c).first ?? "", contractDisplay(c).last ?? "", contractDisplay(c).count ?? "", contractDisplay(c).annual ?? "", contractDisplay(c).total ?? "", c.netContractTotalILS ?? contractDisplay(c).total ?? "", c.status]) }}
           />
           <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة عقد</Button>
         </div>
@@ -334,7 +335,7 @@ export default function Contracts() {
                       <TableCell>{paymentLabel(c, n => formatAmount(n, "ILS"))}</TableCell>
                       <TableCell className="ltr-nums">{contractDisplay(c).count ?? "—"}</TableCell>
                       <TableCell className="ltr-nums">{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
-                      <TableCell className="ltr-nums">{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}</TableCell>
+                      <TableCell className="ltr-nums">{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}{c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>
                       <TableCell><Badge variant={st.variant}>{st.label}</Badge></TableCell>
                       <TableCell>
                         <div className="flex gap-1">
