@@ -19,7 +19,7 @@
 import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, rentChargesTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import { contractChargeSchedule, generateChargesForContract, tenantAmountDueILS } from "../lib/receivables";
-import { equalPaymentDraft, validatePaymentPlan, paymentAmountCents } from "../lib/paymentPlan";
+import { equalPaymentDraft, validatePaymentPlan, paymentAmountCents, convertPaymentPlanToILS, matchPaymentRecognition } from "../lib/paymentPlan";
 
 let failures = 0;
 const ok = (label: string, actual: number, expected: number) => {
@@ -82,6 +82,33 @@ async function main() {
   }
   chk("reject zero instalment", rejects(() => validatePaymentPlan({ ...agreement, rows: [{ dueDate: agreement.startDate, amount: "0" }] })));
   chk("single instalment permitted", validatePaymentPlan({ ...agreement, rows: [{ dueDate: agreement.endDate, amount: agreement.total }], requireComplete: true }).complete);
+
+  // CTR-05 foundation: foreign currency and independent dates.
+  const converted = convertPaymentPlanToILS(plan, "938000.01");
+  ok("converted instalments preserve the booked ILS total", converted.reduce((n,p)=>n+p.amountILSCents,0), 93800001);
+  chk("each converted installment stays positive", converted.every(p=>p.amountILSCents>0));
+  chk("reject incomplete plan conversion", rejects(()=>convertPaymentPlanToILS(validatePaymentPlan({...agreement,rows:manual.slice(0,2)}),"938000.01")));
+  const recognition = [
+    {periodStart:"2026-12-01",periodEnd:"2026-12-31",amountILSCents:400000},
+    {periodStart:"2027-01-01",periodEnd:"2027-01-31",amountILSCents:400000},
+  ];
+  const installments = [
+    {id:101,dueDate:"2026-12-15",amountILSCents:100000},
+    {id:102,dueDate:"2026-12-15",amountILSCents:200000},
+    {id:103,dueDate:"2027-01-15",amountILSCents:500000},
+  ];
+  const slices = matchPaymentRecognition(recognition,installments);
+  ok("crosswalk keeps total",slices.reduce((n,p)=>n+p.amountILSCents,0),800000);
+  for (const period of recognition) {
+    ok("crosswalk preserves recognition " + period.periodStart,slices.filter(s=>s.periodStart===period.periodStart).reduce((n,s)=>n+s.amountILSCents,0),period.amountILSCents);
+  }
+  for (const installment of installments) {
+    ok("crosswalk preserves independently identified payment " + installment.id,slices.filter(s=>s.installmentId===installment.id).reduce((n,s)=>n+s.amountILSCents,0),installment.amountILSCents);
+  }
+  const deferred = matchPaymentRecognition(recognition, installments.map(p=>({...p,dueDate:"2027-02-01"})));
+  chk("deferral leaves recognition period totals unchanged", recognition.every(p=>deferred.filter(s=>s.periodStart===p.periodStart).reduce((n,s)=>n+s.amountILSCents,0)===p.amountILSCents));
+  chk("reject unmatched totals",rejects(()=>matchPaymentRecognition(recognition,installments.slice(0,2))));
+  chk("reject repeated installment identity",rejects(()=>matchPaymentRecognition(recognition,installments.map(p=>({...p,id:101})))));
 
   // --- 1. annual basis divides over the term, remainder on the last period ---
   // 20,000 over 12 monthly periods = 1666.666…; floor to 1666.66 for the first
