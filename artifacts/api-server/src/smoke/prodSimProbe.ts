@@ -340,6 +340,36 @@ async function main(): Promise<void> {
   check(near(Number((await read("/cash-fund")).balanceILS), initial), "cash restored after deletion");
   check(near(Number((await read("/bank-accounts/" + bank.id)).balanceILS), 0), "bank restored after deletion");
 
+  // Voucher cancellation is a correction, not operational expense/income.
+  const readCashHistory = async () => await read("/cash-fund/transactions") as Array<{referenceType:string;referenceId:number;credit:number;debit:number;balance:number}>;
+  const sumCashHistory = (rows: Awaited<ReturnType<typeof readCashHistory>>) => [
+    Math.round(rows.reduce((n,r)=>n+r.credit,0)*100),
+    Math.round(rows.reduce((n,r)=>n+r.debit,0)*100),
+  ];
+  const cashBeforeCorrection = sumCashHistory(await readCashHistory());
+  const beforeCorrectionBalance = Number((await read("/cash-fund")).balanceILS);
+  const beforeCorrectionDashboard = await read("/dashboard/summary");
+  const beforeCorrectionStatement = await read("/account-statements");
+  const correctionReceipt = await req("POST","/receipt-vouchers",{date:fx.today,payerName:"QA correction receipt",amount:123.45,amountILS:123.45,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
+  if(!correctionReceipt.ok) throw new Error("correction receipt "+correctionReceipt.status+" "+await correctionReceipt.text());
+  const correctionReceiptId=(await correctionReceipt.json() as {id:number}).id;
+  check((await req("PATCH","/receipt-vouchers/"+correctionReceiptId,{amount:78.90,amountILS:78.90})).ok,"correct erroneous receipt amount");
+  const editedHistory=(await readCashHistory()).filter(r=>r.referenceType==="receipt_voucher"&&r.referenceId===correctionReceiptId);
+  check(editedHistory.length===1&&near(editedHistory[0].credit,78.90)&&editedHistory[0].debit===0,"edited receipt shows only corrected amount in cash history");
+  check((await req("DELETE","/receipt-vouchers/"+correctionReceiptId)).status===204,"void erroneous receipt");
+  check(!(await readCashHistory()).some(r=>r.referenceType==="receipt_voucher"&&r.referenceId===correctionReceiptId),"voided receipt absent from operational cash history");
+  check(JSON.stringify(sumCashHistory(await readCashHistory()))===JSON.stringify(cashBeforeCorrection),"voided receipt inflates neither receipts nor expenses");
+  check(near(Number((await read("/cash-fund")).balanceILS),beforeCorrectionBalance),"voided receipt leaves cash balance unchanged");
+  const afterCorrectionDashboard=await read("/dashboard/summary");
+  check(afterCorrectionDashboard.monthlyReceiptsILS===beforeCorrectionDashboard.monthlyReceiptsILS&&afterCorrectionDashboard.monthlyPaymentsILS===beforeCorrectionDashboard.monthlyPaymentsILS,"voided receipt leaves monthly totals unchanged");
+  const afterCorrectionStatement=await read("/account-statements");
+  check(afterCorrectionStatement.totalDebit===beforeCorrectionStatement.totalDebit&&afterCorrectionStatement.totalCredit===beforeCorrectionStatement.totalCredit&&afterCorrectionStatement.closingBalance===beforeCorrectionStatement.closingBalance,"voided receipt leaves building statement unchanged");
+  const operationalLedger=await read("/reports/account-ledger?accountId="+cash.id);
+  check(!operationalLedger.entries.some((e:{sourceType:string;sourceId:number})=>e.sourceType==="receipt"&&e.sourceId===correctionReceiptId),"voided receipt omitted from operational account ledger");
+  const raw=await db.select().from(financialMovementsTable).where(and(eq(financialMovementsTable.sourceType,"receipt"),eq(financialMovementsTable.sourceId,correctionReceiptId)));
+  check(raw.length===8&&raw.filter(m=>m.reversesId!=null).length===4,"original and reversal journal legs retained for audit");
+  check((await read("/reports/trial-balance")).balanced===true,"voucher correction preserves trial balance");
+
   // ACC-04: isolated HTTP regressions; intentionally far-future fixture dates.
   for (const url of ["/reports/trial-balance?asOf=2026-02-30", "/reports/balance-sheet?asOf=bad", "/reports/income-statement?from=2027-02-01&to=2027-01-01"]) {
     check((await req("GET", url)).status === 400, "invalid report dates rejected: " + url);
