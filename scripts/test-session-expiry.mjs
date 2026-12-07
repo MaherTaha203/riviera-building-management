@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { customFetch, setBaseUrl, setAuthTokenGetter, setUnauthorizedHandler } from "../lib/api-client-react/src/custom-fetch.ts";
+setBaseUrl("https://api.example.invalid");
+let token = "old-session";
+let events = [];
+setAuthTokenGetter(() => token);
+setUnauthorizedHandler(value => events.push(value));
+let status = 401;
+globalThis.fetch = async () => new Response(JSON.stringify({error:"fixture"}), {status,headers:{"content-type":"application/json"}});
+const fails = (path, options) => assert.rejects(customFetch(path,options), e => e.status === status);
+await fails("/api/dashboard");
+assert.deepEqual(events,["old-session"]);
+events = [];
+for (const path of ["/api/auth/login","/api/auth/logout","https://other.example.invalid/api/dashboard","/not-api"]) await fails(path);
+await fails("/api/dashboard",{headers:{authorization:"Bearer explicit"}});
+assert.deepEqual(events,[]);
+for (const code of [403,429,500,503]) { status=code; await fails("/api/dashboard"); }
+assert.deepEqual(events,[]);
+status=401;
+globalThis.fetch=async () => {token="new-session";return new Response("expired",{status:401});};
+await fails("/api/dashboard");
+assert.deepEqual(events,[]);
+globalThis.fetch=async () => {throw new TypeError("network unavailable");};
+await assert.rejects(customFetch("/api/dashboard"), /network unavailable/);
+assert.deepEqual(events,[]);
+console.log("PASS: only the current authenticated API session is invalidated on 401; login/logout, foreign requests, stale responses, 403/429/5xx and network failures preserved");
