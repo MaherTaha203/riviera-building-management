@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {previewContractAdjustment,previewReschedule,percentageDiscountCents,distributeAdjustmentCents,MAX_ADJUSTMENT_CENTS} from '../artifacts/api-server/src/lib/contractAdjustment.ts';
+const ctx={effectiveDate:'2026-12-07',today:'2026-12-07',reason:'Agreed adjustment',contractId:1,tenantId:2};
+const charge=(p={})=>({id:1,contractId:1,tenantId:2,kind:'rent',dueDate:'2026-10-01',status:'open',amountCents:100000,allocatedCents:0,allocations:[],...p});
+const preview=(c,d)=>previewContractAdjustment({...ctx,targets:[{charge:c,deltaCents:d}]});
+const alloc=(id,receiptId,receiptDate,cents)=>({id,receiptId,receiptDate,cents});
+let checks=0;
+const check=(label,f)=>{f();checks++;console.log('PASS '+label)};
+check('unpaid discount',()=>{const p=preview(charge(),-25000);assert.equal(p.afterCents,75000);assert.equal(p.dueAfterCents,75000);assert.equal(p.cashDeltaCents,0)});
+check('addition to unpaid charge',()=>assert.equal(preview(charge(),20000).dueAfterCents,120000));
+check('complete waiver is settled, not cancelled',()=>assert.equal(preview(charge(),-100000).rows[0].statusAfter,'settled'));
+const paid=charge({status:'settled',allocatedCents:100000,allocations:[alloc(1,1,'2026-09-01',60000),alloc(2,2,'2026-10-01',40000)]});
+check('discount after payment releases only surplus, no cash movement',()=>{const p=preview(paid,-50000);assert.equal(p.releasedCreditCents,50000);assert.deepEqual(p.rows[0].releases.map(a=>[a.allocationId,a.releasedCents,a.afterCents]),[[2,40000,0],[1,10000,50000]]);assert.equal(p.dueAfterCents,0);assert.equal(p.cashDeltaCents,0)});
+check('addition after settlement reopens charge',()=>assert.equal(preview(paid,1234).rows[0].statusAfter,'open'));
+const partial=charge({allocatedCents:70000,allocations:[alloc(3,3,'2026-09-01',70000)]});
+check('part-paid discount with no surplus',()=>{const p=preview(partial,-20000);assert.equal(p.releasedCreditCents,0);assert.equal(p.dueAfterCents,10000)});
+check('part-paid discount with surplus',()=>{const p=preview(partial,-50000);assert.equal(p.releasedCreditCents,20000);assert.equal(p.dueAfterCents,0)});
+check('late-fee waiver does not change contractual rent',()=>{const p=preview(charge({kind:'late_fee'}),-100000);assert.equal(p.rentDeltaCents,0);assert.equal(p.lateFeeDeltaCents,-100000)});
+check('full contract discount across selected charges',()=>{const p=previewContractAdjustment({...ctx,targets:[{charge:charge(),deltaCents:-5000},{charge:charge({id:2,amountCents:200000}),deltaCents:-10000}]});assert.equal(p.rentDeltaCents,-15000);assert.equal(p.afterCents,285000)});
+check('percentage rounds once',()=>{assert.equal(percentageDiscountCents(10005,1000),1001);assert.equal(percentageDiscountCents(100,10000),100)});
+check('proportional cents match exactly',()=>{const p=distributeAdjustmentCents(10001,[{chargeId:1,weightCents:1},{chargeId:2,weightCents:1},{chargeId:3,weightCents:1}]);assert.deepEqual(p.map(x=>x.cents),[3333,3334,3334])});
+for(const [label,f] of [
+ ['over-discount',()=>preview(charge(),-100001)],['zero adjustment',()=>preview(charge(),0)],['fractional cent',()=>preview(charge(),1.5)],['cancelled charge',()=>preview(charge({status:'cancelled'}),-1)],['overallocated snapshot',()=>preview(charge({allocatedCents:100001}),-1)],['mismatched allocation totals',()=>preview(charge({allocatedCents:1}),-1)],['foreign tenant',()=>preview(charge({tenantId:3}),-1)],['foreign contract',()=>preview(charge({contractId:3}),-1)],['storage overflow',()=>preview(charge({amountCents:MAX_ADJUSTMENT_CENTS}),1)],['duplicate charge',()=>previewContractAdjustment({...ctx,targets:[{charge:charge(),deltaCents:-1},{charge:charge(),deltaCents:-1}]})],['mixed adjustment signs',()=>previewContractAdjustment({...ctx,targets:[{charge:charge(),deltaCents:-1},{charge:charge({id:2}),deltaCents:1}]})],['invalid effective date',()=>previewContractAdjustment({...ctx,effectiveDate:'2026-02-30',targets:[{charge:charge(),deltaCents:-1}]})],['future effective date',()=>previewContractAdjustment({...ctx,effectiveDate:'2027-01-01',targets:[{charge:charge(),deltaCents:-1}]})],['empty reason',()=>previewContractAdjustment({...ctx,reason:' ',targets:[{charge:charge(),deltaCents:-1}]})],['percent over 100',()=>percentageDiscountCents(100,10001)],['duplicate proportional target',()=>distributeAdjustmentCents(100,[{chargeId:1,weightCents:10},{chargeId:1,weightCents:10}])]
+])check('reject '+label,()=>assert.throws(f));
+const schedule={...ctx,charge:partial,contractStart:'2026-01-01',contractEnd:'2027-01-31',newDueDate:'2027-01-10'};
+check('reschedule keeps amount, paid, outstanding and ledger',()=>{const p=previewReschedule(schedule);assert.equal(p.amountCents,100000);assert.equal(p.allocatedCents,70000);assert.equal(p.outstandingCents,30000);assert.equal(p.ledgerDeltaCents,0)});
+check('beyond term requires explicit consent',()=>{assert.throws(()=>previewReschedule({...schedule,newDueDate:'2027-03-01'}));assert.equal(previewReschedule({...schedule,newDueDate:'2027-03-01',allowBeyondTerm:true}).newDueDate,'2027-03-01')});
+check('reject reschedule fully paid charge',()=>assert.throws(()=>previewReschedule({...schedule,charge:paid})));
+check('reject invalid and past reschedule date',()=>{assert.throws(()=>previewReschedule({...schedule,newDueDate:'2027-02-30'}));assert.throws(()=>previewReschedule({...schedule,newDueDate:'2026-11-01'}))});
+check('exhaustive small-cent conservation, no mutation',()=>{for(let amount=1;amount<=30;amount++)for(let allocated=0;allocated<=amount;allocated++)for(let d=-amount;d<=30;d++){if(!d)continue;const c=charge({amountCents:amount,allocatedCents:allocated,status:allocated===amount?'settled':'open',allocations:allocated?[alloc(1,1,'2026-01-01',allocated)]:[]});const before=JSON.stringify(c);const p=preview(c,d);assert.equal(p.afterCents-p.beforeCents,d);assert.equal(p.dueAfterCents-p.dueBeforeCents-p.releasedCreditCents,d);assert.equal(JSON.stringify(c),before)}});
+console.log('PASS: '+checks+' contract adjustment rule checks');
