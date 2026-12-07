@@ -34,6 +34,9 @@ jobs:
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 
+      - name: Exact-cent financial adjustment domain tests
+        run: node --experimental-strip-types scripts/test-contract-adjustments.mjs
+
       - name: Contract generation range validation
         run: node --experimental-strip-types scripts/test-generation-range.mjs
 

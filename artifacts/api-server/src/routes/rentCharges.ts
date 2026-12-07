@@ -1,10 +1,11 @@
 import { Router } from "express";
-import { db, rentChargesTable, contractsTable, tenantsTable, settingsTable } from "@workspace/db";
+import { db, rentChargesTable, contractsTable, tenantsTable, settingsTable, chargeAdjustmentsTable } from "@workspace/db";
 import { and, eq, sql, asc, inArray } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { validateBody } from "../lib/validate";
 import { resolveGenerationRange } from "../lib/generationRange";
+import { applyChargeAdjustment, listChargeAdjustments } from "../lib/chargeAdjustmentStore";
 import { GenerateRentChargesBody, UpdateRentChargeBody } from "@workspace/api-zod";
 import { generateChargesForContract, approvedPaymentSchedule, tenantAmountDueILS, computeLateFees, applyLateFees, reconcileTenantCredit, lockTenantReceivables, type LateFeePolicy } from "../lib/receivables";
 import { syncChargeLedger, syncManualInstallmentLedger, clearChargeLedger } from "../lib/chargeLedger";
@@ -123,6 +124,25 @@ router.post("/rent-charges/late-fees/apply", authMiddleware, async (req, res): P
 });
 
 /** Adjust a charge's amount / due date / notes (corrects a data-entry mistake). */
+/** Dated financial changes, separate from receipts and expenses. */
+router.get("/rent-charges/:id/adjustments",authMiddleware,async(req,res):Promise<void>=>{
+  const id=Number(req.params.id);
+  if(!/^[1-9]\d*$/.test(String(req.params.id))||!Number.isSafeInteger(id)||id>2147483647){res.status(400).json({error:"رقم الاستحقاق غير صالح"});return;}
+  res.json(await listChargeAdjustments(id));
+});
+router.post("/rent-charges/:id/adjustments",authMiddleware,async(req,res):Promise<void>=>{
+  const id=Number(req.params.id), body=req.body;
+  const user=(req as typeof req & {user:JwtPayload}).user;
+  if(!/^[1-9]\d*$/.test(String(req.params.id))||!Number.isSafeInteger(id)||id>2147483647||!body||
+    typeof body.requestKey!=="string"||!/^[a-zA-Z0-9-]{16,80}$/.test(body.requestKey)||
+    typeof body.reason!=="string"||!body.reason.trim()||body.reason.trim().length>1000||
+    typeof body.effectiveDate!=="string"||!Number.isSafeInteger(body.deltaCents)||body.deltaCents===0||
+    !Number.isSafeInteger(body.expectedAmountCents)||!Number.isSafeInteger(body.expectedAllocatedCents)){
+      res.status(400).json({error:"بيانات التعديل المالي غير صالحة"});return;
+  }
+  const result=await applyChargeAdjustment(id,body,user);
+  res.status(result.alreadyApplied?200:201).json(result);
+});
 router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
@@ -137,6 +157,8 @@ router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeB
     await lockTenantReceivables(tx, pre.tenantId);
     const [existing] = await tx.select().from(rentChargesTable).where(eq(rentChargesTable.id, id));
     if (!existing) return null;
+    const [adjusted] = await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,id)).limit(1);
+    if(adjusted) throw Object.assign(new Error("استحقاق عليه تعديلات مالية موثقة؛ استخدم تعديلاً مالياً جديداً"),{status:409,expose:true});
     if (existing.paymentInstallmentId != null && existing.kind === "rent") {
       if (req.body.amountILS != null || req.body.dueDate != null) throw Object.assign(new Error("عدّل الدفعة من إجراءات الخصم أو إعادة الجدولة؛ لا يجوز تغيير استحقاق الجدول المعتمد مباشرة"),{status:409,expose:true});
       if (req.body.notes === undefined) return existing;
@@ -174,6 +196,8 @@ router.post("/rent-charges/:id/cancel", authMiddleware, async (req, res): Promis
     await lockTenantReceivables(tx, pre.tenantId);
     const [existing] = await tx.select().from(rentChargesTable).where(eq(rentChargesTable.id, id));
     if (!existing) return { notFound: true as const };
+    const [adjusted] = await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,id)).limit(1);
+    if(adjusted) throw Object.assign(new Error("استحقاق عليه تعديلات مالية موثقة؛ استخدم تعديلاً مالياً جديداً"),{status:409,expose:true});
     if (existing.paymentInstallmentId != null && existing.kind === "rent") throw Object.assign(new Error("لا يمكن إلغاء دفعة من جدول معتمد مباشرة"),{status:409,expose:true});
     if (Number(existing.allocatedILS) > 0.005) return { conflict: true as const };
     const [row] = await tx.update(rentChargesTable).set({ status: "cancelled" }).where(eq(rentChargesTable.id, id)).returning();

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable } from "@workspace/db";
+import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable, chargeAdjustmentsTable } from "@workspace/db";
 import { readReport, validateReportDates } from "../lib/reportRead";
 import { eq, lte, ne, and, sql, type SQL } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
@@ -105,22 +105,39 @@ async function statement(
     if (to) chargeConds.push(lte(rentChargesTable.dueDate, to));
 
     const charges = await tx
-      .select()
+      .select({charge:rentChargesTable, originalILS:sql<string>`(${rentChargesTable.amountILS} - coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a where a.charge_id=${rentChargesTable.id}),0))`})
       .from(rentChargesTable)
       .where(and(...chargeConds))
       .orderBy(rentChargesTable.dueDate, rentChargesTable.id);
 
-    for (const c of charges) {
+    for (const {charge:c,originalILS} of charges) {
       const label = c.kind === "late_fee" ? "رسوم تأخير" : "استحقاق إيجار";
       rows.push({
         date: c.dueDate,
         credit: 0,
-        debit: Number(c.amountILS),
+        debit: Number(originalILS),
         description: `${label} ${c.periodStart} — ${c.periodEnd}`,
         referenceType: "rent_charge",
         referenceId: c.id,
         chequeStatus: null,
       });
+    }
+  }
+
+  // Approved dated financial adjustments are separate rows, not receipts.
+  // The base charge above remains its original value even in historical views.
+  if(isReceivable){
+    const conds:SQL[]=[ne(rentChargesTable.status,"cancelled")];
+    if(tenantId)conds.push(eq(rentChargesTable.tenantId,tenantId));
+    if(contractId)conds.push(eq(rentChargesTable.contractId,contractId));
+    if(to)conds.push(lte(chargeAdjustmentsTable.effectiveDate,to));
+    const adjustments=await tx.select({event:chargeAdjustmentsTable,kind:rentChargesTable.kind})
+      .from(chargeAdjustmentsTable).innerJoin(rentChargesTable,eq(rentChargesTable.id,chargeAdjustmentsTable.chargeId)).where(and(...conds));
+    for(const {event,kind} of adjustments){
+      const delta=Number(event.deltaILS);
+      rows.push({date:event.effectiveDate,credit:Math.max(0,-delta),debit:Math.max(0,delta),
+        description:(delta<0?"خصم مالي":"إضافة مالية")+(kind==="late_fee"?" — رسوم تأخير":" — إيجار")+" — "+event.reason,
+        referenceType:"charge_adjustment",referenceId:event.id,chequeStatus:null});
     }
   }
 
@@ -158,7 +175,7 @@ async function statement(
   // sequence is deterministic. A period's charge is shown before the receipts
   // that settle it when both fall on the same day, which is the order the money
   // actually happens in.
-  const kindRank: Record<string, number> = { rent_charge: 0, receipt_voucher: 1, payment_voucher: 2 };
+  const kindRank: Record<string, number> = { rent_charge: 0, charge_adjustment: 1, receipt_voucher: 2, payment_voucher: 3 };
   rows.sort((a, b) => {
     const byDate = a.date.localeCompare(b.date);
     if (byDate !== 0) return byDate;
