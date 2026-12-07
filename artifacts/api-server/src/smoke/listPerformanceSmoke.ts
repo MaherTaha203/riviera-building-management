@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
-import { db, pool, contractsTable, tenantsTable, unitsTable, rentChargesTable } from "@workspace/db";
-import { ne, sql } from "drizzle-orm";
+import { db, pool, contractsTable, tenantsTable, unitsTable, rentChargesTable, chargeAdjustmentsTable } from "@workspace/db";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { contractChargeSchedule } from "../lib/receivables";
 import { listContracts,listTenants } from "../lib/listQueries";
 if(process.env.DATABASE_URL!=="postgres://ci:ci@localhost:5432/riviera_ci") throw Error("Refusing non-CI database");
@@ -10,11 +10,14 @@ async function oldContracts() {
   const contracts=await db.select().from(contractsTable).orderBy(contractsTable.createdAt);
   const tenants=await db.select({id:tenantsTable.id,name:tenantsTable.name}).from(tenantsTable);
   const units=await db.select({id:unitsTable.id,unitNumber:unitsTable.unitNumber}).from(unitsTable);
+  const adjustments=await db.select({contractId:rentChargesTable.contractId,delta:sql<string>`sum(${chargeAdjustmentsTable.deltaILS})`}).from(chargeAdjustmentsTable).innerJoin(rentChargesTable,eq(rentChargesTable.id,chargeAdjustmentsTable.chargeId)).where(and(eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).groupBy(rentChargesTable.contractId);
+  const adjustmentMap=new Map(adjustments.map(a=>[a.contractId,Number(a.delta)]));
   const tenantMap=Object.fromEntries(tenants.map(t=>[t.id,t.name]));
   const unitMap=Object.fromEntries(units.map(u=>[u.id,u.unitNumber]));
   return contracts.map(c=>{
     const periods=contractChargeSchedule(c,c.endDate);
-    return {...c,displaySchedule:{count:periods.length,firstILS:periods[0]?.amountILS??null,lastILS:periods[periods.length-1]?.amountILS??null,totalILS:Math.round(periods.reduce((sum,p)=>sum+p.amountILS,0)*100)/100},rentAmount:Number(c.rentAmount),exchangeRate:Number(c.exchangeRate),rentAmountILS:Number(c.rentAmountILS),depositAmount:c.depositAmount!=null?Number(c.depositAmount):null,tenantName:tenantMap[c.tenantId]??"",unitNumber:unitMap[c.unitId]??""};
+    const delta=adjustmentMap.get(c.id)??0;
+    return {...c,...(delta!==0?{adjustmentsILS:delta,netContractTotalILS:Math.round((periods.reduce((n,p)=>n+p.amountILS,0)+delta)*100)/100}:{}),displaySchedule:{count:periods.length,firstILS:periods[0]?.amountILS??null,lastILS:periods[periods.length-1]?.amountILS??null,totalILS:Math.round(periods.reduce((sum,p)=>sum+p.amountILS,0)*100)/100},rentAmount:Number(c.rentAmount),exchangeRate:Number(c.exchangeRate),rentAmountILS:Number(c.rentAmountILS),depositAmount:c.depositAmount!=null?Number(c.depositAmount):null,tenantName:tenantMap[c.tenantId]??"",unitNumber:unitMap[c.unitId]??""};
   });
 }
 async function oldTenants() {
@@ -44,7 +47,7 @@ async function compare(name:string,old:()=>Promise<{id:number}[]>,next:()=>Promi
   console.log(JSON.stringify({name,records:count,oldQueries:before,newQueries:1,oldMedianMs:median(oldTimes),newMedianMs:median(newTimes)}));
 }
 try {
-  await compare("contracts",oldContracts,listContracts,3);
+  await compare("contracts",oldContracts,listContracts,4);
   await compare("tenants",oldTenants,listTenants,2);
-  console.log("PASS: identical responses, including rent schedule and live dues; fewer DB round trips");
+  console.log("PASS: identical responses, including original/net contract values and live dues; fewer DB round trips");
 } finally { (pool as any).query=original;await pool.end(); }
