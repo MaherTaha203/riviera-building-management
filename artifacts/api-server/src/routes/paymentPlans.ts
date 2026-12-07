@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
-import { PaymentPlanError, readPaymentPlans, savePaymentPlanDraft } from "../lib/paymentPlanStore";
+import { PaymentPlanError, readPaymentPlans, savePaymentPlanDraft, approvePaymentPlan } from "../lib/paymentPlanStore";
 import type { PaymentPlanRow } from "../lib/paymentPlan";
 
 const router = Router();
@@ -35,6 +35,20 @@ router.post("/contracts/:id/payment-plans/draft", authMiddleware, async (req, re
   try { res.status(201).json(await savePaymentPlanDraft(id, body.rows, body.expectedRevision, user)); }
   catch (error) {
     if (error instanceof PaymentPlanError) { res.status(error.status).json({ error: error.message }); return; }
+    throw error;
+  }
+});
+
+router.post("/contracts/:id/payment-plans/approve", authMiddleware, async (req,res): Promise<void> => {
+  const id=contractIdOf(req.params.id);
+  const revision=req.body?.expectedRevision;
+  if(id===null || !Number.isSafeInteger(revision) || revision<=0) {
+    res.status(400).json({error:"رقم إصدار الجدول غير صالح"}); return;
+  }
+  const user=(req as typeof req & {user:JwtPayload}).user;
+  try { res.json(await approvePaymentPlan(id,revision,user)); }
+  catch(error) {
+    if(error instanceof PaymentPlanError){res.status(error.status).json({error:error.message});return;}
     throw error;
   }
 });
