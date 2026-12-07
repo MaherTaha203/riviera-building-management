@@ -25,17 +25,8 @@ UNITS = [
     for i, ref in enumerate(MATCHED + EXCLUDED, 1)
 ]
 
-class SPAHandler(SimpleHTTPRequestHandler):
-    def do_GET(self):
-        if not (DIST / urlsplit(self.path).path.lstrip("/")).is_file():
-            self.path = "/index.html"
-        super().do_GET()
-
 def main():
     assert (DIST / "index.html").is_file(), "build the actual frontend first"
-    server = ThreadingHTTPServer(("127.0.0.1", 4173), partial(SPAHandler, directory=str(DIST)))
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
     fail_units = False
     writes = []
     draft_requests = []
@@ -48,6 +39,69 @@ def main():
                 "currency": "ILS", "exchangeRate": 1, "paymentFrequency": "monthly",
                 "rentBasis": "annual", "status": "active", "paymentCount": 12,
                 "displaySchedule": {"count": 12, "firstILS": 22333.33, "lastILS": 22333.37, "totalILS": 268000}}
+    # Serve the fixtures over HTTP rather than intercepting API requests in
+    # Playwright's event loop. This mirrors the real JSON wire format even for
+    # empty arrays and avoids races between navigation and route callbacks.
+    class FixtureHandler(SimpleHTTPRequestHandler):
+        def send_json(self, status, payload):
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            if not path.startswith("/api/"):
+                if not (DIST / path.lstrip("/")).is_file():
+                    self.path = "/index.html"
+                return super().do_GET()
+            if path == "/api/units" and fail_units:
+                return self.send_json(503, {"error": "injected test failure"})
+            if path == "/api/documents" and malformed_documents:
+                return self.send_json(200, {"unexpected": "not a list"})
+            payloads = {
+                "/api/units": UNITS,
+                "/api/contracts": [contract],
+                "/api/documents": [],
+                "/api/auth/me": {"id": 1, "username": "qa-fixture", "name": "QA-FIXTURE-OPERATOR", "role": "admin"},
+                "/api/contracts/42/payment-plans": plan,
+                "/api/settings": {"buildingName": "RIVIERA-QA-FIXTURE"},
+                "/api/settings/exchange-rates": {"usdToILS": 3.5, "jodToILS": 4.9},
+                "/api/dashboard/notices": [],
+                "/api/tenants": [],
+            }
+            if path not in payloads:
+                return self.send_json(404, {"error": "unregistered fixture route"})
+            return self.send_json(200, payloads[path])
+
+        def do_POST(self):
+            path = urlsplit(self.path).path
+            if path != "/api/contracts/42/payment-plans/draft":
+                writes.append(("POST", path))
+                return self.send_json(405, {"error": "isolated fixture is read-only"})
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            draft_requests.append(body)
+            if body["expectedRevision"] != (plan["latest"]["revision"] if plan["latest"] else 0):
+                return self.send_json(409, {"error": "stale revision"})
+            revision = body["expectedRevision"] + 1
+            saved = {"id": revision, "revision": revision, "status": "draft", "total": agreement["total"], "currency": "ILS"}
+            plan["latest"] = saved
+            plan["revisions"].insert(0, saved)
+            plan["installments"] = [{"id": i + 1, **row} for i, row in enumerate(body["rows"])]
+            return self.send_json(201, plan)
+
+        def reject_write(self):
+            writes.append((self.command, urlsplit(self.path).path))
+            return self.send_json(405, {"error": "isolated fixture is read-only"})
+
+        do_PATCH = do_PUT = do_DELETE = reject_write
+
+    server = ThreadingHTTPServer(("127.0.0.1", 4173), partial(FixtureHandler, directory=str(DIST)))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
     try:
         with tempfile.TemporaryDirectory() as directory, sync_playwright() as playwright:
             out = Path(directory)
@@ -59,50 +113,9 @@ def main():
                 window.__qaPrints = 0;
                 window.print = () => { window.__qaPrints++; };
             """)
-            def route_request(route):
-                request = route.request
-                url = urlsplit(request.url)
-                if url.netloc != "127.0.0.1:4173":
-                    route.abort()
-                    return
-                if not url.path.startswith("/api/"):
-                    route.continue_()
-                    return
-                if request.method == "POST" and url.path == "/api/contracts/42/payment-plans/draft":
-                    body = request.post_data_json
-                    draft_requests.append(body)
-                    if body["expectedRevision"] != (plan["latest"]["revision"] if plan["latest"] else 0):
-                        route.fulfill(status=409, json={"error": "stale revision"})
-                        return
-                    revision = body["expectedRevision"] + 1
-                    saved = {"id": revision, "revision": revision, "status": "draft", "total": agreement["total"], "currency": "ILS"}
-                    plan["latest"] = saved
-                    plan["revisions"].insert(0, saved)
-                    plan["installments"] = [{"id": i + 1, **row} for i, row in enumerate(body["rows"])]
-                    route.fulfill(status=201, json=plan)
-                    return
-                if request.method != "GET":
-                    writes.append((request.method, url.path))
-                    route.fulfill(status=405, json={"error": "isolated fixture is read-only"})
-                    return
-                if url.path == "/api/units" and fail_units:
-                    route.fulfill(status=503, json={"error": "injected test failure"})
-                    return
-                if url.path == "/api/documents" and malformed_documents:
-                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"unexpected": "not a list"}))
-                    return
-                payload = {
-                    "/api/units": UNITS,
-                    "/api/contracts": [contract],
-                    "/api/documents": [],
-                    "/api/auth/me": {"id": 1, "username": "qa-fixture", "name": "QA-FIXTURE-OPERATOR", "role": "admin"},
-                    "/api/contracts/42/payment-plans": plan,
-                    "/api/settings": {"buildingName": "RIVIERA-QA-FIXTURE"},
-                    "/api/settings/exchange-rates": {"usdToILS": 3.5, "jodToILS": 4.9},
-                    "/api/dashboard/notices": [],
-                }.get(url.path, [])
-                # Playwright Python only sets JSON Content-Type automatically\n                # for truthy json values. Empty [] and {} must also be JSON.\n                route.fulfill(status=200, content_type="application/json", body=json.dumps(payload, ensure_ascii=False))
-            context.route("**/*", route_request)
+            # Local HTTP requests do not require browser routing at all.
+            # Block external requests with an allowlist at the browser level.
+            context.route(re.compile(r"^https?://(?!127\\.0\\.0\\.1:4173(?:/|$))"), lambda route: route.abort())
             page = context.new_page()
             errors = []
             page.on("pageerror", lambda error: (errors.append(str(error)), print("BROWSER ERROR:", error, flush=True)))
@@ -162,7 +175,7 @@ def main():
             page.reload(wait_until="domcontentloaded")
             expect(page.locator("[data-print-export]")).to_be_disabled(timeout=30000)
             # CTR-04: exercise the real contract payment draft editor. All
-            # requests are intercepted locally; only the draft route may write.
+            # requests are served locally; only the draft route may write.
             fail_units = False
             # Isolate the contract editor from the previous print lifecycle/reload.
             page.close()
