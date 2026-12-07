@@ -1675,6 +1675,14 @@ components:
           type: number
         pendingCheques:
           type: integer
+        activeContractTotalILS:
+          type: number
+        pendingChequesTotalILS:
+          type: number
+        pendingIncomingChequesILS:
+          type: number
+        pendingOutgoingChequesILS:
+          type: number
         totalReceivableILS:
           # What tenants owe in total, from the aging report — the same source
           # as the arrears page, so the two cannot disagree.

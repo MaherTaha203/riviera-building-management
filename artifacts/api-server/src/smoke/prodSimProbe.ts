@@ -216,6 +216,23 @@ async function main(): Promise<void> {
     return response.json();
   };
   const check = (ok: boolean, name: string) => { if (!ok) failures++; console.log((ok ? "✓ " : "✗ ") + name); };
+  // Compare dashboard totals to the actual contracts and cheques listings.
+  const assertDashboardTotals = async () => {
+    const summary = await read("/dashboard/summary");
+    const contracts = await read("/contracts") as Array<{status: string; displaySchedule: {totalILS: number}}>;
+    const active = contracts.filter(c => c.status === "active");
+    const expected = active.reduce((sum, c) => sum + Math.round(c.displaySchedule.totalILS * 100), 0) / 100;
+    check(summary.activeContractTotalILS === expected, "dashboard full contract total matches active contracts list");
+    const cheques = await read("/cheques") as Array<{status: string; type: string; amountILS: number}>;
+    const pending = cheques.filter(c => c.status === "pending" || c.status === "deposited");
+    const sum = (type: string) => pending.filter(c => c.type === type).reduce((n,c) => n + Math.round(Number(c.amountILS) * 100), 0) / 100;
+    check(summary.pendingCheques === pending.length, "dashboard unsettled cheque count");
+    check(summary.pendingIncomingChequesILS === sum("incoming"), "dashboard incoming outstanding value");
+    check(summary.pendingOutgoingChequesILS === sum("outgoing"), "dashboard outgoing outstanding value");
+    check(Math.round(summary.pendingChequesTotalILS * 100) === Math.round(sum("incoming") * 100) + Math.round(sum("outgoing") * 100), "dashboard gross outstanding cheque value");
+    return summary;
+  };
+  await assertDashboardTotals();
   const bankRes = await req("POST", "/bank-accounts", { bankName: "ACC03 test", accountNumber: "QA-" + Date.now(), accountName: "QA", currency: "ILS" });
   if (!bankRes.ok) throw new Error("bank fixture failed: " + bankRes.status);
   const bank = await bankRes.json() as { id: number };
@@ -249,6 +266,7 @@ async function main(): Promise<void> {
     check((await req("GET", "/account-statements?" + query)).status === 400, "statement rejects " + query);
   }
   check((await req("GET", "/reports/aging?asOf=1901-01-31")).status === 422, "historical FIFO evidence unavailable");
+  const beforeCheque = await assertDashboardTotals();
   const checkVoucher = await req("POST", "/receipt-vouchers", {
     date: "2097-01-10", tenantId: fx.tenantId, payerName: "ACC04 QA", amount: 43.21,
     currency: "ILS", exchangeRate: 1, amountILS: 43.21, paymentMethod: "cheque", chequeNumber: "ACC04-Q", bankName: "QA",
@@ -258,7 +276,13 @@ async function main(): Promise<void> {
   const voucherId = (await checkVoucher.json() as { id: number }).id;
   const linked = (await read("/cheques") as Array<{ id: number; receiptVoucherId?: number }>).find(c => c.receiptVoucherId === voucherId);
   if (!linked) throw new Error("linked cheque missing");
+  const afterIssue = await assertDashboardTotals();
+  check(near(afterIssue.pendingIncomingChequesILS, beforeCheque.pendingIncomingChequesILS + 43.21), "issuing incoming cheque increases outstanding dashboard amount");
   check((await req("PATCH", "/cheques/" + linked.id, { status: "cleared", bankAccountId: bank.id })).ok, "cheque cleared");
+  const afterClear = await assertDashboardTotals();
+  check(near(afterClear.pendingIncomingChequesILS, beforeCheque.pendingIncomingChequesILS), "clearing incoming cheque removes it from outstanding dashboard amount");
+  check(afterClear.activeContractTotalILS === beforeCheque.activeContractTotalILS, "clearing cheque leaves full contract value unchanged");
+
   const chequeRows = async (to: string) => (await read("/account-statements?tenantId=" + fx.tenantId + "&to=" + to)).entries
     .filter((e: {referenceType: string; referenceId: number}) => e.referenceType === "receipt_voucher" && e.referenceId === voucherId);
   check((await chequeRows("2097-01-31")).every((e: {credit: number}) => e.credit === 0), "January excludes February cheque collection");

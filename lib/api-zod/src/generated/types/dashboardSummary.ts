@@ -18,6 +18,10 @@ export interface DashboardSummary {
   cashBalanceILS: number;
   totalBankBalanceILS?: number;
   pendingCheques?: number;
+  activeContractTotalILS?: number;
+  pendingChequesTotalILS?: number;
+  pendingIncomingChequesILS?: number;
+  pendingOutgoingChequesILS?: number;
   totalReceivableILS?: number;
   overdueReceivableILS?: number;
   unaccruedRentILS?: number;
