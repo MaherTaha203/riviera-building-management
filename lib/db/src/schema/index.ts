@@ -18,3 +18,5 @@ export * from "./rentCharges";
 export * from "./receiptAllocations";
 // Phase 1 — account-to-account transfers
 export * from "./transfers";
+
+export * from "./auth";
