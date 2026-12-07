@@ -257,7 +257,7 @@ async function main(): Promise<void> {
   check((await req("POST", planPath + "/draft", {expectedRevision: 0, rows: [{dueDate: "2097-04-10", amount: "268001"}]})).status === 400, "draft rejects overscheduling");
   const firstDraft = await req("POST", planPath + "/draft", {expectedRevision: 0, rows: planRows.slice(0, 3)});
   if (firstDraft.status !== 201) throw new Error("draft fixture: " + firstDraft.status + " " + await firstDraft.text());
-  const draft = await firstDraft.json();
+  const draft = await firstDraft.json() as { complete: boolean; difference: string };
   check(!draft.complete && draft.difference === "100000.00", "partial draft stores exact unplanned amount");
   const races = await Promise.all([req("POST", planPath + "/draft", {expectedRevision: 1, rows: planRows}), req("POST", planPath + "/draft", {expectedRevision: 1, rows: planRows})]);
   check(races.map(x => x.status).sort().join(",") === "201,409", "concurrent draft revisions cannot overwrite each other");
