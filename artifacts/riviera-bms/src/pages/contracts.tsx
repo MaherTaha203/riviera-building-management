@@ -67,14 +67,22 @@ export default function Contracts() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const createDoc = useCreateDocument();
   const delDoc = useDeleteDocument();
-  const { data: attachments = [], isLoading: attachLoading } = useListDocuments(
+  const { data: attachmentData, isLoading: attachLoading, isError: attachError } = useListDocuments(
     attachContract ? { entityType: "contract", entityId: attachContract.id } : undefined,
     { query: { enabled: !!attachContract } } as any,
   );
   // All contract attachments, grouped by contract id, so the printed contract
   // can list its attached files (reuses the existing Documents module).
-  const { data: allContractDocs = [] } = useListDocuments({ entityType: "contract" });
-  const attachmentsByContract = (allContractDocs as any[]).reduce((acc: Record<number, any[]>, d: any) => {
+  const { data: allContractDocs, isLoading: docsLoading, isFetching: docsFetching, isError: docsError, refetch: retryDocs } = useListDocuments({ entityType: "contract" });
+  // A failed or malformed document response is not an empty attachment list.
+  // Keep the contract page usable, but never print an incomplete contract.
+  const validDocumentList = (value: unknown): value is Array<{ id: number; entityId?: number | null }> =>
+    Array.isArray(value) && value.every(d => d !== null && typeof d === "object" && Number.isSafeInteger(d.id));
+  const documentsFailed = docsError || (allContractDocs !== undefined && !validDocumentList(allContractDocs));
+  const attachmentsFailed = attachError || (attachmentData !== undefined && !validDocumentList(attachmentData));
+  const attachments = validDocumentList(attachmentData) ? attachmentData : [];
+  const documentOutputBlocked = docsLoading || docsFetching || documentsFailed || allContractDocs === undefined;
+  const attachmentsByContract = (validDocumentList(allContractDocs) ? allContractDocs : []).reduce((acc: Record<number, any[]>, d: any) => {
     if (d.entityId != null) (acc[d.entityId] ??= []).push(d);
     return acc;
   }, {} as Record<number, any[]>);
@@ -268,7 +276,7 @@ export default function Contracts() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h1 className="text-2xl font-extrabold tracking-tight">العقود</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة عقود الإيجار</p></div>
         <div className="flex items-center gap-2">
-          <PrintExportButton disabled={isLoading || isFetching || isError}
+          <PrintExportButton disabled={isLoading || isFetching || isError || documentOutputBlocked}
             prints={[
               { label: "طباعة القائمة", onClick: printList },
               { label: "طباعة كل العقود", onClick: printAllContracts },
@@ -280,6 +288,7 @@ export default function Contracts() {
         </div>
       </div>
 
+      {documentsFailed && <div role="alert" className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 p-3 text-sm"><span className="text-destructive">تعذر تحميل مرفقات العقود</span><Button variant="outline" size="sm" onClick={()=>retryDocs()}>إعادة المحاولة</Button></div>}
       <Card>
         <CardContent className="p-0">
           {(contracts as any[]).length === 0 ? (
@@ -329,7 +338,7 @@ export default function Contracts() {
                       <TableCell><Badge variant={st.variant}>{st.label}</Badge></TableCell>
                       <TableCell>
                         <div className="flex gap-1">
-                          <Button size="sm" variant="ghost" title="طباعة" onClick={() => print(<ContractDoc c={c} attachments={attachmentsByContract[c.id] ?? []} />, { title: `عقد إيجار ${c.contractNumber}`, refNumber: c.contractNumber })}><Printer size={14} /></Button>
+                          <Button size="sm" variant="ghost" title="طباعة" disabled={documentOutputBlocked} onClick={() => print(<ContractDoc c={c} attachments={attachmentsByContract[c.id] ?? []} />, { title: `عقد إيجار ${c.contractNumber}`, refNumber: c.contractNumber })}><Printer size={14} /></Button>
                           <Button size="sm" variant="ghost" title="المرفقات" onClick={() => setAttachContract(c)}><Paperclip size={14} /></Button>
                           <Button size="sm" variant="ghost" title="جدول الدفعات" aria-label="جدول الدفعات" onClick={() => setPlanContract({id:c.id,contractNumber:c.contractNumber})}><CalendarDays size={14}/></Button>
                           <Button size="sm" variant="ghost" onClick={() => openEdit(c)}><Pencil size={14} /></Button>
@@ -513,7 +522,9 @@ export default function Contracts() {
               {createDoc.isPending && <p className="text-xs text-muted-foreground mt-1">جاري الرفع...</p>}
             </div>
             <div className="border rounded-md">
-              {attachLoading ? (
+              {attachmentsFailed ? (
+                <div role="alert" className="p-6 text-center text-sm text-destructive">تعذر تحميل المرفقات؛ أعد فتح النافذة للمحاولة مجدداً.</div>
+              ) : attachLoading ? (
                 <div className="p-6 text-center text-sm text-muted-foreground animate-pulse">جاري التحميل...</div>
               ) : (attachments as any[]).length === 0 ? (
                 <div className="p-6 text-center text-sm text-muted-foreground">لا توجد مرفقات لهذا العقد</div>
