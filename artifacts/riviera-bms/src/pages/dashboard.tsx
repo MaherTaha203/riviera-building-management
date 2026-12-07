@@ -120,9 +120,11 @@ export default function Dashboard() {
           <div className="text-[10.5px] text-white/50 mt-1">إجمالي الأرصدة</div>
         </div>
         <div className="px-4 lg:px-[22px] lg:border-l border-white/12 mt-4 lg:mt-0">
-          <div className="text-[10.5px] font-bold text-white/55 mb-1.5">شيكات معلّقة</div>
-          <div className="text-[24px] font-semibold ltr-nums text-left">{slot(s.pendingCheques, <Sk light className="h-6 w-10" />)}</div>
-          <div className="text-[10.5px] text-white/50 mt-1">بانتظار الاستحقاق</div>
+          <div className="text-[10.5px] font-bold text-white/55 mb-1.5">إجمالي الشيكات غير المحصّلة / غير المصروفة</div>
+          <div className="text-[24px] font-semibold ltr-nums text-left">{slot(s.pendingChequesTotalILS == null ? "—" : formatAmount(s.pendingChequesTotalILS, "ILS"), <Sk light className="h-6 w-28" />)}</div>
+          <div className="text-[10.5px] text-white/70 mt-1">{slot(<>{s.pendingCheques ?? "—"} شيك قيد التسوية</>, <Sk light className="h-3 w-20" />)}</div>
+          <div className="text-[10.5px] text-white/70 mt-1">{slot(<>واردة: <span className="ltr-nums">{s.pendingIncomingChequesILS == null ? "—" : formatAmount(s.pendingIncomingChequesILS, "ILS")}</span></>, <Sk light className="h-3 w-24" />)}</div>
+          <div className="text-[10.5px] text-white/70 mt-1">{slot(<>صادرة: <span className="ltr-nums">{s.pendingOutgoingChequesILS == null ? "—" : formatAmount(s.pendingOutgoingChequesILS, "ILS")}</span></>, <Sk light className="h-3 w-24" />)}</div>
         </div>
         <div className="px-4 lg:px-[22px] mt-4 lg:mt-0">
           <div className="text-[10.5px] font-bold text-white/55 mb-1.5">صافي حركة الشهر — {monthLabel}</div>
@@ -195,11 +197,12 @@ export default function Dashboard() {
             </Card>
             <Card>
               <CardContent className="pt-3.5 pb-3.5 px-4">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><FileText size={14} />العقود النشطة</div>
-                <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(s.activeContracts, <Sk className="h-6 w-12" />)}</div>
-                <div className="text-[11px] text-muted-foreground mt-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><FileText size={14} />إجمالي قيمة العقود النشطة</div>
+                <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(s.activeContractTotalILS == null ? "—" : formatAmount(s.activeContractTotalILS, "ILS"), <Sk className="h-6 w-24" />)}</div>
+                <div className="text-[11px] text-muted-foreground mt-2">كامل مدة العقد — دون خصم المدفوعات</div>
+                <div className="text-[11px] text-muted-foreground mt-1">
                   {slot(
-                    <><span className="text-amber-600 font-medium ltr-nums">{s.expiringContractsSoon || 0}</span> تنتهي خلال 30 يوماً</>,
+                    <><span className="font-medium ltr-nums">{s.activeContracts ?? "—"}</span> عقد نشط · <span className="text-amber-600 font-medium ltr-nums">{s.expiringContractsSoon || 0}</span> تنتهي خلال 30 يوماً</>,
                     <Sk className="h-3 w-28" />)}
                 </div>
               </CardContent>
