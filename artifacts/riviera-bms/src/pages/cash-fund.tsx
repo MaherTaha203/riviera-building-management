@@ -66,7 +66,7 @@ export default function CashFund() {
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">إجمالي المصروفات</CardTitle>
+            <CardTitle className="text-sm font-medium">إجمالي الخارج من الصندوق</CardTitle>
             <TrendingDown className="h-4 w-4 text-rose-600" />
           </CardHeader>
           <CardContent>
@@ -87,8 +87,8 @@ export default function CashFund() {
                   <TableHead>#</TableHead>
                   <TableHead>التاريخ</TableHead>
                   <TableHead>البيان</TableHead>
-                  <TableHead className="text-emerald-600">مدين (قبض)</TableHead>
-                  <TableHead className="text-rose-600">دائن (صرف)</TableHead>
+                  <TableHead className="text-emerald-600">داخل إلى الصندوق</TableHead>
+                  <TableHead className="text-rose-600">خارج من الصندوق</TableHead>
                   <TableHead>الرصيد</TableHead>
                 </TableRow>
               </TableHeader>

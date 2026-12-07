@@ -34,6 +34,9 @@ jobs:
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 
+      - name: Effective voucher correction projection
+        run: node --experimental-strip-types scripts/test-effective-voucher-movements.mjs
+
       - name: Contract generation range validation
         run: node --experimental-strip-types scripts/test-generation-range.mjs
 
