@@ -105,7 +105,7 @@ async function statement(
     if (to) chargeConds.push(lte(rentChargesTable.dueDate, to));
 
     const charges = await tx
-      .select({charge:rentChargesTable, originalILS:sql<string>`(${rentChargesTable.amountILS} - coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a where a.charge_id=${rentChargesTable.id}),0))`})
+      .select({charge:rentChargesTable, originalILS:sql<string>`(${rentChargesTable.amountILS} - coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a where a.charge_id="rent_charges"."id"),0))`})
       .from(rentChargesTable)
       .where(and(...chargeConds))
       .orderBy(rentChargesTable.dueDate, rentChargesTable.id);

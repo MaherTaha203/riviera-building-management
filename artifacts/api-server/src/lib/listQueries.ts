@@ -11,7 +11,7 @@ export async function listContracts() {
     tenantName: tenantsTable.name,
     unitNumber: unitsTable.unitNumber,
     plan: contractPaymentPlansTable,
-    adjustmentsILS: sql<string>`coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a join ${rentChargesTable} c on c.id=a.charge_id where c.contract_id=${contractsTable.id} and c.kind='rent' and c.status<>'cancelled'),0)`,
+    adjustmentsILS: sql<string>`coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a join ${rentChargesTable} c on c.id=a.charge_id where c.contract_id="contracts"."id" and c.kind='rent' and c.status<>'cancelled'),0)`,
     installmentRows: sql<PaymentPlanRow[]>`coalesce((select jsonb_agg(jsonb_build_object('dueDate', i.due_date::text, 'amount', i.amount::text) order by i.position) from ${contractPaymentInstallmentsTable} i where i.plan_id = ${contractPaymentPlansTable.id}), '[]'::jsonb)`,
   }).from(contractsTable)
     .leftJoin(tenantsTable, eq(tenantsTable.id, contractsTable.tenantId))

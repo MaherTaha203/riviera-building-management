@@ -252,7 +252,7 @@ function AccountLedgerTab() {
       <CardHeader className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <CardTitle className="text-base">كشف حساب</CardTitle>
         <div className="w-full sm:w-72"><Label htmlFor="financial-account">الحساب</Label><SearchableSelect id="financial-account" value={accountId} onChange={setAccountId} options={options} placeholder="اختر حساباً" className="mt-1" /></div>
-        {accountId && !isError && !isFetching && led && <ReportOutput title="كشف حساب دفتر الأستاذ" filename="account-ledger" context={options.find(a => a.value === accountId)?.label ?? accountId} headers={["التاريخ","المرجع","مدين (شيكل)","دائن (شيكل)","الرصيد (شيكل)"]} rows={[[null,"الرصيد الافتتاحي",null,null,Number(led.openingBalance ?? 0)],...(led.entries ?? []).map((e: any) => [fmtDate(e.txnDate),(e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType)+(e.sourceId ? " #"+e.sourceId : ""),Number(e.debit),Number(e.credit),Number(e.balance)]),[null,"الرصيد الختامي",null,null,Number(led.closingBalance ?? 0)]]}/>}
+        {accountId && !isError && !isFetching && led && <ReportOutput title="كشف حساب دفتر الأستاذ" filename="account-ledger" context={options.find(a => a.value === accountId)?.label ?? accountId} headers={["التاريخ","المرجع","مدين (شيكل)","دائن (شيكل)","الرصيد (شيكل)"]} rows={[[null,"الرصيد الافتتاحي",null,null,Number(led.openingBalance ?? 0)],...(led.entries ?? []).map((e: any) => [fmtDate(e.txnDate),(e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType === "receipt" ? "سند قبض" : e.sourceType === "payment" ? "سند صرف" : e.sourceType)+(e.sourceId ? " #"+e.sourceId : ""),Number(e.debit),Number(e.credit),Number(e.balance)]),[null,"الرصيد الختامي",null,null,Number(led.closingBalance ?? 0)]]}/>}
       </CardHeader>
       <CardContent className="p-0">
         {!accountId ? (
@@ -271,7 +271,7 @@ function AccountLedgerTab() {
                 {(led?.entries ?? []).map((e: any) => (
                   <TableRow key={e.id}>
                     <TableCell className="ltr-nums">{formatDate(e.txnDate)}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType}{e.sourceId ? ` #${e.sourceId}` : ""}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType === "receipt" ? "سند قبض" : e.sourceType === "payment" ? "سند صرف" : e.sourceType}{e.sourceId ? ` #${e.sourceId}` : ""}</TableCell>
                     <TableCell className="text-end">{e.debit ? money(e.debit) : "—"}</TableCell>
                     <TableCell className="text-end">{e.credit ? money(e.credit) : "—"}</TableCell>
                     <TableCell className="text-end font-medium">{money(e.balance)}</TableCell>

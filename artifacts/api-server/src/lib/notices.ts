@@ -174,7 +174,7 @@ export async function computeNotices(exec: Exec = db, opts: { asOf?: string; exp
       periodStart: rentChargesTable.periodStart,
       paymentInstallmentId: rentChargesTable.paymentInstallmentId,
       // Compare original accrual to schedule, not the approved net adjustment.
-      amountILS: sql<string>`(${rentChargesTable.amountILS} - coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a where a.charge_id=${rentChargesTable.id}),0))`,
+      amountILS: sql<string>`(${rentChargesTable.amountILS} - coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a where a.charge_id="rent_charges"."id"),0))`,
     })
     .from(rentChargesTable)
     .where(and(ne(rentChargesTable.status, "cancelled"), eq(rentChargesTable.kind, "rent")));
