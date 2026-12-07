@@ -115,7 +115,15 @@ def main():
             """)
             # Local HTTP requests do not require browser routing at all.
             # Block external requests with an allowlist at the browser level.
-            context.route(re.compile(r"^https?://(?!127\\.0\\.0\\.1:4173(?:/|$))"), lambda route: route.abort())
+            external_http = re.compile(r"^https?://(?!127\.0\.0\.1:4173(?:/|$))")
+            # The allowlist must not match our own HTTP origin. Test the
+            # actual rule before opening Chromium, including lookalike hosts.
+            assert not external_http.search(BASE + "/units")
+            assert not external_http.search(BASE + "/api/contracts")
+            assert external_http.search("https://example.invalid/")
+            assert external_http.search("http://127.0.0.1:41730/units")
+            assert external_http.search("http://127.0.0.1:4173.example.invalid/")
+            context.route(external_http, lambda route: route.abort())
             page = context.new_page()
             errors = []
             page.on("pageerror", lambda error: (errors.append(str(error)), print("BROWSER ERROR:", error, flush=True)))
