@@ -1,6 +1,7 @@
-import { db, contractsTable, tenantsTable, unitsTable, rentChargesTable } from "@workspace/db";
-import { eq, ne, sql } from "drizzle-orm";
+import { db, contractsTable, tenantsTable, unitsTable, rentChargesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable } from "@workspace/db";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { contractChargeSchedule } from "./receivables";
+import { validatePaymentPlan, convertPaymentPlanToILS, type PaymentPlanRow } from "./paymentPlan";
 
 // One query and one statement snapshot instead of three independent reads.
 // Keep the original schedule function, currency conversion and response fields.
@@ -9,14 +10,25 @@ export async function listContracts() {
     contract: contractsTable,
     tenantName: tenantsTable.name,
     unitNumber: unitsTable.unitNumber,
+    plan: contractPaymentPlansTable,
+    installmentRows: sql<PaymentPlanRow[]>`coalesce((select jsonb_agg(jsonb_build_object('dueDate', i.due_date::text, 'amount', i.amount::text) order by i.position) from ${contractPaymentInstallmentsTable} i where i.plan_id = ${contractPaymentPlansTable.id}), '[]'::jsonb)`,
   }).from(contractsTable)
     .leftJoin(tenantsTable, eq(tenantsTable.id, contractsTable.tenantId))
     .leftJoin(unitsTable, eq(unitsTable.id, contractsTable.unitId))
+    .leftJoin(contractPaymentPlansTable,and(eq(contractPaymentPlansTable.contractId,contractsTable.id),eq(contractPaymentPlansTable.status,"approved")))
     .orderBy(contractsTable.createdAt);
-  return rows.map(({contract:c, tenantName, unitNumber}) => {
+  return rows.map(({contract:c, tenantName, unitNumber, plan, installmentRows}) => {
     const periods = contractChargeSchedule(c, c.endDate);
+    const manual = plan ? convertPaymentPlanToILS(validatePaymentPlan({
+      total:plan.total,startDate:c.startDate,endDate:c.endDate,rows:installmentRows,requireComplete:true,
+    }),plan.totalILS).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)) : null;
     return {
       ...c,
+      ...(manual ? { manualPaymentSchedule: {
+        count:manual.length,firstILS:manual[0].amountILSCents/100,lastILS:manual[manual.length-1].amountILSCents/100,
+        uniform:manual.every(p=>p.amountILSCents===manual[0].amountILSCents),
+        totalILS:manual.reduce((n,p)=>n+p.amountILSCents,0)/100,
+      } } : {}),
       displaySchedule: {
         count: periods.length,
         firstILS: periods[0]?.amountILS ?? null,
