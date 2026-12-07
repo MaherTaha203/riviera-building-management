@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 export interface SearchableOption {
   value: string;
   label: string;
+  keywords?: string[];
 }
 
 interface SearchableSelectProps {
@@ -27,6 +28,7 @@ interface SearchableSelectProps {
   className?: string;
   disabled?: boolean;
   invalid?: boolean;
+  describedBy?: string;
 }
 
 export function SearchableSelect({
@@ -42,6 +44,7 @@ export function SearchableSelect({
   className,
   disabled,
   invalid,
+  describedBy,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const selected = options.find((o) => o.value === value);
@@ -57,6 +60,7 @@ export function SearchableSelect({
           aria-expanded={open}
           disabled={disabled}
           aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           className={cn("w-full justify-between font-normal text-base md:text-sm", !selected && "text-muted-foreground", invalid && "border-destructive", className)}
         >
           <span className="truncate">{selected ? selected.label : placeholder}</span>
@@ -78,7 +82,7 @@ export function SearchableSelect({
               {options.map((o) => (
                 // The cmdk filter matches against `value`; include both the id
                 // and label so typing either finds it, and keep it unique.
-                <CommandItem key={o.value} value={`${o.value}|${o.label}`} onSelect={() => { onChange(o.value); setOpen(false); }}>
+                <CommandItem key={o.value} value={`${o.value}|${o.label}`} keywords={o.keywords} onSelect={() => { onChange(o.value); setOpen(false); }}>
                   <Check className={cn("me-2 h-4 w-4", value === o.value ? "opacity-100" : "opacity-0")} />
                   <span className="truncate">{o.label}</span>
                 </CommandItem>
