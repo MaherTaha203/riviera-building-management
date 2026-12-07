@@ -1,5 +1,5 @@
 import { TableReportOutput } from "@/components/TableReportOutput";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   useListRentCharges, useGenerateRentCharges, useCancelRentCharge,
   useListContracts, useListTenants,
@@ -32,14 +32,16 @@ export default function Receivables() {
   const tenantIdNum = tenantFilter !== "all" ? Number(tenantFilter) : undefined;
 
   const { data: charges = [], isLoading, isError, isFetching } = useListRentCharges(tenantIdNum ? { tenantId: tenantIdNum } : undefined);
-  const { data: tenants = [] } = useListTenants();
-  const { data: contracts = [] } = useListContracts();
+  const { data: tenants = [], isLoading: tenantsLoading, isFetching: tenantsFetching, isError: tenantsError } = useListTenants();
+  const { data: contracts = [], isLoading: contractsLoading, isFetching: contractsFetching, isError: contractsError } = useListContracts();
+  const selectionBlocked = tenantsLoading || tenantsFetching || tenantsError || contractsLoading || contractsFetching || contractsError;
   const generate = useGenerateRentCharges();
   const cancel = useCancelRentCharge();
   const { toast } = useToast();
   const qc = useQueryClient();
 
   const [genOpen, setGenOpen] = useState(false);
+  const generationLock = useRef(false);
   const [genForm, setGenForm] = useState(emptyGeneration);
   const [cancelId, setCancelId] = useState<number | null>(null);
 
@@ -71,8 +73,10 @@ export default function Receivables() {
   );
 
   const handleGenerate = async () => {
+    if (generationLock.current || selectionBlocked) return;
     if (!genForm.contractId) { toast({ title: "اختر عقداً", variant: "destructive" }); return; }
     if (!rangeValid) { toast({ title: "حدد نطاقاً صحيحاً ضمن مدة العقد", variant: "destructive" }); return; }
+    generationLock.current = true;
     try {
       const created = await generate.mutateAsync({ data: { contractId: Number(genForm.contractId), fromDate: genForm.fromDate, upToDate: genForm.upToDate } });
       invalidateFinancial(qc);
@@ -82,7 +86,7 @@ export default function Receivables() {
       // shows "مسدَّد" moments after being generated doesn't read as a bug.
       const settledFromCredit = (created as any[]).reduce((s, c) => s + Number(c.allocatedILS), 0);
       if (!created.length) {
-        toast({ title: "لا استحقاقات جديدة (كلها مولّدة مسبقاً)" });
+        toast({ title: "لا استحقاقات جديدة ضمن النطاق المحدد" });
       } else if (settledFromCredit > 0.005) {
         toast({ title: `تم توليد ${created.length} استحقاق`, description: `تمت تسوية ${formatAmount(settledFromCredit)} منها تلقائياً من رصيد محصّل سابقاً لدى المستأجر` });
       } else {
@@ -91,6 +95,7 @@ export default function Receivables() {
       setGenOpen(false);
       setGenForm(emptyGeneration);
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
+    finally { generationLock.current = false; }
   };
 
   const handleCancel = async () => {
@@ -111,7 +116,7 @@ export default function Receivables() {
           <p className="text-muted-foreground text-sm">استحقاقات الإيجار وما هو مستحق على المستأجرين</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="الذمم والاستحقاقات" filename="receivables" context={tenantIdNum ? ((tenants as any[]).find(t=>t.id===tenantIdNum)?.name ?? "#"+tenantIdNum) : "كل المستأجرين"} headers={["المستأجر","الفترة","الاستحقاق","المبلغ (₪)","المسدَّد (₪)","المتبقّي (₪)","الحالة"]} rows={[...rows.map(c => [c.tenantName ?? "#"+c.tenantId,formatDate(c.periodStart)+" — "+formatDate(c.periodEnd),formatDate(c.dueDate),Number(c.amountILS),Number(c.allocatedILS),c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS),statusLabel[c.status]??c.status]),["إجمالي المستحق",null,null,null,null,amountDue,null]]} />}
-        <Button onClick={openGeneration}>
+        <Button onClick={openGeneration} disabled={selectionBlocked}>
           <Plus className="ms-1 h-4 w-4" /> توليد استحقاقات
         </Button>
       </div>
@@ -185,19 +190,19 @@ export default function Receivables() {
         </CardContent>
       </Card>
 
-      <Dialog open={genOpen} onOpenChange={setGenOpen}>
+      <Dialog open={genOpen} onOpenChange={open=>{if(!generationLock.current)setGenOpen(open);}}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>توليد استحقاقات الإيجار</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
             <div>
               <Label>المستأجر</Label>
-              <SearchableSelect className="mt-1" value={genForm.tenantId} onChange={selectTenant}
+              <SearchableSelect className="mt-1" value={genForm.tenantId} disabled={generate.isPending || selectionBlocked} onChange={selectTenant}
                 options={eligibleTenants.map(t => ({ value: String(t.id), label: t.name }))}
                 placeholder="اختر مستأجراً لديه عقد" />
             </div>
             <div>
               <Label>العقد</Label>
-              <SearchableSelect className="mt-1" value={genForm.contractId} onChange={selectContract}
+              <SearchableSelect className="mt-1" value={genForm.contractId} disabled={generate.isPending || selectionBlocked} onChange={selectContract}
                 options={availableContracts.map(c => ({ value: String(c.id), label: `${c.contractNumber} — ${formatDate(c.startDate)} إلى ${formatDate(c.endDate)}` }))}
                 placeholder="اختر عقداً" />
             </div>
@@ -206,23 +211,23 @@ export default function Receivables() {
               <div>
                 <Label htmlFor="generation-from">من تاريخ</Label>
                 <Input id="generation-from" type="date" dir="ltr" className="mt-1" value={genForm.fromDate}
-                  min={selectedContract?.startDate} max={selectedContract?.endDate} disabled={!selectedContract}
+                  min={selectedContract?.startDate} max={selectedContract?.endDate} disabled={!selectedContract || generate.isPending || selectionBlocked}
                   onChange={e => setGenForm(f => ({ ...f, fromDate: e.target.value }))} />
               </div>
               <div>
                 <Label htmlFor="generation-to">حتى تاريخ</Label>
                 <Input id="generation-to" type="date" dir="ltr" className="mt-1" value={genForm.upToDate}
-                  min={selectedContract?.startDate} max={selectedContract?.endDate} disabled={!selectedContract}
+                  min={selectedContract?.startDate} max={selectedContract?.endDate} disabled={!selectedContract || generate.isPending || selectionBlocked}
                   onChange={e => setGenForm(f => ({ ...f, upToDate: e.target.value }))} />
               </div>
             </div>
             <p className="text-muted-foreground text-xs">تُولَّد الدفعات التي يقع تاريخ استحقاقها ضمن النطاق المحدد، دون تغيير تقسيم العقد أو تكرار استحقاقات موجودة.</p>
             {selectedContract && !rangeValid && <p className="text-destructive text-xs">اختر تاريخين صحيحين ضمن مدة العقد وبترتيب زمني.</p>}
-            {selectedContract && <Button type="button" variant="outline" size="sm" onClick={() => selectContract(genForm.contractId)}>استعادة كامل مدة العقد</Button>}
+            {selectedContract && <Button type="button" variant="outline" size="sm" disabled={generate.isPending || selectionBlocked} onClick={() => selectContract(genForm.contractId)}>استعادة كامل مدة العقد</Button>}
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button variant="outline" onClick={() => setGenOpen(false)}>إلغاء</Button>
-            <Button onClick={handleGenerate} disabled={generate.isPending || !rangeValid}>{generate.isPending ? "جارٍ التنفيذ…" : "توليد"}</Button>
+            <Button variant="outline" disabled={generate.isPending} onClick={() => setGenOpen(false)}>إلغاء</Button>
+            <Button onClick={handleGenerate} disabled={generate.isPending || selectionBlocked || !rangeValid}>{generate.isPending ? "جارٍ التنفيذ…" : "توليد"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

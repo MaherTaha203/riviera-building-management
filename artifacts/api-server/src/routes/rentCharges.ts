@@ -4,6 +4,7 @@ import { and, eq, sql, asc, inArray } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { validateBody } from "../lib/validate";
+import { resolveGenerationRange } from "../lib/generationRange";
 import { GenerateRentChargesBody, UpdateRentChargeBody } from "@workspace/api-zod";
 import { generateChargesForContract, approvedPaymentSchedule, tenantAmountDueILS, computeLateFees, applyLateFees, reconcileTenantCredit, lockTenantReceivables, type LateFeePolicy } from "../lib/receivables";
 import { syncChargeLedger, syncManualInstallmentLedger, clearChargeLedger } from "../lib/chargeLedger";
@@ -62,17 +63,9 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
     await lockTenantReceivables(tx, contract.tenantId);
     const [current] = await tx.select().from(contractsTable).where(eq(contractsTable.id, contractId)).for("update");
     if (!current) throw Object.assign(new Error("العقد غير موجود"),{status:404,expose:true});
+    if (current.tenantId !== contract.tenantId) throw Object.assign(new Error("تغيّر المستأجر المرتبط بالعقد؛ أعد المحاولة"),{status:409,expose:true});
     const manual = await approvedPaymentSchedule(tx,current);
-    const fromDate = req.body.fromDate ?? current.startDate;
-    const requestedEnd = req.body.upToDate ?? current.endDate;
-    const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
-    if (!validDate(fromDate) || !validDate(requestedEnd) || fromDate>requestedEnd ||
-        fromDate<current.startDate || (req.body.fromDate!=null && requestedEnd>current.endDate)) {
-      throw Object.assign(new Error("نطاق التوليد غير صالح؛ يجب أن يكون ضمن مدة العقد"),{status:400,expose:true});
-    }
-    // Legacy callers may request a later end; clamp to the contract instead of
-    // re-anchoring its existing recognition or collection schedule.
-    const upToDate = requestedEnd>current.endDate ? current.endDate : requestedEnd;
+    const {fromDate,upToDate} = resolveGenerationRange(current, req.body);
     const rows = await generateChargesForContract(tx,current,upToDate,user.userId,fromDate);
     // Post the accrual entry (DR income / CR receivable) for each new charge.
     for (const row of rows) {
