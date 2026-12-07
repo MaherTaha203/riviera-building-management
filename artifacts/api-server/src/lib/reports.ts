@@ -17,6 +17,7 @@ import { db, accountsTable, financialMovementsTable, rentChargesTable, tenantsTa
 import { and, asc, desc, eq, gte, lt, lte, ne, sql } from "drizzle-orm";
 import { accountNormalBalance } from "@workspace/db";
 import { SYSTEM_ACCOUNTS } from "./accounts";
+import { effectiveVoucherMovements } from "./effectiveVoucherMovements";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -401,7 +402,7 @@ export async function accountLedger(
     .orderBy(asc(financialMovementsTable.txnDate), asc(financialMovementsTable.id));
 
   let balance = opening;
-  const entries: AccountLedgerEntry[] = rows.map((m) => {
+  const entries: AccountLedgerEntry[] = effectiveVoucherMovements(rows).map((m) => {
     const isCredit = m.direction === "credit";
     const amt = Number(m.amountILS);
     return {

@@ -3,6 +3,7 @@ import { db, receiptVouchersTable, paymentVouchersTable, accountsTable, transfer
 import { eq, sql, and } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 import { cashBalanceILS, resolveCashAccountId } from "../lib/accounts";
+import { effectiveVoucherMovements } from "../lib/effectiveVoucherMovements";
 
 const router = Router();
 
@@ -40,7 +41,7 @@ router.get("/cash-fund/transactions", authMiddleware, async (_req, res): Promise
     const names = new Map(accounts.map(a => [a.id, a.name]));
     let balance = Number(cash.openingBalanceILS);
     const labels: Record<string, string> = { receipt: "قبض", payment: "صرف", transfer: "تحويل", cheque: "شيك", adjustment: "تسوية", opening: "قيد افتتاحي", closing: "قيد إقفال" };
-    const rows = movements.map((m, i) => {
+    const rows = effectiveVoucherMovements(movements).map((m, i) => {
       const credit = m.direction === "credit" ? Number(m.amountILS) : 0;
       const debit = m.direction === "debit" ? Number(m.amountILS) : 0;
       balance = Math.round((balance + credit - debit) * 100) / 100;
