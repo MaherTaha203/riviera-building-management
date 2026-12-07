@@ -179,7 +179,7 @@ export default function Receivables() {
                       <TableCell><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
                       <TableCell className="text-end">
                         {c.status!=="cancelled" && getUser()?.role!=="viewer" && <Button variant="outline" size="sm" onClick={()=>setAdjustCharge(c)}>تعديل مالي</Button>}
-                        {c.status !== "cancelled" && Number(c.allocatedILS) === 0 && !(c.paymentInstallmentId != null && c.kind === "rent") ? (
+                        {c.status !== "cancelled" && Number(c.allocatedILS) === 0 && !c.hasAdjustments && !(c.paymentInstallmentId != null && c.kind === "rent") ? (
                           <Button variant="ghost" size="sm" onClick={() => setCancelId(c.id)} aria-label="إلغاء">
                             <Ban className="h-4 w-4" />
                           </Button>

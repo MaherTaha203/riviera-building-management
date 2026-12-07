@@ -34,12 +34,12 @@ router.get("/rent-charges", authMiddleware, async (req, res): Promise<void> => {
   const conds = [];
   if (req.query.tenantId) conds.push(eq(rentChargesTable.tenantId, parseInt(req.query.tenantId as string, 10)));
   if (req.query.contractId) conds.push(eq(rentChargesTable.contractId, parseInt(req.query.contractId as string, 10)));
-  const rows = await db.select().from(rentChargesTable)
+  const rows = await db.select({charge:rentChargesTable,hasAdjustments:sql<boolean>`exists(select 1 from ${chargeAdjustmentsTable} a where a.charge_id="rent_charges"."id")`}).from(rentChargesTable)
     .where(conds.length ? and(...conds) : undefined)
     .orderBy(asc(rentChargesTable.dueDate), asc(rentChargesTable.id));
   const tenants = await db.select({ id: tenantsTable.id, name: tenantsTable.name }).from(tenantsTable);
   const nameOf = Object.fromEntries(tenants.map((t) => [t.id, t.name]));
-  res.json(rows.map((c) => shape(c, nameOf[c.tenantId] ?? null)));
+  res.json(rows.map(({charge:c,hasAdjustments}) => ({...shape(c, nameOf[c.tenantId] ?? null),hasAdjustments})));
 });
 
 /** Tenant receivables summary: total amount still due. */
