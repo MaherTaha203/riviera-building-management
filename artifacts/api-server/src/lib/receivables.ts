@@ -162,8 +162,9 @@ export function contractChargeSchedule(contract: ScheduleInput, upToDate: string
  * backstop, and it deliberately ignores cancelled rows so a voided period can
  * be generated again.
  */
-export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null) {
-  const schedule = contractChargeSchedule(contract, upToDate);
+export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null, fromDate = contract.startDate) {
+  // Filter the original schedule, never re-anchor or re-divide the contract.
+  const schedule = contractChargeSchedule(contract, upToDate).filter(p => p.periodStart >= fromDate);
   if (schedule.length === 0) return [];
 
   const live = await tx
