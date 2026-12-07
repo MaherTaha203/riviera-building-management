@@ -89,6 +89,7 @@ def main():
                 payload = {
                     "/api/units": UNITS,
                     "/api/contracts": [contract],
+                    "/api/auth/me": {"id": 1, "username": "qa-fixture", "name": "QA-FIXTURE-OPERATOR", "role": "admin"},
                     "/api/contracts/42/payment-plans": plan,
                     "/api/settings": {"buildingName": "RIVIERA-QA-FIXTURE"},
                     "/api/settings/exchange-rates": {"usdToILS": 3.5, "jodToILS": 4.9},
@@ -157,7 +158,13 @@ def main():
             # CTR-04: exercise the real contract payment draft editor. All
             # requests are intercepted locally; only the draft route may write.
             fail_units = False
+            # Isolate the contract editor from the previous print lifecycle/reload.
+            page.close()
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(BASE + "/contracts", wait_until="domcontentloaded")
+            expect(page.get_by_text("CTR-QA-42", exact=True)).to_be_visible(timeout=30000)
+            expect(page.locator("[data-print-export]")).to_be_enabled(timeout=30000)
             page.get_by_role("button", name="جدول الدفعات", exact=True).click(timeout=30000)
             dialog = page.get_by_role("dialog")
             expect(dialog).to_contain_text("268,000.00")
