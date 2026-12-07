@@ -34,6 +34,9 @@ jobs:
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 
+      - name: Contract adjustment and rescheduling domain rules
+        run: node --experimental-strip-types scripts/test-contract-adjustments.mjs
+
       - name: Install independent XLSX reader
         run: python -m pip install openpyxl==3.1.5
 
