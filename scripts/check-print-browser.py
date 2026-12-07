@@ -1,5 +1,6 @@
 """Actual built frontend, isolated mock API, no production network or database."""
 import csv
+import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,6 +39,7 @@ def main():
     fail_units = False
     writes = []
     draft_requests = []
+    malformed_documents = False
     agreement = {"total": "268000.00", "totalILS": "268000.00", "currency": "ILS", "startDate": "2026-04-11", "endDate": "2027-04-10"}
     plan = {"agreement": agreement, "latest": None, "installments": [], "revisions": []}
     contract = {"id": 42, "contractNumber": "CTR-QA-42", "tenantId": 1, "tenantName": "QA Tenant",
@@ -86,16 +88,20 @@ def main():
                 if url.path == "/api/units" and fail_units:
                     route.fulfill(status=503, json={"error": "injected test failure"})
                     return
+                if url.path == "/api/documents" and malformed_documents:
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"unexpected": "not a list"}))
+                    return
                 payload = {
                     "/api/units": UNITS,
                     "/api/contracts": [contract],
+                    "/api/documents": [],
                     "/api/auth/me": {"id": 1, "username": "qa-fixture", "name": "QA-FIXTURE-OPERATOR", "role": "admin"},
                     "/api/contracts/42/payment-plans": plan,
                     "/api/settings": {"buildingName": "RIVIERA-QA-FIXTURE"},
                     "/api/settings/exchange-rates": {"usdToILS": 3.5, "jodToILS": 4.9},
                     "/api/dashboard/notices": [],
                 }.get(url.path, [])
-                route.fulfill(status=200, json=payload)
+                # Playwright Python only sets JSON Content-Type automatically\n                # for truthy json values. Empty [] and {} must also be JSON.\n                route.fulfill(status=200, content_type="application/json", body=json.dumps(payload, ensure_ascii=False))
             context.route("**/*", route_request)
             page = context.new_page()
             errors = []
@@ -186,6 +192,13 @@ def main():
             expect(page.get_by_role("dialog").get_by_label("مبلغ الدفعة 2", exact=True)).to_have_value("218000")
             page.get_by_role("dialog").get_by_role("button", name="إغلاق", exact=True).click()
             print("PASS: actual contract draft UI, unequal same-date rows, over-total guard, save and reload")
+            malformed_documents = True
+            page.reload(wait_until="domcontentloaded")
+            expect(page.get_by_text("CTR-QA-42", exact=True)).to_be_visible(timeout=30000)
+            expect(page.get_by_text("تعذر تحميل مرفقات العقود", exact=True)).to_be_visible(timeout=30000)
+            expect(page.locator("[data-print-export]")).to_be_disabled()
+            expect(page.get_by_role("button", name="طباعة", exact=True)).to_be_disabled()
+            print("PASS: malformed document response keeps contracts visible and blocks incomplete print/export")
             assert not writes, f"unexpected writes: {writes}"
             assert not errors, f"browser errors: {errors}"
             browser.close()
