@@ -1,14 +1,14 @@
 -- Additive, no changes to legacy contract or charge rows.
 CREATE TABLE "contract_payment_plans" (
   "id" serial PRIMARY KEY NOT NULL,
-  "contract_id" integer NOT NULL REFERENCES "public"."contracts"("id") ON DELETE restrict,
+  "contract_id" integer NOT NULL CONSTRAINT "contract_payment_plans_contract_id_contracts_id_fk" REFERENCES "public"."contracts"("id") ON DELETE restrict,
   "revision" integer NOT NULL,
   "status" text DEFAULT 'draft' NOT NULL,
   "currency" text NOT NULL,
   "exchange_rate" numeric(10,4) NOT NULL,
   "total" numeric(14,2) NOT NULL,
   "total_ils" numeric(14,2) NOT NULL,
-  "created_by" integer NOT NULL REFERENCES "public"."users"("id") ON DELETE restrict,
+  "created_by" integer NOT NULL CONSTRAINT "contract_payment_plans_created_by_users_id_fk" REFERENCES "public"."users"("id") ON DELETE restrict,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "contract_payment_plans_revision_uq" UNIQUE("contract_id","revision"),
   CONSTRAINT "contract_payment_plans_revision_ck" CHECK ("revision" > 0),
@@ -18,7 +18,7 @@ CREATE TABLE "contract_payment_plans" (
 --> statement-breakpoint
 CREATE TABLE "contract_payment_installments" (
   "id" serial PRIMARY KEY NOT NULL,
-  "plan_id" integer NOT NULL REFERENCES "public"."contract_payment_plans"("id") ON DELETE restrict,
+  "plan_id" integer NOT NULL CONSTRAINT "contract_payment_installments_plan_id_contract_payment_plans_id_fk" REFERENCES "public"."contract_payment_plans"("id") ON DELETE restrict,
   "position" integer NOT NULL,
   "due_date" date NOT NULL,
   "amount" numeric(14,2) NOT NULL,
