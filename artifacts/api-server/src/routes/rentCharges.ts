@@ -51,9 +51,15 @@ router.get("/rent-charges/summary", authMiddleware, async (req, res): Promise<vo
 router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentChargesBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const contractId = Number(req.body.contractId);
-  const upToDate = req.body.upToDate ?? new Date().toISOString().slice(0, 10);
   const [contract] = await db.select().from(contractsTable).where(eq(contractsTable.id, contractId));
   if (!contract) { res.status(404).json({ error: "Contract not found" }); return; }
+  const fromDate = req.body.fromDate ?? contract.startDate;
+  const upToDate = req.body.upToDate ?? contract.endDate;
+  const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v;
+  if (!validDate(fromDate) || !validDate(upToDate) || fromDate > upToDate ||
+      (req.body.fromDate != null && (fromDate < contract.startDate || upToDate > contract.endDate))) {
+    res.status(400).json({ error: "نطاق التوليد غير صالح؛ يجب أن يكون ضمن مدة العقد" }); return;
+  }
 
   const created = await db.transaction(async (tx) => {
     // Serializes against any other write that can touch this tenant's open
@@ -65,7 +71,7 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
       id: contract.id, tenantId: contract.tenantId, startDate: contract.startDate, endDate: contract.endDate,
       rentAmountILS: contract.rentAmountILS, paymentFrequency: contract.paymentFrequency, paymentCount: contract.paymentCount,
       rentBasis: contract.rentBasis,
-    }, upToDate, user.userId);
+    }, upToDate, user.userId, fromDate);
     // Post the accrual entry (DR income / CR receivable) for each new charge.
     for (const row of rows) {
       await syncChargeLedger(tx, { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId });
