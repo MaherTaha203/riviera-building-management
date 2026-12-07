@@ -2086,6 +2086,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "payment_installment_id": {
+          "name": "payment_installment_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2112,7 +2118,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"rent_charges\".\"status\" <> 'cancelled'",
+          "where": "\"rent_charges\".\"status\" <> 'cancelled' and \"rent_charges\".\"payment_installment_id\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2143,6 +2149,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "rent_charges_installment_kind_uq": {
+          "name": "rent_charges_installment_kind_uq",
+          "columns": [
+            {
+              "expression": "payment_installment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"rent_charges\".\"status\" <> 'cancelled' and \"rent_charges\".\"payment_installment_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2194,6 +2222,19 @@
           "tableTo": "users",
           "columnsFrom": [
             "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "rent_charges_payment_installment_id_contract_payment_installments_id_fk": {
+          "name": "rent_charges_payment_installment_id_contract_payment_installments_id_fk",
+          "tableFrom": "rent_charges",
+          "tableTo": "contract_payment_installments",
+          "columnsFrom": [
+            "payment_installment_id"
           ],
           "columnsTo": [
             "id"
@@ -2640,7 +2681,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "contract_payment_plans_approved_uq": {
+          "name": "contract_payment_plans_approved_uq",
+          "columns": [
+            {
+              "expression": "contract_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"contract_payment_plans\".\"status\" = 'approved'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "contract_payment_plans_contract_id_contracts_id_fk": {
           "name": "contract_payment_plans_contract_id_contracts_id_fk",
