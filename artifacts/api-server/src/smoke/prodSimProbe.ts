@@ -284,7 +284,11 @@ async function main(): Promise<void> {
   check((await req("PATCH","/contracts/"+planContract.id,{rentAmount:269000})).status===409,"approved agreement cannot be silently repriced");
   const manualContract=(await read("/contracts")).find((x:{id:number})=>x.id===planContract.id);
   check(manualContract.manualPaymentSchedule?.count===4 && manualContract.manualPaymentSchedule?.uniform===false && manualContract.manualPaymentSchedule?.totalILS===268000,"contract list shows approved manual installments");
-  const firstGeneration=await req("POST","/rent-charges/generate",{contractId:planContract.id,upToDate:"2096-04-11"});
+  check((await req("POST","/rent-charges/generate",{contractId:planContract.id,fromDate:"2096-04-10",upToDate:"2097-04-10"})).status===400,"reject range outside contract");
+  check((await req("POST","/rent-charges/generate",{contractId:planContract.id,fromDate:"2097-02-30",upToDate:"2097-04-10"})).status===400,"reject impossible calendar date");
+  const beforeTerm=await req("POST","/rent-charges/generate",{contractId:planContract.id,upToDate:"2096-04-10"});
+  check(beforeTerm.ok && (await beforeTerm.json() as unknown[]).length===0,"legacy end-only range before term remains a no-op");
+  const firstGeneration=await req("POST","/rent-charges/generate",{contractId:planContract.id,fromDate:"2096-04-11",upToDate:"2096-04-11"});
   if(!firstGeneration.ok) throw new Error("manual generation "+firstGeneration.status+" "+await firstGeneration.text());
   const firstRows=await firstGeneration.json() as Array<{id:number;paymentInstallmentId:number;dueDate:string;amountILS:number}>;
   check(firstRows.length===2 && firstRows.reduce((n,r)=>n+r.amountILS,0)===110000 && new Set(firstRows.map(r=>r.paymentInstallmentId)).size===2,"two same-day independent charges");

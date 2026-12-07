@@ -4,9 +4,11 @@ import { useListUnits, useCreateUnit, useUpdateUnit, useDeleteUnit } from "@work
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { FormShell, FormGrid, FormField, FormDetails, compactControl } from "@/components/ui/form-shell";
+import { useFormErrors } from "@/lib/useFormErrors";
+import { useSafeSubmit } from "@/lib/useSafeSubmit";
+import { parseDecimal } from "@/lib/form-values";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
@@ -45,31 +47,44 @@ export default function Units() {
   const [editing, setEditing] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...emptyForm });
+  const safe = useSafeSubmit();
+  const { errors, validate, clear, reset: resetErrors } = useFormErrors();
   const [view, setView, resetView] = usePersistedView("units", "filters", { search: "", status: "all" });
   const { search, status: statusFilter } = view;
 
-  const openNew = () => { setEditing(null); setForm({ ...emptyForm }); setOpen(true); };
+  const openNew = () => { if (!safe.reset()) return; resetErrors(); setEditing(null); setForm({ ...emptyForm }); setOpen(true); };
   const openEdit = (u: any) => {
+    if (!safe.reset()) return;
+    resetErrors();
     setEditing(u.id);
     setForm({ unitNumber: u.unitNumber, floor: u.floor, type: u.type, area: String(u.area), status: u.status, description: u.description ?? "" });
     setOpen(true);
   };
 
+  const closeForm = (next: boolean) => {
+    if (safe.isPending()) return;
+    setOpen(next);
+    if (!next) { safe.reset(); resetErrors(); setForm({ ...emptyForm }); setEditing(null); }
+  };
   const handleSave = async () => {
-    const payload = { ...form, area: Number(form.area) };
-    try {
-      if (editing) {
-        await updateUnit.mutateAsync({ id: editing, data: payload as any });
-        toast({ title: "تم التحديث", description: "تم تحديث الوحدة بنجاح" });
-      } else {
-        await createUnit.mutateAsync({ data: payload as any });
-        toast({ title: "تمت الإضافة", description: "تمت إضافة الوحدة بنجاح" });
-      }
-      await invalidateFinancial(qc);
-      setOpen(false);
-    } catch (e: any) {
-      toast({ title: "خطأ", description: e?.message || "حدث خطأ أثناء حفظ البيانات", variant: "destructive" });
-    }
+    // Preserve the identifier and the existing free-text floor/status policy.
+    // Area must fit numeric(10,2) exactly; no rounding of excess decimals.
+    const area = parseDecimal(form.area, 2, 8);
+    if (!validate({
+      "qa-unit-number": form.unitNumber.trim() ? "" : "رقم الوحدة مطلوب",
+      "qa-unit-floor": form.floor.trim() ? "" : "الطابق مطلوب",
+      "qa-unit-area": area !== null && area > 0n ? "" : "أدخل مساحة موجبة بمنزلتين كحد أقصى",
+    }) || area === null) return;
+    const payload = { ...form, area: Number(area) / 100 };
+    const saved = await safe.run(async () => {
+      if (editing !== null) await updateUnit.mutateAsync({ id: editing, data: payload as any });
+      else await createUnit.mutateAsync({ data: payload as any });
+    });
+    if (!saved) return;
+    toast({ title: editing !== null ? "تم التحديث" : "تمت الإضافة", description: editing !== null ? "تم تحديث الوحدة بنجاح" : "تمت إضافة الوحدة بنجاح" });
+    closeForm(false);
+    // A refetch failure must not cause a second successful write to be retried.
+    void invalidateFinancial(qc).catch(() => toast({ title: "تم الحفظ", description: "تعذر تحديث العرض؛ حدّث الصفحة للتحقق من السجل.", variant: "destructive" }));
   };
 
   const handleDelete = async () => {
@@ -198,48 +213,47 @@ export default function Units() {
         </div>
       )}
 
-      {/* Form Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
-          <DialogHeader className="shrink-0 border-b pb-3 pe-7">
-            <DialogTitle>{editing ? "تعديل وحدة" : "إضافة وحدة جديدة"}</DialogTitle>
-          </DialogHeader>
-          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div><Label htmlFor="qa-unit-number">رقم الوحدة *</Label><Input id="qa-unit-number" value={form.unitNumber} onChange={e => setForm(f => ({ ...f, unitNumber: e.target.value }))} className="mt-1" /></div>
-              <div><Label htmlFor="qa-unit-floor">الطابق *</Label><Input id="qa-unit-floor" value={form.floor} onChange={e => setForm(f => ({ ...f, floor: e.target.value }))} className="mt-1" /></div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <Label>النوع *</Label>
-                <Select value={form.type} onValueChange={v => setForm(f => ({ ...f, type: v }))}>
-                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(typeLabels).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>الحالة *</Label>
-                <Select value={form.status} onValueChange={v => setForm(f => ({ ...f, status: v }))}>
-                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="vacant">شاغرة</SelectItem>
-                    <SelectItem value="occupied">مؤجرة</SelectItem>
-                    <SelectItem value="maintenance">صيانة</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div><Label htmlFor="qa-unit-area">المساحة (م²) *</Label><Input id="qa-unit-area" type="number" value={form.area} onChange={e => setForm(f => ({ ...f, area: e.target.value }))} className="mt-1 ltr-nums" /></div>
-            <div><Label htmlFor="qa-unit-description">الوصف</Label><Input id="qa-unit-description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className="mt-1" /></div>
-          </div>
-          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button onClick={handleSave} disabled={createUnit.isPending || updateUnit.isPending}>{createUnit.isPending || updateUnit.isPending ? "جارٍ التنفيذ…" : editing ? "حفظ التعديلات" : "إضافة"}</Button>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* UX-01 pilot: keep the existing data fields and CRUD contract. */}
+      <FormShell open={open} onOpenChange={closeForm} title={editing !== null ? "تعديل وحدة" : "إضافة وحدة جديدة"}
+        description="الحقول المميزة بنجمة (*) مطلوبة" size="small" submitLabel={editing !== null ? "حفظ التعديلات" : "إضافة"}
+        pending={safe.pending} blocked={!!(safe.failure?.uncertain || safe.failure?.expired)} onSubmit={handleSave}
+        error={safe.failure?.message || (Object.values(errors).some(Boolean) ? "راجع الحقول المحددة قبل الحفظ." : undefined)}>
+        <FormGrid>
+          <FormField id="qa-unit-number" label="رقم الوحدة *" error={errors["qa-unit-number"]}>
+            <Input id="qa-unit-number" className={compactControl} value={form.unitNumber} aria-invalid={!!errors["qa-unit-number"]}
+              aria-describedby={errors["qa-unit-number"] ? "qa-unit-number-error" : undefined}
+              onChange={e => { setForm(f => ({ ...f, unitNumber: e.target.value })); clear("qa-unit-number"); }} />
+          </FormField>
+          <FormField id="qa-unit-floor" label="الطابق *" error={errors["qa-unit-floor"]}>
+            <Input id="qa-unit-floor" className={compactControl} value={form.floor} aria-invalid={!!errors["qa-unit-floor"]}
+              aria-describedby={errors["qa-unit-floor"] ? "qa-unit-floor-error" : undefined}
+              onChange={e => { setForm(f => ({ ...f, floor: e.target.value })); clear("qa-unit-floor"); }} />
+          </FormField>
+        </FormGrid>
+        <FormGrid>
+          <FormField id="unit-type" label="النوع *">
+            <Select value={form.type} onValueChange={type => setForm(f => ({ ...f, type }))}>
+              <SelectTrigger id="unit-type" className={compactControl}><SelectValue /></SelectTrigger>
+              <SelectContent>{Object.entries(typeLabels).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
+            </Select>
+          </FormField>
+          <FormField id="unit-status" label="الحالة *">
+            <Select value={form.status} onValueChange={status => setForm(f => ({ ...f, status }))}>
+              <SelectTrigger id="unit-status" className={compactControl}><SelectValue /></SelectTrigger>
+              <SelectContent>{Object.entries(statusLabels).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}</SelectContent>
+            </Select>
+          </FormField>
+        </FormGrid>
+        <FormField id="qa-unit-area" label="المساحة (م²) *" error={errors["qa-unit-area"]}>
+          <Input id="qa-unit-area" inputMode="decimal" dir="ltr" value={form.area} className={compactControl}
+            aria-invalid={!!errors["qa-unit-area"]} aria-describedby={errors["qa-unit-area"] ? "qa-unit-area-error" : undefined}
+            onChange={e => { setForm(f => ({ ...f, area: e.target.value })); clear("qa-unit-area"); }} />
+        </FormField>
+        <FormDetails key={editing ?? "new"} title="الوصف والملاحظات">
+          <FormField id="qa-unit-description" label="الوصف"><Input id="qa-unit-description" value={form.description}
+            onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className={compactControl} /></FormField>
+        </FormDetails>
+      </FormShell>
 
       {/* Delete Confirm */}
       <AlertDialog open={deleteId !== null} onOpenChange={o => { if (!o) setDeleteId(null); }}>

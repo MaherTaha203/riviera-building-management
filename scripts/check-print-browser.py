@@ -115,7 +115,15 @@ def main():
             """)
             # Local HTTP requests do not require browser routing at all.
             # Block external requests with an allowlist at the browser level.
-            context.route(re.compile(r"^https?://(?!127\\.0\\.0\\.1:4173(?:/|$))"), lambda route: route.abort())
+            external_http = re.compile(r"^https?://(?!127\.0\.0\.1:4173(?:/|$))")
+            # The allowlist must not match our own HTTP origin. Test the
+            # actual rule before opening Chromium, including lookalike hosts.
+            assert not external_http.search(BASE + "/units")
+            assert not external_http.search(BASE + "/api/contracts")
+            assert external_http.search("https://example.invalid/")
+            assert external_http.search("http://127.0.0.1:41730/units")
+            assert external_http.search("http://127.0.0.1:4173.example.invalid/")
+            context.route(external_http, lambda route: route.abort())
             page = context.new_page()
             errors = []
             page.on("pageerror", lambda error: (errors.append(str(error)), print("BROWSER ERROR:", error, flush=True)))
@@ -203,7 +211,8 @@ def main():
             assert draft_requests == [{"expectedRevision": 0, "rows": [{"dueDate": "2026-04-11", "amount": "50000"}, {"dueDate": "2026-04-11", "amount": "218000"}]}]
             page.get_by_role("button", name="جدول الدفعات", exact=True).click()
             expect(page.get_by_role("dialog").get_by_label("مبلغ الدفعة 2", exact=True)).to_have_value("218000")
-            page.get_by_role("dialog").get_by_role("button", name="إغلاق", exact=True).click()
+            page.get_by_role("dialog").get_by_role("button", name="إغلاق جدول الدفعات", exact=True).click()
+            expect(page.get_by_role("dialog")).to_have_count(0, timeout=30000)
             print("PASS: actual contract draft UI, unequal same-date rows, over-total guard, save and reload")
             malformed_documents = True
             page.reload(wait_until="domcontentloaded")

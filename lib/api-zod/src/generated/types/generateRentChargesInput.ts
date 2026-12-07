@@ -8,6 +8,8 @@
 
 export interface GenerateRentChargesInput {
   contractId: number;
-  /** Generate charges for periods up to this date (YYYY-MM-DD). Defaults to today. */
+  /** Include scheduled payment dates on or after this date (YYYY-MM-DD). Defaults to contract start. */
+  fromDate?: string;
+  /** Include scheduled payment dates on or before this date (YYYY-MM-DD). Defaults to contract end. */
   upToDate?: string;
 }

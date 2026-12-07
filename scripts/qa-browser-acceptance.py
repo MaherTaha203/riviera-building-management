@@ -84,11 +84,23 @@ def seed_from_browser(page):
     expect(page.locator("main h1")).to_have_text("الوحدات")
     page.get_by_role("button", name="إضافة وحدة", exact=True).first.click()
     dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="إضافة", exact=True).click()
+    expect(dialog.get_by_label("رقم الوحدة *")).to_be_focused()
+    expect(dialog.get_by_label("رقم الوحدة *")).to_have_attribute("aria-invalid","true")
     dialog.get_by_label("رقم الوحدة *").fill("000042")
     dialog.get_by_label("الطابق *").fill("1")
     dialog.get_by_label("المساحة (م²) *").fill("52.5")
+    dialog.get_by_text("الوصف والملاحظات",exact=True).click()
     dialog.get_by_label("الوصف").fill("QA-ISOLATED-UNIT")
-    dialog.get_by_role("button", name="إضافة", exact=True).click()
+    # Submit twice in the same JS turn; exactly one request may reach the API.
+    posts=[]
+    def track(request):
+        if request.method=="POST" and request.url==API+"/units": posts.append(request.url)
+    page.on("request",track)
+    dialog.locator("form").evaluate("(f)=>{f.requestSubmit();f.requestSubmit()}")
+    expect(dialog).not_to_be_visible(timeout=20000)
+    page.remove_listener("request",track)
+    assert len(posts)==1, posts
     expect(dialog).not_to_be_visible(timeout=20000)
     expect(page.locator("main")).to_contain_text("000042")
     unit = next(u for u in api(page, "GET", "/units") if u["unitNumber"] == "000042")

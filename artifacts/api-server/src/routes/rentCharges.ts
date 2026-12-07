@@ -4,6 +4,7 @@ import { and, eq, sql, asc, inArray } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { validateBody } from "../lib/validate";
+import { resolveGenerationRange } from "../lib/generationRange";
 import { GenerateRentChargesBody, UpdateRentChargeBody } from "@workspace/api-zod";
 import { generateChargesForContract, approvedPaymentSchedule, tenantAmountDueILS, computeLateFees, applyLateFees, reconcileTenantCredit, lockTenantReceivables, type LateFeePolicy } from "../lib/receivables";
 import { syncChargeLedger, syncManualInstallmentLedger, clearChargeLedger } from "../lib/chargeLedger";
@@ -51,7 +52,6 @@ router.get("/rent-charges/summary", authMiddleware, async (req, res): Promise<vo
 router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentChargesBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const contractId = Number(req.body.contractId);
-  const upToDate = req.body.upToDate ?? new Date().toISOString().slice(0, 10);
   const [contract] = await db.select().from(contractsTable).where(eq(contractsTable.id, contractId));
   if (!contract) { res.status(404).json({ error: "Contract not found" }); return; }
 
@@ -63,9 +63,10 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
     await lockTenantReceivables(tx, contract.tenantId);
     const [current] = await tx.select().from(contractsTable).where(eq(contractsTable.id, contractId)).for("update");
     if (!current) throw Object.assign(new Error("العقد غير موجود"),{status:404,expose:true});
+    if (current.tenantId !== contract.tenantId) throw Object.assign(new Error("تغيّر المستأجر المرتبط بالعقد؛ أعد المحاولة"),{status:409,expose:true});
     const manual = await approvedPaymentSchedule(tx,current);
-    const rows = await generateChargesForContract(tx, current,
-      req.body.upToDate ?? (manual ? current.endDate : upToDate), user.userId);
+    const {fromDate,upToDate} = resolveGenerationRange(current, req.body);
+    const rows = await generateChargesForContract(tx,current,upToDate,user.userId,fromDate);
     // Post the accrual entry (DR income / CR receivable) for each new charge.
     for (const row of rows) {
       const params = { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId };

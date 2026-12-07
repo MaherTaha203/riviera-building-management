@@ -162,6 +162,26 @@ async function main() {
     .where(and(eq(rentChargesTable.contractId, perPeriod.contract.id), eq(rentChargesTable.periodStart, "2026-01-01")));
   ok("the cancelled row is kept alongside the new one (audit trail)", Number(live.n), 2);
 
+  // Cross-year range: choose a subset without changing the full contract schedule.
+  const cross = await makeContract({
+    tag: "crossyear", rentAmountILS: "20000", paymentFrequency: "monthly", rentBasis: "annual",
+    startDate: "2026-06-01", endDate: "2027-05-29",
+  });
+  const crossSchedule = contractChargeSchedule(cross.contract, cross.contract.endDate);
+  ok("cross-year contract has 12 periods", crossSchedule.length, 12);
+  chk("last period ends on the contract end, not December 31", crossSchedule[11]?.periodEnd === "2027-05-29");
+  const future = await db.transaction(tx => generateChargesForContract(tx, cross.contract, "2027-05-29", 1, "2027-01-01"));
+  ok("manual range creates only five 2027 periods", future.length, 5);
+  chk("manual range preserves full-term amounts and boundaries", future.every(row => {
+    const expected = crossSchedule.find(p => p.periodStart === row.periodStart);
+    return expected != null && expected.periodEnd === row.periodEnd && expected.amountILS === Number(row.amountILS);
+  }));
+  const rest = await db.transaction(tx => generateChargesForContract(tx, cross.contract, cross.contract.endDate, 1));
+  ok("full-term generation fills only the seven missing periods", rest.length, 7);
+  ok("cross-year total remains exactly 20000", await tenantAmountDueILS(db, cross.tenant.id), 20000);
+  const repeat = await db.transaction(tx => generateChargesForContract(tx, cross.contract, cross.contract.endDate, 1));
+  ok("repeat full-term generation creates no duplicates", repeat.length, 0);
+
   console.log(failures === 0 ? "\n✓ charge-basis smoke passed" : `\n✗ charge-basis smoke failed (${failures})`);
   await pool.end();
   process.exit(failures === 0 ? 0 : 1);

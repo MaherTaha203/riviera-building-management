@@ -77,7 +77,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
       {!valid && <p role="alert" className="text-xs text-destructive">راجع التواريخ والمبالغ؛ لا يجوز تجاوز كامل قيمة العقد.</p>}
     </div>
     <DialogFooter className="shrink-0 border-t pt-3 gap-2 flex-row-reverse">
-      <Button variant="outline" onClick={onClose} disabled={save.isPending || approve.isPending}>إغلاق</Button>
+      <Button variant="outline" aria-label="إغلاق جدول الدفعات" onClick={onClose} disabled={save.isPending || approve.isPending}>إغلاق</Button>
       {canApprove && !confirmApproval && <Button variant="outline" onClick={()=>setConfirmApproval(true)}>اعتماد الجدول</Button>}
       {!viewer && !approved && <Button disabled={!valid || save.isPending || approve.isPending} onClick={()=>save.mutate()}>{save.isPending?"جارٍ الحفظ…":"حفظ مسودة"}</Button>}
     </DialogFooter>

@@ -186,7 +186,7 @@ export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike
  * backstop, and it deliberately ignores cancelled rows so a voided period can
  * be generated again.
  */
-export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null) {
+export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null, fromDate = contract.startDate) {
   const manual = await approvedPaymentSchedule(tx, contract);
   if (manual) {
     const live = await tx.select({id:rentChargesTable.paymentInstallmentId}).from(rentChargesTable).where(and(
@@ -194,7 +194,7 @@ export async function generateChargesForContract(tx: Exec, contract: ContractLik
     ));
     if (live.some(r=>r.id === null)) throw Object.assign(new Error("توجد استحقاقات قديمة لا تتوافق مع الجدول اليدوي"),{status:409,expose:true});
     const taken = new Set(live.map(r=>r.id));
-    const pending = manual.installments.filter(p=>p.dueDate<=upToDate && !taken.has(p.id));
+    const pending = manual.installments.filter(p=>p.dueDate>=fromDate && p.dueDate<=upToDate && !taken.has(p.id));
     if (!pending.length) return [];
     return tx.insert(rentChargesTable).values(pending.map(p=>{
       const slices = manual.slices.filter(s=>s.installmentId===p.id);
@@ -203,7 +203,7 @@ export async function generateChargesForContract(tx: Exec, contract: ContractLik
         amountILS:(p.amountILSCents/100).toFixed(2),createdBy:createdBy??null};
     })).returning();
   }
-  const schedule = contractChargeSchedule(contract, upToDate);
+  const schedule = contractChargeSchedule(contract, upToDate).filter(p=>p.periodStart>=fromDate);
   if (schedule.length === 0) return [];
 
   const live = await tx

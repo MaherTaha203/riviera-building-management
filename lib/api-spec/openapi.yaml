@@ -2928,8 +2928,11 @@ components:
       properties:
         contractId:
           type: integer
+        fromDate:
+          description: "Include scheduled payment dates on or after this date (YYYY-MM-DD). Defaults to contract start."
+          type: string
         upToDate:
-          description: "Generate charges for periods up to this date (YYYY-MM-DD). Defaults to today."
+          description: "Include scheduled payment dates on or before this date (YYYY-MM-DD). Defaults to contract end."
           type: string
 
     RentChargeUpdate:

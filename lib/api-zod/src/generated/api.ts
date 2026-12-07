@@ -1142,7 +1142,8 @@ export const ListRentChargesResponse = zod.array(ListRentChargesResponseItem)
 
 export const GenerateRentChargesBody = zod.object({
   "contractId": zod.number(),
-  "upToDate": zod.string().optional().describe('Generate charges for periods up to this date (YYYY-MM-DD). Defaults to today.')
+  "fromDate": zod.string().optional().describe('Include scheduled payment dates on or after this date (YYYY-MM-DD). Defaults to contract start.'),
+  "upToDate": zod.string().optional().describe('Include scheduled payment dates on or before this date (YYYY-MM-DD). Defaults to contract end.')
 })
 
 
