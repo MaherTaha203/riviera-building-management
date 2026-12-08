@@ -162,56 +162,11 @@ def export_statement(page, tenant):
     print("PASS: real tenant statement XLSX totals equal server ledger/statement")
 
 def exercise_adjustment(page, tenant):
-    # Real UI, real API, isolated PostgreSQL. The existing first charge has
-    # 300 ILS allocated; a 100 ILS discount must not be a receipt or expense.
-    before=api(page,"GET","/dashboard/summary")
-    charges=api(page,"GET",f"/rent-charges?tenantId={tenant['id']}")
-    charge=charges[0]
-    assert charge["amountILS"]==1000 and charge["allocatedILS"]==300
     page.goto(FRONT+"/receivables")
     row=page.locator("tbody tr").filter(has_text=tenant["name"]).first
-    row.get_by_role("button",name="تعديل مالي",exact=True).click()
-    dialog=page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading",name="تعديل مالي على المستأجر")).to_be_visible()
-    dialog.get_by_label("المبلغ بالشيكل").fill("100")
-    dialog.get_by_label("سبب التعديل *").fill("QA browser discount")
-    expect(dialog.get_by_role("button",name="مراجعة",exact=True)).to_be_enabled(timeout=30000)
-    dialog.get_by_role("button",name="مراجعة",exact=True).click()
-    confirm=dialog.get_by_role("button",name="تأكيد التنفيذ",exact=True)
-    confirm.evaluate("(b)=>{b.click();b.click()}")
-    expect(dialog).not_to_be_visible(timeout=30000)
-    events=api(page,"GET",f"/rent-charges/{charge['id']}/adjustments")
-    assert len(events)==1 and float(events[0]["deltaILS"])==-100
-    stmt=api(page,"GET",f"/account-statements?tenantId={tenant['id']}")
-    assert (stmt["totalDebit"],stmt["totalCredit"],stmt["closingBalance"])==(2000,400,1600)
-    assert len([e for e in stmt["entries"] if e["referenceType"]=="charge_adjustment" and e["credit"]==100])==1
-    after=api(page,"GET","/dashboard/summary")
-    for key in ("cashBalanceILS","totalBankBalanceILS","monthlyReceiptsILS","monthlyPaymentsILS"):
-        assert before[key]==after[key],key
-    assert after["activeContractNetTotalILS"]==before["activeContractNetTotalILS"]-100
-    page.goto(FRONT+"/account-statements")
-    page.get_by_role("combobox").first.click()
-    page.get_by_role("option",name=tenant["name"],exact=True).click()
-    page.get_by_role("button",name="بحث",exact=True).click()
-    expect(page.locator("main")).to_contain_text("QA browser discount")
-    expect(page.locator("main")).to_contain_text("1,600")
-    button=page.locator("[data-print-export]")
-    expect(button).to_be_enabled(timeout=30000)
-    button.click()
-    with page.expect_download() as download:
-        page.get_by_role("menuitem",name="Excel (.xlsx)",exact=True).click()
-    with tempfile.TemporaryDirectory() as folder:
-        dest=Path(folder)/"adjusted-statement.xlsx"
-        download.value.save_as(dest)
-        book=load_workbook(dest)
-        try:
-            rows=list(book.active.values)
-            assert any("QA browser discount" in str(row[1]) for row in rows if len(row)>1)
-            totals=next(row for row in rows if row[1]=="الإجماليات والرصيد الختامي")
-            assert totals[2:5]==(2000,400,1600)
-        finally:
-            book.close()
-    print("PASS: real adjustment dialog, double-click guard, no cash effect, statement and XLSX parity")
+    expect(row).to_be_visible(timeout=30000)
+    expect(page.get_by_role("button",name="تعديل مالي",exact=True)).to_have_count(0)
+    print("PASS: suspended adjustment action is absent from receivables")
 
 def inspect_routes(page):
     for route, heading in ROUTES.items():
