@@ -40,6 +40,9 @@ const typeLabels: Record<string, string> = {
 
 const emptyForm = { unitNumber: "", floor: "", type: "office", area: "", status: "vacant", description: "" };
 
+const unitLabels=["رقم الوحدة","الطابق","النوع","المساحة (م²)","الحالة","الوصف"];
+function unitValues(u:any){return [String(u.unitNumber),u.floor,typeLabels[u.type]??u.type,Number(u.area),statusLabels[u.status]?.label??u.status,u.description??""];}
+
 export default function Units() {
   const { canWrite } = usePermissions();
   const unitId=useEntityContext("unitId");
@@ -127,20 +130,7 @@ export default function Units() {
     (!q || String(u.unitNumber).includes(q) || String(u.floor).includes(q) || (u.description ?? "").includes(q))
   );
 
-  const printList = () => print(
-    <ReportTable
-      columns={[
-        { label: "رقم الوحدة", render: (u: any) => <span className="ltr-nums">{u.unitNumber}</span> },
-        { label: "الطابق", render: (u: any) => <span className="ltr-nums">{u.floor}</span> },
-        { label: "النوع", render: (u: any) => typeLabels[u.type] ?? u.type },
-        { label: "المساحة (م²)", render: (u: any) => <span className="ltr-nums">{u.area}</span> },
-        { label: "الحالة", render: (u: any) => statusLabels[u.status]?.label ?? u.status },
-        { label: "الوصف", render: (u: any) => u.description ?? "" },
-      ]}
-      rows={filtered}
-    />,
-    { title: "قائمة الوحدات" },
-  );
+  const printList=()=>print(<ReportTable columns={unitLabels.map((label,i)=>({label,className:[0,1,3].includes(i)?"ltr-nums":undefined,render:(row:any[])=>row[i]}))} rows={filtered.map(unitValues)}/>,{title:"قائمة الوحدات"});
 
   return (
     <div className="space-y-6">
@@ -152,8 +142,8 @@ export default function Units() {
         <div className="flex items-center gap-2">
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة القائمة", onClick: printList }]}
-            exportSpec={{ filename: "units", headers: ["رقم الوحدة","الطابق","النوع","المساحة","الحالة","الوصف"],
-              getRows: () => filtered.map((u: any) => [String(u.unitNumber), u.floor, typeLabels[u.type] ?? u.type, Number(u.area), statusLabels[u.status]?.label ?? u.status, u.description ?? ""]) }}
+            exportSpec={{ filename: "units", headers: unitLabels.map((l,i)=>i===3?"المساحة":l),
+              getRows: () => filtered.map(unitValues) }}
           />
           <PermissionButton onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إضافة وحدة
@@ -224,7 +214,7 @@ export default function Units() {
       )}
 
       {unitId!==null&&<EntityProfile title={"ملف الوحدة — "+(selected?.unitNumber??"#"+unitId)} description={!canWrite?"للاطلاع فقط":"بيانات الوحدة والعقود المرتبطة"} testId="unit-center" onClose={()=>{if(!open&&!deleteId)closeProfile();}}>
-        {selected?<><ProfileFields fields={[["رقم الوحدة",selected.unitNumber],["الطابق",selected.floor],["النوع",typeLabels[selected.type]??selected.type],["المساحة (م²)",selected.area],["الحالة",statusLabels[selected.status]?.label??selected.status],["الوصف",selected.description]]}/>
+        {selected?<><ProfileFields fields={unitLabels.map((label,i)=>[label,unitValues(selected)[i]])}/>
         <div className="flex flex-wrap gap-2">
           <PermissionButton disabled={!ready} onClick={()=>openEdit(selected)}>تعديل الوحدة</PermissionButton>
           <PermissionButton variant="destructive" disabled={!ready||contracts.isError||contracts.isFetching||related.length>0} onClick={()=>setDeleteId(selected.id)}>حذف الوحدة</PermissionButton>

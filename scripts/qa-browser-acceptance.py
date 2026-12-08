@@ -313,7 +313,7 @@ def exercise_entity_centers(page, tenant):
     center.get_by_role("button",name="المرفقات",exact=True).click()
     attachments=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name=re.compile("^مرفقات العقد")))
     expect(attachments).to_contain_text("لا توجد مرفقات")
-    attachments.get_by_role("button",name="إغلاق",exact=True).click()
+    attachments.get_by_role("button",name="إغلاق مرفقات العقد",exact=True).click()
     center.get_by_role("button",name=unit["unitNumber"],exact=True).click()
     unit_center=page.get_by_test_id("unit-center")
     expect(unit_center).to_contain_text(contract["contractNumber"])

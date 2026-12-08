@@ -562,7 +562,7 @@ export default function Contracts() {
             </div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse">
-            <Button variant="outline" onClick={() => setAttachContract(null)}>إغلاق</Button>
+            <Button variant="outline" aria-label="إغلاق مرفقات العقد" onClick={() => setAttachContract(null)}>إغلاق</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
