@@ -7,6 +7,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, A
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
+import { RentChargeGenerationDialog } from "@/components/RentChargeGenerationDialog";
 import { TenantFormDialog, TenantDeleteDialog } from "@/components/TenantActionsDialog";
 import { ChargeAdjustmentDialog } from "@/components/ChargeAdjustmentDialog";
 import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
@@ -35,17 +36,18 @@ function History({chargeId}:{chargeId:number}) {
   return <DataState query={query} empty={!query.data?.length}><div className="space-y-1">{query.data?.map(e=><div key={e.id} className="rounded border p-2 text-xs">{formatDate(e.effectiveDate)} · {Number(e.deltaILS)<0?"خصم":"إضافة"} {money(Math.abs(Number(e.deltaILS)))} · {e.reason}</div>)}</div></DataState>;
 }
 
-export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onClose,onGenerate}:{tenantId:number;initialChargeId?:number;initialTab?:Tab;onClose:()=>void;onGenerate?:(tenantId:number)=>void}) {
+export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onClose}:{tenantId:number;initialChargeId?:number;initialTab?:Tab;onClose:()=>void}) {
   const [tab,setTab]=useState<Tab>(initialTab);
   const [chargeId,setChargeId]=useState<number|null>(initialChargeId??null);
   const [history,setHistory]=useState(false);
   const [adjust,setAdjust]=useState<Charge|null>(null);
   const [cancelId,setCancelId]=useState<number|null>(null);
+  const [generate,setGenerate]=useState(false);
   const [edit,setEdit]=useState(false);
   const [remove,setRemove]=useState(false);
   const [plan,setPlan]=useState<{id:number;contractNumber:string}|null>(null);
   const {canWrite}=usePermissions();
-  useEffect(()=>{if(!canWrite){setAdjust(null);setCancelId(null);setEdit(false);setRemove(false);}},[canWrite]);
+  useEffect(()=>{if(!canWrite){setAdjust(null);setCancelId(null);setEdit(false);setRemove(false);setGenerate(false);}},[canWrite]);
   const [,navigate]=useLocation();
   const qc=useQueryClient(),{toast}=useToast();
   const cancel=useCancelRentCharge(),cancelLock=useRef(false);
@@ -74,7 +76,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
     finally{cancelLock.current=false;setCancelId(null);}
   };
   return <>
-    <Dialog open onOpenChange={o=>{if(!o&&!adjust&&!cancelId&&!plan&&!edit&&!remove)onClose();}}>
+    <Dialog open onOpenChange={o=>{if(!o&&!adjust&&!cancelId&&!plan&&!edit&&!remove&&!generate)onClose();}}>
       <DialogContent dir="rtl" className="sm:max-w-[850px] max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden" data-testid="tenant-center">
         <DialogHeader className="shrink-0 border-b pb-2 pe-7">
           <DialogTitle>ملف المستأجر — {person?.name??"جاري التحميل"}</DialogTitle>
@@ -97,7 +99,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
             </div>
           </>}
           {tab==="charges"&&<>
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">اختر استحقاقاً محدداً لإظهار إجراءاته.</p><PermissionButton size="sm" disabled={!fresh} onClick={()=>onGenerate?onGenerate(tenantId):go("/receivables")}>توليد استحقاقات</PermissionButton></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">اختر استحقاقاً محدداً لإظهار إجراءاته.</p><PermissionButton size="sm" disabled={!fresh} onClick={()=>setGenerate(true)}>توليد استحقاقات</PermissionButton></div>
             <DataState query={charges} empty={!chargeRows.length}>
               <div className="space-y-1">{chargeRows.map(c=><button type="button" key={c.id} data-testid={"tenant-charge-"+c.id} aria-pressed={c.id===chargeId} onClick={()=>{setChargeId(c.id);setHistory(false);}} className={"w-full rounded border p-2 text-start text-sm "+(c.id===chargeId?"border-primary bg-primary/5":"")}><div className="flex items-center justify-between gap-2"><strong>{formatDate(c.dueDate)} · عقد #{c.contractId}</strong><Badge variant="outline">{status[c.status]??c.status}</Badge></div><div className="mt-1 grid grid-cols-3 gap-1 text-xs"><span>المبلغ {money(c.amountILS)}</span><span>المخصص {money(c.allocatedILS)}</span><span>المتبقي {money(c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS))}</span></div></button>)}</div>
               {selected&&<div className="rounded border p-3 space-y-2"><strong className="text-sm">إجراءات استحقاق {formatDate(selected.dueDate)}</strong><div className="flex flex-wrap gap-2">
@@ -116,6 +118,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
         </div>
       </DialogContent>
     </Dialog>
+    {canWrite&&generate&&<RentChargeGenerationDialog lockedTenantId={tenantId} onClose={()=>setGenerate(false)}/>}
     {canWrite&&edit&&person&&<TenantFormDialog tenant={person} onClose={()=>setEdit(false)}/>}
     {canWrite&&remove&&person&&<TenantDeleteDialog tenant={person} onClose={()=>setRemove(false)} onDeleted={onClose}/>}
     {canWrite&&adjust&&<ChargeAdjustmentDialog key={adjust.id} charge={adjust} onClose={()=>setAdjust(null)}/>}
