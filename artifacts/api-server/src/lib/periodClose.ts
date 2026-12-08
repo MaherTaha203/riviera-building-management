@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 // ---------------------------------------------------------------------------
 // Period-end closing (Phase 2, slice 12). Closing a period posts a balanced
 // "closing entry" dated the period's end that zeroes every income/expense
@@ -33,6 +34,7 @@ export interface ClosingPreview {
   netIncomeILS: number;             // revenue − expenses over what is being closed
   retainedEarningsDeltaILS: number; // signed change applied to Retained Earnings
   hasEntry: boolean;
+  reviewToken: string;
 }
 
 /**
@@ -56,11 +58,14 @@ export async function computeClosing(exec: Exec, period: { id: number; endDate: 
   }
   // netIncome = revenue − expenses = −(Σ income+expense signed balances).
   const netIncome = round2(-sumSigned);
+  lines.sort((a,b)=>a.accountId-b.accountId);
+  const reviewToken=createHash("sha256").update(JSON.stringify([period.id,period.endDate,lines.map(l=>[l.accountId,l.balanceILS])])).digest("hex");
   return {
     periodId: period.id, endDate: period.endDate, lines,
     netIncomeILS: netIncome,
     retainedEarningsDeltaILS: sumSigned, // the Retained Earnings leg's signed delta
     hasEntry: lines.length > 0,
+    reviewToken,
   };
 }
 
@@ -69,8 +74,8 @@ export async function computeClosing(exec: Exec, period: { id: number; endDate: 
  * marked closed (so the entry's own posting isn't blocked by the closed-period
  * rule). Returns the preview that was applied.
  */
-export async function postClosingEntry(tx: Exec, period: { id: number; endDate: string }, createdBy?: number | null): Promise<ClosingPreview> {
-  const preview = await computeClosing(tx, period);
+export async function postClosingEntry(tx: Exec, period: { id: number; endDate: string }, createdBy?: number | null, reviewed?:ClosingPreview): Promise<ClosingPreview> {
+  const preview = reviewed ?? await computeClosing(tx, period);
   const key = { sourceType: "closing" as const, sourceId: period.id };
   if (!preview.hasEntry) {
     await setSourceJournalEffect(tx, key, null); // nothing to close → ensure none stands

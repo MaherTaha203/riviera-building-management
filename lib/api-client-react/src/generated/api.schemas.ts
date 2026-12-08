@@ -1768,6 +1768,7 @@ export interface ClosingPreview {
   netIncomeILS: number;
   retainedEarningsDeltaILS: number;
   hasEntry: boolean;
+  reviewToken?: string;
 }
 
 export interface AuditMovement {

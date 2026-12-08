@@ -1570,7 +1570,8 @@ export const GetClosingPreviewResponse = zod.object({
 })),
   "netIncomeILS": zod.number(),
   "retainedEarningsDeltaILS": zod.number(),
-  "hasEntry": zod.boolean()
+  "hasEntry": zod.boolean(),
+  "reviewToken": zod.string().optional()
 })
 
 

@@ -1599,6 +1599,13 @@ paths:
           required: true
           schema:
             type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reviewToken: { type: string }
       responses:
         "200":
           description: Closed
@@ -1608,6 +1615,8 @@ paths:
                 $ref: "#/components/schemas/FinancialPeriod"
         "404":
           description: Not found
+        "409":
+          description: Stale closing review or protected period
 
   /financial-periods/{id}/reopen:
     post:
@@ -3375,6 +3384,7 @@ components:
         netIncomeILS: { type: number }
         retainedEarningsDeltaILS: { type: number }
         hasEntry: { type: boolean }
+        reviewToken: { type: string }
 
     AuditMovement:
       type: object
