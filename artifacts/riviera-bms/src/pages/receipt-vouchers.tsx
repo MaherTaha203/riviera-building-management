@@ -1,3 +1,5 @@
+import { TenantContextBanner } from "@/components/TenantContextBanner";
+import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useMemo, useState } from "react";
@@ -59,6 +61,9 @@ const chequeStatusLabels: Record<string, string> = { pending: "قيد التحص
 const chequeStatusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = { pending: "secondary", deposited: "secondary", cleared: "default", bounced: "destructive", cancelled: "outline" };
 
 export default function ReceiptVouchers() {
+  const contextId=useTenantContext();
+  const validScope=useTenantScopeGuard(contextId);
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[contextId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: vouchers = [], isLoading, isError, isFetching } = useListReceiptVouchers();
@@ -87,13 +92,14 @@ export default function ReceiptVouchers() {
     { from: "", to: "", method: "all", currency: "all", tenant: "all" });
   const { from: fFrom, to: fTo, method: fMethod, currency: fCurrency, tenant: fTenant } = view;
   const filtered = useMemo(() => (vouchers as any[]).filter((v: any) => {
+    if(contextId!==null)return v.tenantId===contextId;
     if (fFrom && v.date < fFrom) return false;
     if (fTo && v.date > fTo) return false;
     if (fMethod !== "all" && v.paymentMethod !== fMethod) return false;
     if (fCurrency !== "all" && v.currency !== fCurrency) return false;
     if (fTenant !== "all" && String(v.tenantId) !== fTenant) return false;
     return true;
-  }), [vouchers, fFrom, fTo, fMethod, fCurrency, fTenant]);
+  }), [vouchers, fFrom, fTo, fMethod, fCurrency, fTenant, contextId]);
 
   const rateForCurrency = (cur: string) =>
     cur === "USD" ? Number(rates?.usdToILS ?? 3.7) :
@@ -105,7 +111,8 @@ export default function ReceiptVouchers() {
   const openNew = () => {
     setEditing(null);
     setEditingLocked(false);
-    setForm({ ...emptyForm });
+    const tenant=tenants.find(t=>t.id===contextId);
+    setForm({ ...emptyForm, tenantId:contextId===null?"":String(contextId), payerName:tenant?.name??"" });
     reset();
     setOpen(true);
   };
@@ -139,6 +146,7 @@ export default function ReceiptVouchers() {
 
   const handleSave = async () => {
     if (!canWrite) return;
+    if(!validScope(form.tenantId))return;
     const isTransfer = form.paymentMethod === "bank_transfer";
     const isCheque = form.paymentMethod === "cheque";
     // Inline required-field validation before we hit the API. A cheque
@@ -239,6 +247,7 @@ export default function ReceiptVouchers() {
 
   return (
     <div className="space-y-6">
+      {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/receipt-vouchers"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">سندات القبض</h1>
@@ -256,7 +265,7 @@ export default function ReceiptVouchers() {
         </div>
       </div>
 
-      <FilterBar
+      {contextId===null&&<FilterBar
         from={fFrom} to={fTo} onFrom={v => setView({ from: v })} onTo={v => setView({ to: v })}
         selects={[
           { key: "method", label: "طريقة الدفع", value: fMethod, onChange: v => setView({ method: v }),
@@ -268,7 +277,7 @@ export default function ReceiptVouchers() {
         ]}
         onReset={resetFilters}
         resultCount={filtered.length}
-      />
+      />}
 
       <Card>
         <CardContent className="p-0">
@@ -377,7 +386,7 @@ export default function ReceiptVouchers() {
                 <Label htmlFor="tenantId">المستأجر</Label>
                 <SearchableSelect id="tenantId"
                   className="mt-1"
-                  disabled={editingLocked}
+                  disabled={editingLocked||contextId!==null}
                   value={form.tenantId}
                   onChange={v => setForm(f => ({ ...f, tenantId: v, contractId: "" }))}
                   options={(tenants as any[]).map((t: any) => ({ value: String(t.id), label: t.name }))}

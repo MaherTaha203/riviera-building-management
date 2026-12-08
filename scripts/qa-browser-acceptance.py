@@ -170,8 +170,14 @@ def exercise_adjustment(page, tenant):
     assert charge["amountILS"]==1000 and charge["allocatedILS"]==300
     page.goto(FRONT+"/receivables")
     row=page.locator("tbody tr").filter(has_text=tenant["name"]).first
-    row.get_by_role("button",name="تعديل مالي",exact=True).click()
-    dialog=page.get_by_role("dialog")
+    expect(row.get_by_role("button",name="تعديل مالي",exact=True)).to_have_count(0)
+    expect(row.get_by_role("button",name="إلغاء",exact=True)).to_have_count(0)
+    row.get_by_role("button",name=tenant["name"],exact=True).click()
+    center=page.get_by_test_id("tenant-center")
+    expect(center.get_by_role("tab",name="الاستحقاقات",exact=True)).to_have_attribute("aria-selected","true")
+    expect(center.get_by_test_id("tenant-charge-"+str(charge["id"]))).to_have_attribute("aria-pressed","true")
+    center.get_by_role("button",name="تعديل مالي",exact=True).click()
+    dialog=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="تعديل مالي على المستأجر"))
     expect(dialog.get_by_role("heading",name="تعديل مالي على المستأجر")).to_be_visible()
     dialog.get_by_label("المبلغ بالشيكل").fill("100")
     dialog.get_by_label("سبب التعديل *").fill("QA browser discount")
@@ -180,6 +186,9 @@ def exercise_adjustment(page, tenant):
     confirm=dialog.get_by_role("button",name="تأكيد التنفيذ",exact=True)
     confirm.evaluate("(b)=>{b.click();b.click()}")
     expect(dialog).not_to_be_visible(timeout=30000)
+    expect(center).to_be_visible()
+    center.get_by_role("button",name="سجل التعديلات",exact=True).click()
+    expect(center).to_contain_text("QA browser discount")
     events=api(page,"GET",f"/rent-charges/{charge['id']}/adjustments")
     assert len(events)==1 and float(events[0]["deltaILS"])==-100
     stmt=api(page,"GET",f"/account-statements?tenantId={tenant['id']}")
@@ -212,6 +221,68 @@ def exercise_adjustment(page, tenant):
         finally:
             book.close()
     print("PASS: real adjustment dialog, double-click guard, no cash effect, statement and XLSX parity")
+
+def exercise_tenant_center(page, tenant):
+    # Second tenant has its own distinct contract/charge/receipt. Scope must
+    # survive deep links, exports, filter preferences and return navigation.
+    other=api(page,"POST","/tenants",{"name":"QA-OTHER-TENANT","type":"individual","phone":"0000000001"},201)
+    unit=api(page,"POST","/units",{"unitNumber":"QA-OTHER-UNIT","type":"office","floor":"1","area":30,"status":"vacant"},201)
+    contract=api(page,"POST","/contracts",{"tenantId":other["id"],"unitId":unit["id"],"startDate":"2026-01-01","endDate":"2026-12-31","rentAmount":12000,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":12},201)
+    api(page,"POST","/rent-charges/generate",{"contractId":contract["id"],"upToDate":"2026-01-31"},201)
+    api(page,"POST","/receipt-vouchers",{"date":"2026-01-15","payerName":other["name"],"tenantId":other["id"],"contractId":contract["id"],"amount":10,"currency":"ILS","exchangeRate":1,"amountILS":10,"paymentMethod":"cash"},201)
+    page.goto(FRONT+"/tenants")
+    page.get_by_role("button",name=tenant["name"],exact=True).click()
+    center=page.get_by_test_id("tenant-center")
+    expect(center).to_contain_text(tenant["name"])
+    expect(center).to_contain_text("1,600")
+    center.get_by_role("button",name="تعديل بيانات المستأجر",exact=True).click()
+    editor=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="تعديل مستأجر",exact=True))
+    editor.get_by_label("ملاحظات").fill("QA center edit")
+    editor.get_by_role("button",name="حفظ التعديلات",exact=True).click()
+    expect(editor).not_to_be_visible()
+    expect(center).to_contain_text("QA center edit")
+    assert api(page,"GET","/tenants/"+str(tenant["id"]))["notes"]=="QA center edit"
+    center.get_by_role("tab",name="الاستحقاقات",exact=True).click()
+    expect(center.locator("[data-testid^=tenant-charge-]")).to_have_count(2)
+    expect(center.get_by_role("button",name="تعديل مالي",exact=True)).to_have_count(0)
+    center.get_by_role("button",name="توليد استحقاقات",exact=True).click()
+    gen=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="توليد استحقاقات الإيجار"))
+    expect(gen.locator("#generation-from")).to_have_value("2026-01-01")
+    gen.locator("#generation-from").fill("2026-03-01")
+    gen.locator("#generation-to").fill("2026-03-31")
+    gen.get_by_role("button",name="توليد",exact=True).click()
+    expect(gen).not_to_be_visible(timeout=30000)
+    expect(center.locator("[data-testid^=tenant-charge-]")).to_have_count(3)
+    charges=api(page,"GET","/rent-charges?tenantId="+str(tenant["id"]))
+    march=next(c for c in charges if c["dueDate"]=="2026-03-01")
+    center.get_by_test_id("tenant-charge-"+str(march["id"])).click()
+    center.get_by_role("button",name="إلغاء الاستحقاق",exact=True).click()
+    confirm=page.get_by_role("alertdialog")
+    confirm.get_by_role("button",name="إلغاء الاستحقاق",exact=True).click()
+    expect(confirm).not_to_be_visible(timeout=30000)
+    expect(center.get_by_test_id("tenant-charge-"+str(march["id"]))).to_contain_text("ملغى")
+    stmt=api(page,"GET","/account-statements?tenantId="+str(tenant["id"]))
+    assert stmt["closingBalance"]==1600,stmt["closingBalance"]
+    assert api(page,"GET","/account-statements?tenantId="+str(other["id"]))["closingBalance"]==990
+    # Related destinations are scoped, with an explicit return to the profile.
+    for tab,label,route in [
+        ("العقود","إدارة العقود المرتبطة","contracts"),
+        ("سندات القبض","إدارة سندات القبض المرتبطة","receipt-vouchers"),
+        ("الشيكات","إدارة الشيكات المرتبطة","cheques"),
+        ("المستندات","إدارة مستندات المستأجر","documents"),
+        ("كشف الحساب","كشف الحساب الكامل والطباعة والتصدير","account-statements"),
+    ]:
+        center.get_by_role("tab",name=tab,exact=True).click()
+        center.get_by_role("button",name=label,exact=True).click()
+        expect(page).to_have_url(FRONT+"/"+route+"?tenantId="+str(tenant["id"]))
+        banner=page.get_by_test_id("tenant-context-banner")
+        expect(banner).to_contain_text(tenant["name"])
+        expect(page.locator("main tbody")).not_to_contain_text(other["name"]) if route in ("contracts","receipt-vouchers") else None
+        if route=="account-statements":
+            expect(page.locator("main")).to_contain_text("1,600")
+        banner.get_by_role("button",name="ملف المستأجر",exact=True).click()
+        expect(center).to_contain_text(tenant["name"])
+    print("PASS UX-02: shared tenant profile, edit, generation, cancellation, scoped destinations and independent tenant balances")
 
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
@@ -294,6 +365,14 @@ def exercise_roles(admin, browser, viewport):
             api(page,"POST","/tenants",{},403)
             api(page,"POST","/rent-charges/1/adjustments",{},403)
             expect(page.locator("[data-print-export]")).to_be_visible()
+            page.get_by_role("button",name="QA-ISOLATED-TENANT",exact=True).click()
+            center=page.get_by_test_id("tenant-center")
+            expect(center).to_contain_text("للاطلاع فقط")
+            expect(center.locator("[data-permission=write]")).to_have_count(0)
+            center.get_by_role("tab",name="الاستحقاقات",exact=True).click()
+            center.locator("[data-testid^=tenant-charge-]").first.click()
+            expect(center.get_by_role("button",name="تعديل مالي",exact=True)).to_have_count(0)
+            expect(center.get_by_role("button",name="سجل التعديلات",exact=True)).to_be_visible()
             page.goto(FRONT+"/contracts")
             page.get_by_role("button",name="جدول الدفعات",exact=True).first.click()
             dialog=page.get_by_role("dialog")
@@ -335,6 +414,7 @@ def main():
                     tenant, _ = seed_from_browser(page)
                     export_statement(page,tenant)
                     exercise_adjustment(page,tenant)
+                    exercise_tenant_center(page,tenant)
                 inspect_routes(page)
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

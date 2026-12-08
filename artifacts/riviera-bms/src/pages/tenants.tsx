@@ -1,85 +1,39 @@
-import { useEffect as usePermissionEffect } from "react";
+import { useEffect } from "react";
+import { useLocation } from "wouter";
+import { TenantCenter } from "@/components/TenantCenter";
+import { TenantFormDialog } from "@/components/TenantActionsDialog";
+import { useTenantContext } from "@/lib/tenant-context";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useOpenNewSignal } from "@/lib/shortcuts";
-import { useListTenants, useCreateTenant, useUpdateTenant, useDeleteTenant } from "@workspace/api-client-react";
+import { useListTenants } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { useToast } from "@/hooks/use-toast";
 import { usePersistedView } from "@/lib/usePersistedView";
-import { invalidateFinancial } from "@/lib/invalidate";
-import { Plus, Pencil, Trash2, Users, Phone, Mail, CreditCard, Coins } from "lucide-react";
-import { usePrint, PrintButton, fmtMoney } from "@/lib/print";
+import { Plus, Users, Phone, Mail, CreditCard, Coins } from "lucide-react";
+import { usePrint, fmtMoney } from "@/lib/print";
 import { ReportTable } from "@/lib/print/documents";
 import { formatAmount } from "@/lib/format";
-import { useQueryClient } from "@tanstack/react-query";
 
-const emptyForm = { name: "", type: "individual", phone: "", email: "", idNumber: "", address: "", notes: "" };
 
 export default function Tenants() {
   const { canWrite } = usePermissions();
-  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
+  const contextId=useTenantContext();
+  const [,navigate]=useLocation();
+  const [centerId,setCenterId]=useState<number|null>(contextId);
+  useEffect(()=>{setCenterId(contextId);},[contextId]);
+  useEffect(()=>{if(!canWrite)setOpen(false);},[canWrite]);
+  const closeCenter=()=>{setCenterId(null);if(contextId!==null)navigate("/tenants");};
   const { data: tenants = [], isLoading, isError, isFetching } = useListTenants();
-  const create = useCreateTenant();
-  const update = useUpdateTenant();
-  const del = useDeleteTenant();
-  const { toast } = useToast();
-  const qc = useQueryClient();
-
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<number | null>(null);
-  const [deleteId, setDeleteId] = useState<number | null>(null);
-  const [form, setForm] = useState({ ...emptyForm });
+  const [open,setOpen]=useState(false);
   const [view, setView, resetView] = usePersistedView("tenants", "filters", { search: "" });
   const { search } = view;
 
-  const openNew = () => { setEditing(null); setForm({ ...emptyForm }); setOpen(true); };
-  const openEdit = (t: any) => {
-    setEditing(t.id);
-    setForm({ name: t.name, type: t.type, phone: t.phone, email: t.email ?? "", idNumber: t.idNumber ?? "", address: t.address ?? "", notes: t.notes ?? "" });
-    setOpen(true);
-  };
-
-  // F-key / header shortcut: open the "add new" dialog (V1.1 §2)
-  useOpenNewSignal("/tenants", openNew);
-
-  const handleSave = async () => {
-    if (!canWrite) return;
-    try {
-      if (editing) {
-        await update.mutateAsync({ id: editing, data: form as any });
-        toast({ title: "تم التحديث" });
-      } else {
-        await create.mutateAsync({ data: form as any });
-        toast({ title: "تمت الإضافة" });
-      }
-      invalidateFinancial(qc);
-      setOpen(false);
-    } catch (e: any) {
-      toast({ title: "خطأ", description: e.message, variant: "destructive" });
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!canWrite) return;
-    if (!deleteId) return;
-    try {
-      await del.mutateAsync({ id: deleteId });
-      invalidateFinancial(qc);
-      toast({ title: "تم الحذف" });
-    } catch (e: any) {
-      toast({ title: "خطأ", description: e.message, variant: "destructive" });
-    } finally {
-      setDeleteId(null);
-    }
-  };
+  const openNew = () => {if(canWrite)setOpen(true);};
+  useOpenNewSignal("/tenants",openNew);
 
   const filtered = (tenants as any[]).filter((t: any) =>
     !search || t.name.includes(search) || t.phone.includes(search)
@@ -171,7 +125,7 @@ export default function Tenants() {
                 <div className="flex items-center gap-2">
                   <div className="p-2 bg-primary/10 rounded-md text-primary"><Users size={18} /></div>
                   <div>
-                    <CardTitle className="text-base">{t.name}</CardTitle>
+                    <CardTitle className="text-base"><button type="button" className="text-primary underline-offset-2 hover:underline text-start" onClick={()=>setCenterId(t.id)}>{t.name}</button></CardTitle>
                     <Badge variant="outline" className="text-xs mt-0.5">{t.type === "company" ? "شركة" : "فرد"}</Badge>
                   </div>
                 </div>
@@ -192,10 +146,6 @@ export default function Tenants() {
                     <span className="font-medium ltr-nums text-rose-600">{formatAmount(Number(t.amountDueILS), "ILS")}</span>
                   </div>
                 )}
-                <div className="flex gap-2 mt-3">
-                  <PermissionButton size="sm" variant="outline" onClick={() => openEdit(t)} className="flex-1"><Pencil size={14} className="ml-1" />تعديل</PermissionButton>
-                  <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(t.id)}><Trash2 size={14} /></PermissionButton>
-                </div>
               </CardContent>
             </Card>
           ))}
@@ -205,51 +155,8 @@ export default function Tenants() {
         </div>
       )}
 
-      {/* Form Dialog */}
-      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[560px] flex flex-col overflow-hidden" dir="rtl">
-          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل مستأجر" : "إضافة مستأجر جديد"}</DialogTitle></DialogHeader>
-          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="sm:col-span-2"><Label htmlFor="qa-tenant-name">الاسم *</Label><Input id="qa-tenant-name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className="mt-1" /></div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <Label>النوع *</Label>
-                <Select value={form.type} onValueChange={v => setForm(f => ({ ...f, type: v }))}>
-                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="individual">فرد</SelectItem><SelectItem value="company">شركة</SelectItem></SelectContent>
-                </Select>
-              </div>
-              <div><Label htmlFor="qa-tenant-phone">رقم الهاتف *</Label><Input id="qa-tenant-phone" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} className="mt-1 ltr-nums" /></div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div><Label htmlFor="qa-tenant-email">البريد الإلكتروني</Label><Input id="qa-tenant-email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} className="mt-1" /></div>
-              <div><Label htmlFor="qa-tenant-id-number">رقم الهوية</Label><Input id="qa-tenant-id-number" value={form.idNumber} onChange={e => setForm(f => ({ ...f, idNumber: e.target.value }))} className="mt-1 ltr-nums" /></div>
-            </div>
-            <div><Label htmlFor="qa-tenant-address">العنوان</Label><Input id="qa-tenant-address" value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} className="mt-1" /></div>
-            <div><Label htmlFor="qa-tenant-notes">ملاحظات</Label><Input id="qa-tenant-notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
-          </div>
-          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <PermissionButton data-save-btn onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ التنفيذ…" : editing ? "حفظ التعديلات" : "إضافة"}</PermissionButton>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirm */}
-      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
-        <AlertDialogContent dir="rtl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>سيُحذف سجل المستأجر فقط إذا لم تكن له عقود أو سندات قبض أو شيكات مرتبطة. لن تُحذف بيانات مالية مرتبطة تلقائياً.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
-            <AlertDialogCancel>إلغاء</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {canWrite&&open&&<TenantFormDialog tenant={null} onClose={()=>setOpen(false)}/>}
+      {centerId!==null&&<TenantCenter key={centerId} tenantId={centerId} onClose={closeCenter}/>}
     </div>
   );
 }

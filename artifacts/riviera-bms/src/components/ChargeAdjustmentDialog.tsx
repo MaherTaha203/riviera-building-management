@@ -13,6 +13,14 @@ import { useToast } from "@/hooks/use-toast";
 
 type Charge={id:number;tenantName?:string;dueDate:string;amountILS:number;allocatedILS:number};
 type Event={id:number;deltaILS:string;effectiveDate:string;reason:string;afterILS:string};
+export function useChargeAdjustmentHistory(id?:number) {
+  const path="/api/rent-charges/"+id+"/adjustments";
+  return useQuery({queryKey:[path],queryFn:()=>customFetch<Event[]>(path),enabled:id!==undefined});
+}
+export function ChargeAdjustmentHistory({events}:{events?:Event[]}) {
+  if(!events?.length)return null;
+  return <div className="text-xs space-y-1 border-t pt-2"><strong>سجل التعديلات السابقة</strong>{events.map(e=><div key={e.id}>{formatDate(e.effectiveDate)} · {Number(e.deltaILS)<0?"خصم":"إضافة"} {formatAmount(Math.abs(Number(e.deltaILS)),"ILS")} · {e.reason}</div>)}</div>;
+}
 export function ChargeAdjustmentDialog({charge,onClose}:{charge:Charge;onClose:()=>void}) {
   const { canWrite } = usePermissions();
   const [kind,setKind]=useState<"discount"|"addition">("discount");
@@ -27,7 +35,7 @@ export function ChargeAdjustmentDialog({charge,onClose}:{charge:Charge;onClose:(
   const key=useRef<string|null>(null);
   const qc=useQueryClient(),{toast}=useToast();
   const path="/api/rent-charges/"+charge.id+"/adjustments";
-  const history=useQuery({queryKey:[path],queryFn:()=>customFetch<Event[]>(path)});
+  const history=useChargeAdjustmentHistory(charge.id);
   const cents=parseDecimal(amount,2,12);
   const before=Math.round(charge.amountILS*100), paid=Math.round(charge.allocatedILS*100);
   const delta=cents===null?0:Number(cents)*(kind==="discount"?-1:1);
@@ -63,7 +71,7 @@ export function ChargeAdjustmentDialog({charge,onClose}:{charge:Charge;onClose:(
         {review&&<p className="text-sm">تأكيد تسجيل التعديل بتاريخ {formatDate(date)} وبسبب «{reason.trim()}»؟</p>}
         {error&&<p role="alert" className="text-sm text-destructive">{error}{uncertain?" — نتيجة الحفظ غير مؤكدة؛ أغلق النموذج وتحقق من سجل التعديلات قبل محاولة أخرى.":""}</p>}
         {history.isError&&<p role="alert" className="text-destructive text-sm">تعذر تحميل سجل التعديلات.</p>}
-        {history.data&&history.data.length>0&&<div className="text-xs space-y-1 border-t pt-2"><strong>سجل التعديلات السابقة</strong>{history.data.map(e=><div key={e.id}>{formatDate(e.effectiveDate)} · {Number(e.deltaILS)<0?"خصم":"إضافة"} {formatAmount(Math.abs(Number(e.deltaILS)),"ILS")} · {e.reason}</div>)}</div>}
+        <ChargeAdjustmentHistory events={history.data}/>
       </div>
       <DialogFooter><Button variant="outline" disabled={pending} onClick={onClose}>إلغاء</Button>{review?<><Button variant="outline" disabled={pending} onClick={()=>setReview(false)}>تعديل</Button><Button disabled={pending||!valid} onClick={submit}>تأكيد التنفيذ</Button></>:<Button disabled={!valid||uncertain||pending} onClick={()=>setReview(true)}>مراجعة</Button>}</DialogFooter>
     </DialogContent>

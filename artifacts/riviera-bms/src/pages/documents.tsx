@@ -1,3 +1,5 @@
+import { TenantContextBanner } from "@/components/TenantContextBanner";
+import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { invalidateApiPaths } from "@/lib/invalidate";
@@ -34,6 +36,9 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export default function Documents() {
+  const contextId=useTenantContext();
+  const validScope=useTenantScopeGuard(contextId);
+  usePermissionEffect(()=>{setOpen(false);},[contextId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); } }, [canWrite]);
   const { data: tenants = [] } = useListTenants();
@@ -41,9 +46,9 @@ export default function Documents() {
   const { data: units = [] } = useListUnits();
   // Entity-type tab drives the query and persists on its own slot.
   const [entityTypeView, setEntityTypeView] = usePersistedView("documents", "entityType", { entityType: "all" });
-  const entityTypeFilter = entityTypeView.entityType;
+  const entityTypeFilter = contextId!==null?"tenant":entityTypeView.entityType;
   const setEntityTypeFilter = (v: string) => setEntityTypeView({ entityType: v });
-  const { data: docs = [], isLoading } = useListDocuments(entityTypeFilter !== "all" ? { entityType: entityTypeFilter } : undefined);
+  const { data: docs = [], isLoading } = useListDocuments(contextId!==null?{entityType:"tenant",entityId:contextId}:entityTypeFilter !== "all" ? { entityType: entityTypeFilter } : undefined);
   const create = useCreateDocument();
   const del = useDeleteDocument();
   const { toast } = useToast();
@@ -63,6 +68,7 @@ export default function Documents() {
     entityTypeFilter === "contract" ? (contracts as any[]).map((c: any) => ({ value: String(c.id), label: c.contractNumber })) :
     entityTypeFilter === "unit" ? (units as any[]).map((u: any) => ({ value: String(u.id), label: u.unitNumber })) : [];
   const filteredDocs = useMemo(() => (docs as any[]).filter((d: any) => {
+    if(contextId!==null)return d.entityType==="tenant"&&d.entityId===contextId;
     if (fSearch && !String(d.name ?? "").toLowerCase().includes(fSearch.toLowerCase()) && !String(d.notes ?? "").toLowerCase().includes(fSearch.toLowerCase())) return false;
     if (fFileType !== "all" && d.fileType !== fFileType) return false;
     const day = String(d.createdAt ?? "").slice(0, 10);
@@ -70,7 +76,7 @@ export default function Documents() {
     if (fTo && day > fTo) return false;
     if (fEntity !== "all" && String(d.entityId ?? "") !== fEntity) return false;
     return true;
-  }), [docs, fSearch, fFileType, fFrom, fTo, fEntity]);
+  }), [docs, fSearch, fFileType, fFrom, fTo, fEntity, contextId]);
 
   const entityOptions =
     form.entityType === "tenant" ? (tenants as any[]) :
@@ -94,6 +100,7 @@ export default function Documents() {
 
   const handleSave = async () => {
     if (!canWrite) return;
+    if(!validScope(form.entityType==="tenant"?form.entityId:""))return;
     try {
       await create.mutateAsync({
         data: {
@@ -137,6 +144,7 @@ export default function Documents() {
 
   return (
     <div className="space-y-6">
+      {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/documents"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">المستندات</h1>
@@ -146,12 +154,12 @@ export default function Documents() {
           exportSpec={{ filename: "documents", headers: ["الاسم","النوع","المرتبط بـ","نوع الملف","التاريخ","ملاحظات"],
             getRows: () => filteredDocs.map((d: any) => [d.name, d.entityType, d.entityName ?? "", d.fileType, d.createdAt, d.notes ?? ""]) }}
         />
-        <PermissionButton onClick={() => { setForm({ ...emptyForm }); setFileLabel(""); setOpen(true); }} className="flex items-center gap-2">
+        <PermissionButton onClick={() => { setForm({ ...emptyForm, entityType:contextId!==null?"tenant":"general", entityId:contextId===null?"":String(contextId) }); setFileLabel(""); setOpen(true); }} className="flex items-center gap-2">
           <Plus size={16} />إضافة مستند
         </PermissionButton>
       </div>
 
-      <div className="flex gap-2 flex-wrap">
+      {contextId===null&&<><div className="flex gap-2 flex-wrap">
         {["all", ...Object.keys(entityTypeLabels)].map(t => (
           <Button key={t} variant={entityTypeFilter === t ? "default" : "outline"} size="sm" onClick={() => setEntityTypeFilter(t)}>
             {t === "all" ? "الكل" : entityTypeLabels[t]}
@@ -179,7 +187,7 @@ export default function Documents() {
         ]}
         onReset={resetFilters}
         resultCount={filteredDocs.length}
-      />
+      /></>}
 
       <Card>
         <CardContent className="p-0">
@@ -240,7 +248,7 @@ export default function Documents() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <Label>نوع الكيان</Label>
-                <Select value={form.entityType} onValueChange={v => setForm(f => ({ ...f, entityType: v, entityId: "" }))}>
+                <Select disabled={contextId!==null} value={form.entityType} onValueChange={v => setForm(f => ({ ...f, entityType: v, entityId: "" }))}>
                   <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>{Object.entries(entityTypeLabels).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
                 </Select>
@@ -256,7 +264,7 @@ export default function Documents() {
             {form.entityType !== "general" && (
               <div>
                 <Label>الكيان المرتبط</Label>
-                <Select value={form.entityId} onValueChange={v => setForm(f => ({ ...f, entityId: v }))}>
+                <Select disabled={contextId!==null} value={form.entityId} onValueChange={v => setForm(f => ({ ...f, entityId: v }))}>
                   <SelectTrigger className="mt-1"><SelectValue placeholder="اختر..." /></SelectTrigger>
                   <SelectContent>{entityOptions.map((e: any) => <SelectItem key={e.id} value={String(e.id)}>{getEntityLabel(e)}</SelectItem>)}</SelectContent>
                 </Select>

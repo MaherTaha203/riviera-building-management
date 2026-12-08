@@ -1,3 +1,5 @@
+import { TenantContextBanner } from "@/components/TenantContextBanner";
+import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useMemo, useState } from "react";
@@ -39,11 +41,14 @@ const typeLabels: Record<string, string> = { incoming: "وارد", outgoing: "ص
 const emptyForm = { chequeNumber: "", type: "incoming", amount: "", currency: "ILS", exchangeRate: "1", bankName: "", chequeDate: new Date().toISOString().split("T")[0], dueDate: new Date().toISOString().split("T")[0], drawerName: "", tenantId: "", bankAccountId: "", notes: "" };
 
 export default function Cheques() {
+  const contextId=useTenantContext();
+  const validScope=useTenantScopeGuard(contextId);
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setLegacyOpen(false);},[contextId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); setLegacyOpen(false); } }, [canWrite]);
   // Type tab (وارد/صادر) drives the query and persists on its own slot.
   const [typeView, setTypeView] = usePersistedView("cheques", "type", { type: "all" });
-  const typeFilter = typeView.type;
+  const typeFilter = contextId!==null?"all":typeView.type;
   const setTypeFilter = (v: string) => setTypeView({ type: v });
   const { data: cheques = [], isLoading, isError, isFetching } = useListCheques(typeFilter !== "all" ? { type: typeFilter as any } : undefined);
   const { data: tenants = [] } = useListTenants();
@@ -91,18 +96,20 @@ export default function Cheques() {
   const { from: fFrom, to: fTo, status: fStatus, bank: fBank } = view;
   const banks = useMemo(() => [...new Set((cheques as any[]).map((c: any) => c.bankName).filter(Boolean))].sort(), [cheques]);
   const filtered = useMemo(() => (cheques as any[]).filter((c: any) => {
+    if(contextId!==null)return c.tenantId===contextId;
     if (fFrom && c.dueDate < fFrom) return false;
     if (fTo && c.dueDate > fTo) return false;
     if (fStatus !== "all" && c.status !== fStatus) return false;
     if (fBank !== "all" && c.bankName !== fBank) return false;
     return true;
-  }), [cheques, fFrom, fTo, fStatus, fBank]);
+  }), [cheques, fFrom, fTo, fStatus, fBank, contextId]);
 
   const rateForCurrency = (cur: string) => cur === "USD" ? Number(rates?.usdToILS ?? 3.7) : cur === "JOD" ? Number(rates?.jodToILS ?? 5.22) : 1;
   const amountILS = Number(form.amount) * Number(form.exchangeRate);
 
   const handleSave = async () => {
     if (!canWrite) return;
+    if(!validScope(form.tenantId))return;
     if (!validate({
       chequeNumber: !form.chequeNumber.trim() ? "رقم الشيك مطلوب" : "",
       drawerName: !form.drawerName.trim() ? "اسم المسحوب عليه مطلوب" : "",
@@ -214,6 +221,7 @@ export default function Cheques() {
 
   return (
     <div className="space-y-6">
+      {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/cheques"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h1 className="text-2xl font-extrabold tracking-tight">الشيكات</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الشيكات الواردة والصادرة</p></div>
         <div className="flex items-center gap-2">
@@ -222,14 +230,14 @@ export default function Cheques() {
             exportSpec={{ filename: "cheques", headers: ["رقم الشيك","النوع","الساحب","البنك","تاريخ الاستحقاق","المبلغ (شيكل)","الحالة"],
               getRows: () => filtered.map((c: any) => [c.chequeNumber, c.type, c.drawerName, c.bankName, c.dueDate, Number(c.amountILS), c.status]) }}
           />
-          <PermissionButton variant="outline" onClick={() => setLegacyOpen(true)} className="flex items-center gap-2">
+          {contextId===null&&<PermissionButton variant="outline" onClick={() => setLegacyOpen(true)} className="flex items-center gap-2">
             <Link2 size={16} />ربط شيكات قديمة{legacyCount > 0 ? ` (${legacyCount})` : ""}
-          </PermissionButton>
-          <PermissionButton onClick={() => { setEditing(null); setEditingLinked(false); setForm({ ...emptyForm }); reset(); setOpen(true); }} className="flex items-center gap-2"><Plus size={16} />إضافة شيك</PermissionButton>
+          </PermissionButton>}
+          <PermissionButton onClick={() => { setEditing(null); setEditingLinked(false); setForm({ ...emptyForm, tenantId:contextId===null?"":String(contextId), drawerName:tenants.find(t=>t.id===contextId)?.name??"" }); reset(); setOpen(true); }} className="flex items-center gap-2"><Plus size={16} />إضافة شيك</PermissionButton>
         </div>
       </div>
 
-      <div className="flex gap-2">
+      {contextId===null&&<><div className="flex gap-2">
         {["all", "incoming", "outgoing"].map(t => (
           <Button key={t} variant={typeFilter === t ? "default" : "outline"} size="sm" onClick={() => setTypeFilter(t)}>
             {t === "all" ? "الكل" : typeLabels[t]}
@@ -247,7 +255,7 @@ export default function Cheques() {
         ]}
         onReset={resetFilters}
         resultCount={filtered.length}
-      />
+      /></>}
 
       <Card>
         <CardContent className="p-0">
@@ -346,7 +354,7 @@ export default function Cheques() {
               <Label>المستأجر (إن وجد)</Label>
               <SearchableSelect
                 className="mt-1"
-                disabled={editingLinked}
+                disabled={editingLinked||contextId!==null}
                 value={form.tenantId}
                 onChange={v => setForm(f => ({ ...f, tenantId: v }))}
                 options={(tenants as any[]).map((t: any) => ({ value: String(t.id), label: t.name }))}
