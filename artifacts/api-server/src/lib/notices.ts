@@ -7,7 +7,7 @@
 // Nothing here writes. Powers the arrears / notices dashboard and the header
 // bell, which are now one source instead of two that disagreed.
 // ---------------------------------------------------------------------------
-import { db, contractsTable, tenantsTable, unitsTable, rentChargesTable, contractPaymentPlansTable } from "@workspace/db";
+import { db, contractsTable, tenantsTable, unitsTable, rentChargesTable, contractPaymentPlansTable, chargeAdjustmentsTable } from "@workspace/db";
 import { and, asc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { agingReport } from "./reports";
 import { contractChargeSchedule, approvedPaymentSchedule } from "./receivables";
@@ -173,7 +173,8 @@ export async function computeNotices(exec: Exec = db, opts: { asOf?: string; exp
       contractId: rentChargesTable.contractId,
       periodStart: rentChargesTable.periodStart,
       paymentInstallmentId: rentChargesTable.paymentInstallmentId,
-      amountILS: rentChargesTable.amountILS,
+      // Compare original accrual to schedule, not the approved net adjustment.
+      amountILS: sql<string>`(${rentChargesTable.amountILS} - coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a where a.charge_id="rent_charges"."id"),0))`,
     })
     .from(rentChargesTable)
     .where(and(ne(rentChargesTable.status, "cancelled"), eq(rentChargesTable.kind, "rent")));

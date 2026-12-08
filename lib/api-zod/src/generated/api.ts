@@ -55,6 +55,8 @@ export const GetDashboardSummaryResponse = zod.object({
   "totalBankBalanceILS": zod.number().optional(),
   "pendingCheques": zod.number().optional(),
   "activeContractTotalILS": zod.number().optional(),
+  "activeContractAdjustmentsILS": zod.number().optional(),
+  "activeContractNetTotalILS": zod.number().optional(),
   "pendingChequesTotalILS": zod.number().optional(),
   "pendingIncomingChequesILS": zod.number().optional(),
   "pendingOutgoingChequesILS": zod.number().optional(),

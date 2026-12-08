@@ -34,6 +34,9 @@ jobs:
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 
+      - name: Exact-cent financial adjustment domain tests
+        run: node --experimental-strip-types scripts/test-contract-adjustments.mjs
+
       - name: Effective voucher correction projection
         run: node --experimental-strip-types scripts/test-effective-voucher-movements.mjs
 

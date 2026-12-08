@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, contractsTable, tenantsTable, unitsTable, contractPaymentPlansTable } from "@workspace/db";
+import { db, contractsTable, tenantsTable, unitsTable, contractPaymentPlansTable, chargeAdjustmentsTable, rentChargesTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -190,7 +190,8 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
     const [approved] = await tx.select({id:contractPaymentPlansTable.id}).from(contractPaymentPlansTable).where(and(
       eq(contractPaymentPlansTable.contractId,id),eq(contractPaymentPlansTable.status,"approved"),
     ));
-    if (approved) {
+    const [adjusted] = await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).innerJoin(rentChargesTable,eq(rentChargesTable.id,chargeAdjustmentsTable.chargeId)).where(eq(rentChargesTable.contractId,id)).limit(1);
+    if (approved || adjusted) {
       // Keep the recognition basis fixed until a dedicated, audited adjustment
       // procedure can revise the schedule. Allow notes/status/attachments.
       const frozen = ["startDate","endDate","rentAmount","currency","exchangeRate","rentAmountILS","paymentFrequency","rentBasis","paymentCount"] as const;
@@ -200,7 +201,7 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
         const actual = current[field];
         const numeric = ["rentAmount","exchangeRate","rentAmountILS","paymentCount"].includes(field);
         if (proposed == null ? actual != null : actual == null || (numeric ? Number(proposed)!==Number(actual) : String(proposed)!==String(actual))) {
-          throw Object.assign(new Error("للعقد جدول دفعات معتمد؛ استخدم إجراء التعديل المالي أو إعادة الجدولة"),{status:409,expose:true});
+          throw Object.assign(new Error("للعقد جدول معتمد أو تعديلات مالية موثقة؛ استخدم إجراء التعديل المالي أو إعادة الجدولة"),{status:409,expose:true});
         }
       }
     }

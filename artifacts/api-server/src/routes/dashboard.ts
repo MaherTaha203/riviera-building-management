@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable } from "@workspace/db";
+import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable, chargeAdjustmentsTable, rentChargesTable } from "@workspace/db";
 import { desc, and, eq, lte } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
@@ -29,6 +29,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     db.select({ count: sql<number>`count(*)` }).from(tenantsTable),
     db.select({
       startDate: contractsTable.startDate,
+      adjustmentsILS: sql<string>`coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a join ${rentChargesTable} c on c.id=a.charge_id where c.contract_id="contracts"."id" and c.kind='rent' and c.status<>'cancelled'),0)`,
       endDate: contractsTable.endDate,
       rentAmountILS: contractsTable.rentAmountILS,
       rentBasis: contractsTable.rentBasis,
@@ -78,6 +79,8 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
   const totalBankBalance = [...bankBalances.values()].reduce((s, v) => s + v, 0);
   // Full contractual value, independent of charge generation and collections.
   const activeContractTotalILS = contracts.reduce((sum, c) => sum + contractChargeSchedule(c, c.endDate).reduce((cents, p) => cents + Math.round(p.amountILS * 100), 0), 0) / 100;
+  const activeContractAdjustmentsILS = contracts.reduce((sum,c)=>sum+Math.round(Number(c.adjustmentsILS)*100),0)/100;
+  const activeContractNetTotalILS = Math.round((activeContractTotalILS+activeContractAdjustmentsILS)*100)/100;
   const pendingIncomingChequesILS = Number(cheques[0]?.incoming ?? 0);
   const pendingOutgoingChequesILS = Number(cheques[0]?.outgoing ?? 0);
   const pendingChequesTotalILS = Math.round((pendingIncomingChequesILS + pendingOutgoingChequesILS) * 100) / 100;
@@ -100,6 +103,8 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     activeContracts: contracts.length,
     expiringContractsSoon: contracts.filter(c => c.endDate <= thirtyDaysFromNow).length,
     activeContractTotalILS,
+    activeContractAdjustmentsILS,
+    activeContractNetTotalILS,
     pendingIncomingChequesILS,
     pendingOutgoingChequesILS,
     pendingChequesTotalILS,

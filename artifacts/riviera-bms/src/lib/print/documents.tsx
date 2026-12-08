@@ -207,6 +207,7 @@ const txTypeLabels: Record<string, { label: string; cls: string }> = {
   // A rent charge is the accrual that makes the rent a debt on the tenant; it
   // carries no voucher number, so splitDesc leaves that column empty.
   rent_charge: { label: "استحقاق", cls: "t-neg" },
+  charge_adjustment: { label: "تعديل مالي", cls: "" },
 };
 
 // The statement description is stored as "<voucherNumber> - <name>"; split it
@@ -242,6 +243,7 @@ export function AccountStatementDoc({ statement, from, to, contracts = [] }: { s
           { label: "العدد", render: c => contractDisplay(c).count ?? "—" },
           { label: "المعادل السنوي (₪)", render: c => contractDisplay(c).annual == null ? "—" : fmtMoney(contractDisplay(c).annual!, "ILS") },
           { label: "إجمالي العقد (₪)", render: c => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total!, "ILS") },
+          { label: "الصافي بعد التعديلات (₪)", render: c => c.netContractTotalILS==null?(contractDisplay(c).total==null?"—":fmtMoney(contractDisplay(c).total!,"ILS")):fmtMoney(c.netContractTotalILS,"ILS") },
         ]}/>
       </>}
       <div className="print-bar"><span className="t">الرصيد الافتتاحي</span><span className="v ltr-nums">{fmtMoney(statement?.openingBalance, "ILS")}</span></div>
@@ -258,7 +260,7 @@ export function AccountStatementDoc({ statement, from, to, contracts = [] }: { s
             <th>رقم السند</th>
             <th>البيان</th>
             <th className="r">{isReceivable ? "مدين (استحقاق)" : "مدين"}</th>
-            <th className="r">{isReceivable ? "دائن (سداد)" : "دائن"}</th>
+            <th className="r">{isReceivable ? "دائن (سداد أو خصم)" : "دائن"}</th>
             <th className="r col-bal">{isReceivable ? "الرصيد المستحق" : "الرصيد الجاري"}</th>
           </tr>
         </thead>

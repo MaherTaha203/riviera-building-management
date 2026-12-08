@@ -1677,6 +1677,10 @@ components:
           type: integer
         activeContractTotalILS:
           type: number
+        activeContractAdjustmentsILS:
+          type: number
+        activeContractNetTotalILS:
+          type: number
         pendingChequesTotalILS:
           type: number
         pendingIncomingChequesILS:

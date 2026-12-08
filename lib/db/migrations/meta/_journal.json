@@ -92,6 +92,13 @@
       "when": 1796666400000,
       "tag": "0012_contract_payment_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796666400001,
+      "tag": "0013_charge_adjustments",
+      "breakpoints": true
     }
   ]
 }
