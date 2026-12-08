@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState, useEffect } from "react";
 import { invalidateFinancial, invalidateApiPaths } from "@/lib/invalidate";
 import { useGetSettings, useUpdateSettings, useGetExchangeRates, useUpdateExchangeRates, useListUsers, useCreateUser, useUpdateUser, useDeleteUser } from "@workspace/api-client-react";
@@ -16,6 +18,8 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyUserForm = { username: "", name: "", password: "", role: "viewer" };
 
 export default function Settings() {
+  const { canWrite, canManageUsers, user } = usePermissions();
+  usePermissionEffect(() => { if (!canManageUsers) { setUserOpen(false); } }, [canManageUsers]);
   const { data: settings } = useGetSettings();
   const { data: rates } = useGetExchangeRates();
   const { data: users = [] } = useListUsers();
@@ -51,6 +55,7 @@ export default function Settings() {
   }, [rates]);
 
   const saveSettings = async () => {
+    if (!canWrite) return;
     try {
       await updateSettings.mutateAsync({ data: settingsForm as any });
       await Promise.all([invalidateApiPaths(qc, ["/api/settings"]), invalidateFinancial(qc)]);
@@ -59,6 +64,7 @@ export default function Settings() {
   };
 
   const saveRates = async () => {
+    if (!canWrite) return;
     try {
       await updateRates.mutateAsync({ data: { usdToILS: Number(ratesForm.usdToILS), jodToILS: Number(ratesForm.jodToILS) } });
       await Promise.all([invalidateApiPaths(qc, ["/api/settings/exchange-rates", "/api/audit-log"]), invalidateFinancial(qc)]);
@@ -74,6 +80,7 @@ export default function Settings() {
   };
 
   const saveUser = async () => {
+    if (!canManageUsers) return;
     try {
       if (editingUser) {
         const payload: any = { name: userForm.name, role: userForm.role };
@@ -90,6 +97,7 @@ export default function Settings() {
   };
 
   const deleteUserHandler = async (id: number) => {
+    if (!canManageUsers) return;
     if (!confirm("هل أنت متأكد من حذف هذا المستخدم؟")) return;
     try {
       await deleteUser.mutateAsync({ id });
@@ -109,20 +117,20 @@ export default function Settings() {
         <CardHeader><CardTitle>بيانات العمارة</CardTitle></CardHeader>
         <CardContent>
           <div className="grid gap-2.5 md:grid-cols-2">
-            <div><Label htmlFor="settings-buildingName">اسم العمارة</Label><Input id="settings-buildingName" value={settingsForm.buildingName} onChange={e => setSettingsForm(f => ({ ...f, buildingName: e.target.value }))} className="mt-1" /></div>
-            <div><Label htmlFor="settings-buildingAddress">العنوان</Label><Input id="settings-buildingAddress" value={settingsForm.buildingAddress} onChange={e => setSettingsForm(f => ({ ...f, buildingAddress: e.target.value }))} className="mt-1" /></div>
-            <div><Label htmlFor="settings-phone">رقم الهاتف</Label><Input id="settings-phone" value={settingsForm.phone} onChange={e => setSettingsForm(f => ({ ...f, phone: e.target.value }))} className="mt-1 ltr-nums" /></div>
-            <div><Label htmlFor="settings-email">البريد الإلكتروني</Label><Input id="settings-email" value={settingsForm.email} onChange={e => setSettingsForm(f => ({ ...f, email: e.target.value }))} className="mt-1" /></div>
-            <div><Label htmlFor="settings-taxNumber">الرقم الضريبي</Label><Input id="settings-taxNumber" value={settingsForm.taxNumber} onChange={e => setSettingsForm(f => ({ ...f, taxNumber: e.target.value }))} className="mt-1 ltr-nums" /></div>
+            <div><Label htmlFor="settings-buildingName">اسم العمارة</Label><Input id="settings-buildingName" disabled={!canWrite} value={settingsForm.buildingName} onChange={e => setSettingsForm(f => ({ ...f, buildingName: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="settings-buildingAddress">العنوان</Label><Input id="settings-buildingAddress" disabled={!canWrite} value={settingsForm.buildingAddress} onChange={e => setSettingsForm(f => ({ ...f, buildingAddress: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="settings-phone">رقم الهاتف</Label><Input id="settings-phone" disabled={!canWrite} value={settingsForm.phone} onChange={e => setSettingsForm(f => ({ ...f, phone: e.target.value }))} className="mt-1 ltr-nums" /></div>
+            <div><Label htmlFor="settings-email">البريد الإلكتروني</Label><Input id="settings-email" disabled={!canWrite} value={settingsForm.email} onChange={e => setSettingsForm(f => ({ ...f, email: e.target.value }))} className="mt-1" /></div>
+            <div><Label htmlFor="settings-taxNumber">الرقم الضريبي</Label><Input id="settings-taxNumber" disabled={!canWrite} value={settingsForm.taxNumber} onChange={e => setSettingsForm(f => ({ ...f, taxNumber: e.target.value }))} className="mt-1 ltr-nums" /></div>
             <div>
               <Label>العملة الافتراضية</Label>
-              <Select value={settingsForm.defaultCurrency} onValueChange={v => setSettingsForm(f => ({ ...f, defaultCurrency: v }))}>
+              <Select disabled={!canWrite} value={settingsForm.defaultCurrency} onValueChange={v => setSettingsForm(f => ({ ...f, defaultCurrency: v }))}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="ILS">₪ ILS</SelectItem><SelectItem value="USD">$ USD</SelectItem><SelectItem value="JOD">JD JOD</SelectItem></SelectContent>
               </Select>
             </div>
           </div>
-          <Button onClick={saveSettings} className="mt-4" disabled={updateSettings.isPending}>{updateSettings.isPending ? "جارٍ الحفظ…" : "حفظ الإعدادات"}</Button>
+          <PermissionButton onClick={saveSettings} className="mt-4" disabled={updateSettings.isPending}>{updateSettings.isPending ? "جارٍ الحفظ…" : "حفظ الإعدادات"}</PermissionButton>
         </CardContent>
       </Card>
 
@@ -135,10 +143,10 @@ export default function Settings() {
             احتياطي يظهر فقط عند تعذّر الجلب التلقائي.
           </p>
           <div className="grid gap-2.5 md:grid-cols-2 max-w-md">
-            <div><Label htmlFor="settings-usdToILS">دولار أمريكي → شيقل</Label><Input id="settings-usdToILS" type="number" step="0.001" value={ratesForm.usdToILS} onChange={e => setRatesForm(f => ({ ...f, usdToILS: e.target.value }))} className="mt-1 ltr-nums" /></div>
-            <div><Label htmlFor="settings-jodToILS">دينار أردني → شيقل</Label><Input id="settings-jodToILS" type="number" step="0.001" value={ratesForm.jodToILS} onChange={e => setRatesForm(f => ({ ...f, jodToILS: e.target.value }))} className="mt-1 ltr-nums" /></div>
+            <div><Label htmlFor="settings-usdToILS">دولار أمريكي → شيقل</Label><Input id="settings-usdToILS" disabled={!canWrite} type="number" step="0.001" value={ratesForm.usdToILS} onChange={e => setRatesForm(f => ({ ...f, usdToILS: e.target.value }))} className="mt-1 ltr-nums" /></div>
+            <div><Label htmlFor="settings-jodToILS">دينار أردني → شيقل</Label><Input id="settings-jodToILS" disabled={!canWrite} type="number" step="0.001" value={ratesForm.jodToILS} onChange={e => setRatesForm(f => ({ ...f, jodToILS: e.target.value }))} className="mt-1 ltr-nums" /></div>
           </div>
-          <Button onClick={saveRates} className="mt-4" disabled={updateRates.isPending}>{updateRates.isPending ? "جارٍ التحديث…" : "تحديث الأسعار"}</Button>
+          <PermissionButton onClick={saveRates} className="mt-4" disabled={updateRates.isPending}>{updateRates.isPending ? "جارٍ التحديث…" : "تحديث الأسعار"}</PermissionButton>
         </CardContent>
       </Card>
 
@@ -146,7 +154,7 @@ export default function Settings() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>المستخدمون</CardTitle>
-          <Button size="sm" onClick={openNewUser} className="flex items-center gap-1"><Plus size={14} />إضافة مستخدم</Button>
+          <PermissionButton permission="users" size="sm" onClick={openNewUser} className="flex items-center gap-1"><Plus size={14} />إضافة مستخدم</PermissionButton>
         </CardHeader>
         <CardContent className="p-0">
           <Table>
@@ -166,8 +174,8 @@ export default function Settings() {
                   <TableCell><Badge variant={u.role === "admin" ? "default" : u.role === "manager" ? "secondary" : "outline"}>{roleLabels[u.role] ?? u.role}</Badge></TableCell>
                   <TableCell>
                     <div className="flex gap-1">
-                      <Button size="sm" variant="ghost" onClick={() => openEditUser(u)}><Pencil size={14} /></Button>
-                      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => deleteUserHandler(u.id)}><Trash2 size={14} /></Button>
+                      <PermissionButton permission="users" size="sm" variant="ghost" onClick={() => openEditUser(u)}><Pencil size={14} /></PermissionButton>
+                      <PermissionButton permission="users" disabled={u.id===user?.id} size="sm" variant="ghost" className="text-destructive" onClick={() => deleteUserHandler(u.id)}><Trash2 size={14} /></PermissionButton>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -177,7 +185,7 @@ export default function Settings() {
         </CardContent>
       </Card>
 
-      <Dialog open={userOpen} onOpenChange={setUserOpen}>
+      <Dialog open={canManageUsers && (userOpen)} onOpenChange={setUserOpen}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editingUser ? "تعديل مستخدم" : "إضافة مستخدم"}</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
@@ -193,7 +201,7 @@ export default function Settings() {
             </div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button onClick={saveUser} disabled={createUser.isPending || updateUser.isPending}>{createUser.isPending || updateUser.isPending ? "جارٍ التنفيذ…" : editingUser ? "حفظ" : "إضافة"}</Button>
+            <PermissionButton permission="users" onClick={saveUser} disabled={createUser.isPending || updateUser.isPending}>{createUser.isPending || updateUser.isPending ? "جارٍ التنفيذ…" : editingUser ? "حفظ" : "إضافة"}</PermissionButton>
             <Button variant="outline" onClick={() => setUserOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>

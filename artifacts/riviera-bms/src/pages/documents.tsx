@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { invalidateApiPaths } from "@/lib/invalidate";
 import { openStoredDocument } from "@/lib/safe-document";
 import { useMemo, useState, useRef } from "react";
@@ -32,6 +34,8 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export default function Documents() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); } }, [canWrite]);
   const { data: tenants = [] } = useListTenants();
   const { data: contracts = [] } = useListContracts();
   const { data: units = [] } = useListUnits();
@@ -89,6 +93,7 @@ export default function Documents() {
   };
 
   const handleSave = async () => {
+    if (!canWrite) return;
     try {
       await create.mutateAsync({
         data: {
@@ -112,6 +117,7 @@ export default function Documents() {
   };
 
   const handleDelete = async (id: number) => {
+    if (!canWrite) return;
     if (!confirm("هل أنت متأكد من حذف هذا المستند؟")) return;
     try {
       await del.mutateAsync({ id });
@@ -140,9 +146,9 @@ export default function Documents() {
           exportSpec={{ filename: "documents", headers: ["الاسم","النوع","المرتبط بـ","نوع الملف","التاريخ","ملاحظات"],
             getRows: () => filteredDocs.map((d: any) => [d.name, d.entityType, d.entityName ?? "", d.fileType, d.createdAt, d.notes ?? ""]) }}
         />
-        <Button onClick={() => { setForm({ ...emptyForm }); setFileLabel(""); setOpen(true); }} className="flex items-center gap-2">
+        <PermissionButton onClick={() => { setForm({ ...emptyForm }); setFileLabel(""); setOpen(true); }} className="flex items-center gap-2">
           <Plus size={16} />إضافة مستند
-        </Button>
+        </PermissionButton>
       </div>
 
       <div className="flex gap-2 flex-wrap">
@@ -209,9 +215,9 @@ export default function Documents() {
                           <Eye size={14} />
                         </Button>
                       )}
-                      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(d.id)}>
+                      <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(d.id)}>
                         <Trash2 size={14} />
-                      </Button>
+                      </PermissionButton>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -226,7 +232,7 @@ export default function Documents() {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[560px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle><FileBox className="inline ml-2" size={18} />إضافة مستند</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
@@ -272,7 +278,7 @@ export default function Documents() {
             <div><Label>ملاحظات</Label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button onClick={handleSave} disabled={create.isPending || !form.name}>{create.isPending ? "جارٍ التنفيذ…" : "إضافة"}</Button>
+            <PermissionButton onClick={handleSave} disabled={create.isPending || !form.name}>{create.isPending ? "جارٍ التنفيذ…" : "إضافة"}</PermissionButton>
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
