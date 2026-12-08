@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { ScrollText } from "lucide-react";
 import { formatAmount, formatDate } from "@/lib/format";
@@ -132,8 +132,8 @@ export default function AccountStatements() {
           <TableBody>{tenantContracts.map(c => <TableRow key={c.id}>
             <TableCell className="rv-center"><SourceLink path="/contracts" idKey="contractId" id={c.id}>{c.contractNumber}</SourceLink></TableCell><TableCell className="rv-center"><SourceLink path="/units" idKey="unitId" id={c.unitId}>{c.unitNumber}</SourceLink></TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
             <TableCell className="rv-money"><span className="ltr-nums">{paymentLabel(c, n => formatAmount(n, "ILS"))}</span></TableCell><TableCell className="rv-center">{contractDisplay(c).count ?? "—"}</TableCell>
-            <TableCell className="rv-money">{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
-            <TableCell className="rv-money">{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}{c.netContractTotalILS!=null&&<div className="text-xs">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>
+            <TableCell className="rv-money"><span className="ltr-nums">{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</span></TableCell>
+            <TableCell className="rv-money"><span className="ltr-nums">{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}</span>{c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{formatAmount(c.netContractTotalILS,"ILS")}</span></div>}</TableCell>
           </TableRow>)}{tenantContracts.length === 0 && <TableRow><TableCell colSpan={7} className="text-center p-4">لا توجد عقود في الفترة</TableCell></TableRow>}</TableBody></Table>}
         </CardContent>
       </Card>}
@@ -174,6 +174,12 @@ export default function AccountStatements() {
                   ))}
                   {entries.length === 0 && <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">لا توجد حركات</TableCell></TableRow>}
                 </TableBody>
+                <TableFooter><TableRow>
+                  <TableCell colSpan={3}>الإجماليات والرصيد الختامي</TableCell>
+                  <TableCell className="rv-money text-rose-600"><span className="ltr-nums">{formatAmount(Number(statement.totalDebit), "ILS")}</span></TableCell>
+                  <TableCell className="rv-money text-emerald-600"><span className="ltr-nums">{formatAmount(Number(statement.totalCredit), "ILS")}</span></TableCell>
+                  <TableCell className={`rv-money font-bold ${balanceTone(Number(statement.closingBalance))}`}><span className="ltr-nums">{formatAmount(Number(statement.closingBalance), "ILS")}</span></TableCell>
+                </TableRow></TableFooter>
               </Table>
             )}
           </CardContent>

@@ -27,7 +27,7 @@ export function ReportTable<T>({
     <table className="print-table">
       <thead>
         <tr>
-          <th style={{ width: "36px" }}>#</th>
+          <th className="c" style={{ width: "36px" }}>#</th>
           {columns.map((c, i) => (
             <th key={i} className={c.className}>{c.label}</th>
           ))}
@@ -39,7 +39,7 @@ export function ReportTable<T>({
         ) : (
           rows.map((row, ri) => (
             <tr key={ri}>
-              <td className="ltr-nums">{ri + 1}</td>
+              <td className="c ltr-nums">{ri + 1}</td>
               {columns.map((c, ci) => (
                 <td key={ci} className={c.className}>{c.render(row, ri)}</td>
               ))}
@@ -236,14 +236,14 @@ export function AccountStatementDoc({ statement, from, to, contracts = [] }: { s
       {tenantName && contracts.length > 0 && <>
         <div className="print-sec">العقود (بيانات تعاقدية وليست حركات مالية)</div>
         <ReportTable rows={contracts} columns={[
-          { label: "العقد", render: c => c.contractNumber },
-          { label: "الوحدة", render: c => c.unitNumber },
+          { label: "العقد", className: "c", render: c => c.contractNumber },
+          { label: "الوحدة", className: "c", render: c => c.unitNumber },
           { label: "الدورية", render: c => contractDisplay(c).frequency },
-          { label: "الدفعة (₪)", render: c => paymentLabel(c, n => fmtMoney(n, "ILS")) },
-          { label: "العدد", render: c => contractDisplay(c).count ?? "—" },
-          { label: "المعادل السنوي (₪)", render: c => contractDisplay(c).annual == null ? "—" : fmtMoney(contractDisplay(c).annual!, "ILS") },
-          { label: "إجمالي العقد (₪)", render: c => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total!, "ILS") },
-          { label: "الصافي بعد التعديلات (₪)", render: c => c.netContractTotalILS==null?(contractDisplay(c).total==null?"—":fmtMoney(contractDisplay(c).total!,"ILS")):fmtMoney(c.netContractTotalILS,"ILS") },
+          { label: "الدفعة (₪)", className: "r", render: c => paymentLabel(c, n => fmtMoney(n, "ILS")) },
+          { label: "العدد", className: "c", render: c => contractDisplay(c).count ?? "—" },
+          { label: "المعادل السنوي (₪)", className: "r", render: c => contractDisplay(c).annual == null ? "—" : fmtMoney(contractDisplay(c).annual!, "ILS") },
+          { label: "إجمالي العقد (₪)", className: "r", render: c => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total!, "ILS") },
+          { label: "الصافي بعد التعديلات (₪)", className: "r", render: c => c.netContractTotalILS==null?(contractDisplay(c).total==null?"—":fmtMoney(contractDisplay(c).total!,"ILS")):fmtMoney(c.netContractTotalILS,"ILS") },
         ]}/>
       </>}
       <div className="print-bar"><span className="t">الرصيد الافتتاحي</span><span className="v ltr-nums">{fmtMoney(statement?.openingBalance, "ILS")}</span></div>
@@ -255,9 +255,9 @@ export function AccountStatementDoc({ statement, from, to, contracts = [] }: { s
         </colgroup>
         <thead>
           <tr>
-            <th>التاريخ</th>
-            <th>نوع الحركة</th>
-            <th>رقم السند</th>
+            <th className="c">التاريخ</th>
+            <th className="c">نوع الحركة</th>
+            <th className="c">رقم السند</th>
             <th>البيان</th>
             <th className="r">{isReceivable ? "مدين (استحقاق)" : "مدين"}</th>
             <th className="r">{isReceivable ? "دائن (سداد أو خصم)" : "دائن"}</th>
@@ -272,9 +272,9 @@ export function AccountStatementDoc({ statement, from, to, contracts = [] }: { s
             const { vno, rest } = splitDesc(e.description);
             return (
               <tr key={i}>
-                <td className="ltr-nums">{fmtDate(e.date)}</td>
-                <td><span className={t.cls} style={{ fontWeight: 600 }}>{t.label}</span></td>
-                <td><span className="vno ltr-nums">{vno || "-"}</span></td>
+                <td className="c ltr-nums">{fmtDate(e.date)}</td>
+                <td className="c"><span className={t.cls} style={{ fontWeight: 600 }}>{t.label}</span></td>
+                <td className="c"><span className="vno ltr-nums">{vno || "-"}</span></td>
                 <td>{rest}</td>
                 <td className="r ltr-nums">{e.debit > 0 ? fmtNum(e.debit) : <span className="dash">—</span>}</td>
                 <td className="r ltr-nums">{e.credit > 0 ? fmtNum(e.credit) : <span className="dash">—</span>}</td>

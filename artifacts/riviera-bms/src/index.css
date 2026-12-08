@@ -271,12 +271,13 @@
 /* Preserve column geometry: direction belongs to numeric content, not the
    table cell itself. Explicit numeric/date alignment is semantic. */
 #root [data-rv-table] :is(th, td).ltr-nums {
-  direction: inherit;
-  unicode-bidi: normal;
+  direction: ltr;
+  unicode-bidi: isolate;
   white-space: nowrap;
   text-align: center;
 }
-#root [data-rv-table] :is(th, td).rv-money { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#root [data-rv-table] :is(th, td).rv-money { text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#root [data-rv-table] tfoot td { padding: .65rem .5rem; }
 #root [data-rv-table] :is(th, td).rv-center { text-align: center; white-space: nowrap; }
 #root thead th {
   background: hsl(var(--muted));
