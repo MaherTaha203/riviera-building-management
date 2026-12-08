@@ -77,7 +77,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
   // one number a landlord opens this screen for. Both figures come from the
   // aging report via computeNotices, the same source the arrears page and the
   // bell use, so the headline can never disagree with the page it links to.
-  const [notices, flow, future] = await Promise.all([
+  const [notices, flow, future, dueRent] = await Promise.all([
     computeNotices(db, { expiryHorizonDays: 60 }),
     db.select({
       currentReceipts: received(sql`${m.txnDate} >= ${firstOfMonth}`),
@@ -89,6 +89,10 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
       next7: sql<string>`coalesce(sum(${rentChargesTable.amountILS}-${rentChargesTable.allocatedILS}) filter (where ${rentChargesTable.dueDate} <= ${dayAhead(7)}),0)`,
       next30: sql<string>`coalesce(sum(${rentChargesTable.amountILS}-${rentChargesTable.allocatedILS}),0)`,
     }).from(rentChargesTable).where(and(ne(rentChargesTable.status,'cancelled'),eq(rentChargesTable.kind,'rent'),sql`${rentChargesTable.amountILS}>${rentChargesTable.allocatedILS}`,sql`${rentChargesTable.dueDate}>${asOf}`,lte(rentChargesTable.dueDate,dayAhead(30)))),
+    db.select({
+      due: sql<string>`coalesce(sum(${rentChargesTable.amountILS}),0)`,
+      paid: sql<string>`coalesce(sum(${rentChargesTable.allocatedILS}),0)`,
+    }).from(rentChargesTable).where(and(ne(rentChargesTable.status,"cancelled"),eq(rentChargesTable.kind,"rent"),lte(rentChargesTable.dueDate,asOf))),
   ]);
   const unaccruedILS = Math.round(notices.contractsMissingCharges.reduce((s, c) => s + c.missingILS, 0) * 100) / 100;
   const overAccruedILS = Math.round(notices.contractsOverAccrued.reduce((s, c) => s + c.excessILS, 0) * 100) / 100;
@@ -104,6 +108,8 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     expiringContractsNext60: notices.expiringContracts.length,
     expiredActiveContracts: contracts.filter(c=>c.endDate<asOf).length,
     asOf, ledgerFlowAvailable: true,
+    dueRentILS: Number(dueRent[0]?.due ?? 0),
+    allocatedDueRentILS: Number(dueRent[0]?.paid ?? 0),
     previousMonthReceiptsILS: Number(flow[0]?.previousReceipts ?? 0),
     previousMonthPaymentsILS: Number(flow[0]?.previousPayments ?? 0),
     dueNext7ILS: Number(future[0]?.next7 ?? 0),

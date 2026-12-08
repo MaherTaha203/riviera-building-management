@@ -73,7 +73,9 @@ export const GetDashboardSummaryResponse = zod.object({
   "currentReceivableILS": zod.number().optional(),
   "overdueTenantsCount": zod.number().optional(),
   "expiringContractsNext60": zod.number().optional(),
-  "expiredActiveContracts": zod.number().optional()
+  "expiredActiveContracts": zod.number().optional(),
+  "dueRentILS": zod.number().optional(),
+  "allocatedDueRentILS": zod.number().optional()
 })
 
 

@@ -38,4 +38,6 @@ export interface DashboardSummary {
   overdueTenantsCount?: number;
   expiringContractsNext60?: number;
   expiredActiveContracts?: number;
+  dueRentILS?: number;
+  allocatedDueRentILS?: number;
 }

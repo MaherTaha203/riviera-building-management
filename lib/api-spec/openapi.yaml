@@ -1784,6 +1784,10 @@ components:
           type: integer
         expiredActiveContracts:
           type: integer
+        dueRentILS:
+          type: number
+        allocatedDueRentILS:
+          type: number
 
     ActivityItem:
       type: object
