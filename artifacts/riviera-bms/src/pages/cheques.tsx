@@ -368,7 +368,7 @@ export default function Cheques() {
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>هل أنت متأكد من حذف هذا الشيك؟ إن كان محصّلاً فسيُعكَس أثره على رصيد البنك تلقائياً. لا يمكن التراجع عن هذا الإجراء.</AlertDialogDescription>
+            <AlertDialogDescription>لا يمكن حذف شيك مرتبط بسند مباشرة. يُعكس أثر الشيك المستقل عند السماح بالحذف؛ وتظل حماية الفترات سارية.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
             <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>

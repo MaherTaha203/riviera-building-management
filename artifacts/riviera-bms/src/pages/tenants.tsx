@@ -236,7 +236,7 @@ export default function Tenants() {
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>هل أنت متأكد من حذف هذا المستأجر؟ سيتم حذف جميع البيانات المرتبطة به.</AlertDialogDescription>
+            <AlertDialogDescription>سيُحذف سجل المستأجر فقط إذا لم تكن له عقود أو سندات قبض أو شيكات مرتبطة. لن تُحذف بيانات مالية مرتبطة تلقائياً.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
             <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>

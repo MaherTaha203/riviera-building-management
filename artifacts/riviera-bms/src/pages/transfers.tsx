@@ -149,7 +149,7 @@ export default function Transfers() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>حذف التحويل</AlertDialogTitle>
-            <AlertDialogDescription>سيُعكس أثر التحويل على أرصدة الحسابات. لا يمكن التراجع.</AlertDialogDescription>
+            <AlertDialogDescription>سيُعكس أثر التحويل على الحسابين، دون إنشاء إيراد أو مصروف. يخضع الإلغاء لحماية الفترات المحاسبية.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>تراجع</AlertDialogCancel>
