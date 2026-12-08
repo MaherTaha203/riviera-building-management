@@ -62,6 +62,7 @@ async function statement(
     description: string;
     referenceType: string;
     referenceId: number;
+    chargeId?: number;
     chequeStatus: string | null;
   };
   const rows: RowEntry[] = [];
@@ -137,7 +138,7 @@ async function statement(
       const delta=Number(event.deltaILS);
       rows.push({date:event.effectiveDate,credit:Math.max(0,-delta),debit:Math.max(0,delta),
         description:(delta<0?"خصم مالي":"إضافة مالية")+(kind==="late_fee"?" — رسوم تأخير":" — إيجار")+" — "+event.reason,
-        referenceType:"charge_adjustment",referenceId:event.id,chequeStatus:null});
+        referenceType:"charge_adjustment",referenceId:event.id,chargeId:event.chargeId,chequeStatus:null});
     }
   }
 

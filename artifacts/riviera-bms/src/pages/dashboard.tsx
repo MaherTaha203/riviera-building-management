@@ -277,8 +277,8 @@ export default function Dashboard() {
                   ) : latestReceipts.length === 0 ? (
                     <TableRow><TableCell colSpan={5} className="text-center py-8 text-muted-foreground">لا توجد سندات</TableCell></TableRow>
                   ) : latestReceipts.map((v: any) => (
-                    <TableRow key={v.id} className="cursor-pointer" onClick={() => navigate("/receipt-vouchers")}>
-                      <TableCell className="font-mono text-sm ltr-nums">{v.voucherNumber}</TableCell>
+                    <TableRow key={v.id} className="cursor-pointer" onClick={() => navigate("/receipt-vouchers?voucherId="+v.id)}>
+                      <TableCell className="font-mono text-sm ltr-nums"><button className="text-primary hover:underline" onClick={e=>{e.stopPropagation();navigate("/receipt-vouchers?voucherId="+v.id);}}>{v.voucherNumber}</button></TableCell>
                       <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                       <TableCell>{v.payerName}</TableCell>
                       <TableCell className="text-left font-medium ltr-nums">{formatAmount(Number(v.amountILS), "ILS")}</TableCell>

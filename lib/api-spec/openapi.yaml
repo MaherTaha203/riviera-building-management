@@ -2647,6 +2647,8 @@ components:
           type: string
         referenceId:
           type: integer
+        chargeId:
+          type: integer
         chequeStatus:
           type: ["string", "null"]
           enum: [pending, deposited, cleared, bounced, cancelled, null]

@@ -1200,6 +1200,7 @@ export interface AccountStatementEntry {
   balance: number;
   referenceType: string;
   referenceId: number;
+  chargeId?: number;
   /**
      * Set only for a cheque-method voucher: its linked cheque's status. While not "cleared" this entry's debit/credit is zeroed (shown pending — "قيد التحصيل" / "قيد الصرف" — the balance stays open).
      * @nullable

@@ -73,19 +73,19 @@ function GlobalSearch() {
       }
     };
     take(tenants as any[], (t: any) =>
-      matches(query, t.name, t.phone, t.idNumber) ? { group: "المستأجرون", icon: Users, path: "/tenants", title: t.name, subtitle: t.phone ?? "", key: `t${t.id}` } : null);
+      matches(query, t.name, t.phone, t.idNumber) ? { group: "المستأجرون", icon: Users, path: "/tenants?tenantId="+t.id, title: t.name, subtitle: t.phone ?? "", key: `t${t.id}` } : null);
     take(units as any[], (u: any) =>
-      matches(query, u.unitNumber, u.floor, u.type) ? { group: "الوحدات", icon: Home, path: "/units", title: `وحدة ${u.unitNumber}`, subtitle: u.status === "occupied" ? "مؤجرة" : "شاغرة", key: `u${u.id}` } : null);
+      matches(query, u.unitNumber, u.floor, u.type) ? { group: "الوحدات", icon: Home, path: "/units?unitId="+u.id, title: `وحدة ${u.unitNumber}`, subtitle: u.status === "occupied" ? "مؤجرة" : "شاغرة", key: `u${u.id}` } : null);
     take(contracts as any[], (c: any) =>
-      matches(query, c.contractNumber, c.tenantName, c.unitNumber) ? { group: "العقود", icon: FileText, path: "/contracts", title: c.contractNumber, subtitle: c.tenantName ?? "", key: `c${c.id}` } : null);
+      matches(query, c.contractNumber, c.tenantName, c.unitNumber) ? { group: "العقود", icon: FileText, path: "/contracts?contractId="+c.id, title: c.contractNumber, subtitle: c.tenantName ?? "", key: `c${c.id}` } : null);
     take(receipts as any[], (v: any) =>
-      matches(query, v.voucherNumber, v.payerName) ? { group: "سندات القبض", icon: Receipt, path: "/receipt-vouchers", title: v.voucherNumber, subtitle: v.payerName ?? "", key: `r${v.id}` } : null);
+      matches(query, v.voucherNumber, v.payerName) ? { group: "سندات القبض", icon: Receipt, path: "/receipt-vouchers?voucherId="+v.id, title: v.voucherNumber, subtitle: v.payerName ?? "", key: `r${v.id}` } : null);
     take(payments as any[], (v: any) =>
-      matches(query, v.voucherNumber, v.beneficiaryName, v.category) ? { group: "سندات الصرف", icon: CreditCard, path: "/payment-vouchers", title: v.voucherNumber, subtitle: v.beneficiaryName ?? "", key: `p${v.id}` } : null);
+      matches(query, v.voucherNumber, v.beneficiaryName, v.category) ? { group: "سندات الصرف", icon: CreditCard, path: "/payment-vouchers?voucherId="+v.id, title: v.voucherNumber, subtitle: v.beneficiaryName ?? "", key: `p${v.id}` } : null);
     take(cheques as any[], (ch: any) =>
-      matches(query, ch.chequeNumber, ch.drawerName, ch.bankName) ? { group: "الشيكات", icon: Files, path: "/cheques", title: `شيك ${ch.chequeNumber}`, subtitle: ch.bankName ?? "", key: `q${ch.id}` } : null);
+      matches(query, ch.chequeNumber, ch.drawerName, ch.bankName) ? { group: "الشيكات", icon: Files, path: "/cheques?chequeId="+ch.id, title: `شيك ${ch.chequeNumber}`, subtitle: ch.bankName ?? "", key: `q${ch.id}` } : null);
     take(banks as any[], (b: any) =>
-      matches(query, b.accountName, b.accountNumber, b.bankName) ? { group: "الحسابات البنكية", icon: Landmark, path: "/bank-accounts", title: b.accountName, subtitle: b.bankName ?? "", key: `b${b.id}` } : null);
+      matches(query, b.accountName, b.accountNumber, b.bankName) ? { group: "الحسابات البنكية", icon: Landmark, path: "/bank-accounts?bankId="+b.id, title: b.accountName, subtitle: b.bankName ?? "", key: `b${b.id}` } : null);
     return out;
   }, [q, tenants, units, contracts, receipts, payments, cheques, banks]);
 
@@ -174,28 +174,28 @@ export function useNotices(): { notices: Notice[]; failed: boolean } {
     for (const n of items as any[]) {
       switch (n.kind) {
         case "contract_expiring":
-          out.push({ key: `ce${n.refId}`, icon: FileText, path: "/contracts", tone: "warn", text: `عقد ${n.num} ينتهي قريباً`, detail: `${n.name ?? ""} — ${formatDate(n.date)}` });
+          out.push({ key: `ce${n.refId}`, icon: FileText, path: "/contracts?contractId="+n.refId, tone: "warn", text: `عقد ${n.num} ينتهي قريباً`, detail: `${n.name ?? ""} — ${formatDate(n.date)}` });
           break;
         case "cheque_due":
-          out.push({ key: `cq${n.refId}`, icon: Files, path: "/cheques", tone: "warn", text: `شيك ${n.num} مستحق`, detail: `${n.name ?? ""} — ${formatDate(n.date)}` });
+          out.push({ key: `cq${n.refId}`, icon: Files, path: "/cheques?chequeId="+n.refId, tone: "warn", text: `شيك ${n.num} مستحق`, detail: `${n.name ?? ""} — ${formatDate(n.date)}` });
           break;
         case "cheque_bounced":
-          out.push({ key: `cb${n.refId}`, icon: Files, path: "/cheques", tone: "danger", text: `شيك ${n.num} مرتجع`, detail: n.name ?? "" });
+          out.push({ key: `cb${n.refId}`, icon: Files, path: "/cheques?chequeId="+n.refId, tone: "danger", text: `شيك ${n.num} مرتجع`, detail: n.name ?? "" });
           break;
         case "tenant_overdue":
           // amount is now the past-due slice of the aging report, not the
           // legacy tenants.balance column (which counted money collected and
           // so could never flag a tenant who simply had not paid).
-          out.push({ key: `tb${n.refId}`, icon: Users, path: "/arrears", tone: "danger", text: `${n.name} — متأخرات`, detail: `${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS` });
+          out.push({ key: `tb${n.refId}`, icon: Users, path: "/arrears?tenantId="+n.refId, tone: "danger", text: `${n.name} — متأخرات`, detail: `${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS` });
           break;
         case "charges_missing":
-          out.push({ key: `cm${n.refId}`, icon: CalendarClock, path: "/receivables", tone: "warn", text: `عقد ${n.num} — فترات بلا استحقاقات`, detail: `${n.name ?? ""} — لم يُولَّد ما قيمته ${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS` });
+          out.push({ key: `cm${n.refId}`, icon: CalendarClock, path: "/receivables?contractId="+n.refId, tone: "warn", text: `عقد ${n.num} — فترات بلا استحقاقات`, detail: `${n.name ?? ""} — لم يُولَّد ما قيمته ${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS` });
           break;
         // The opposite error, and the dangerous direction: a charge asking for
         // more than its period costs overstates what the tenant owes, so it is
         // flagged as a problem, not a reminder.
         case "charges_over":
-          out.push({ key: `co${n.refId}`, icon: AlertTriangle, path: "/receivables", tone: "danger", text: `عقد ${n.num} — تحميل زائد على المستأجر`, detail: `${n.name ?? ""} — ${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS فوق قيمة الفترات` });
+          out.push({ key: `co${n.refId}`, icon: AlertTriangle, path: "/receivables?contractId="+n.refId, tone: "danger", text: `عقد ${n.num} — تحميل زائد على المستأجر`, detail: `${n.name ?? ""} — ${Number(n.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })} ILS فوق قيمة الفترات` });
           break;
       }
     }

@@ -1,3 +1,4 @@
+import { SourceLink, StatementSource } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext } from "@/lib/tenant-context";
 import { useState } from "react";
@@ -131,7 +132,7 @@ export default function AccountStatements() {
           {contractsLoading || contractsError ? <p className="p-4 text-muted-foreground">{contractsError ? "تعذر تحميل العقود" : "جاري تحميل العقود..."}</p> :
           <Table><TableHeader><TableRow>{["العقد","الوحدة","الدورية","الدفعة (₪)","العدد","المعادل السنوي (₪)","إجمالي العقد (₪)"].map(h => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
           <TableBody>{tenantContracts.map(c => <TableRow key={c.id}>
-            <TableCell>{c.contractNumber}</TableCell><TableCell>{c.unitNumber}</TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
+            <TableCell><SourceLink path="/contracts" idKey="contractId" id={c.id}>{c.contractNumber}</SourceLink></TableCell><TableCell><SourceLink path="/units" idKey="unitId" id={c.unitId}>{c.unitNumber}</SourceLink></TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
             <TableCell>{paymentLabel(c, n => formatAmount(n, "ILS"))}</TableCell><TableCell>{contractDisplay(c).count ?? "—"}</TableCell>
             <TableCell>{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
             <TableCell>{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}{c.netContractTotalILS!=null&&<div className="text-xs">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>
@@ -161,7 +162,7 @@ export default function AccountStatements() {
                       <TableCell className="ltr-nums">{formatDate(e.date)}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <span>{e.description}</span>
+                          <StatementSource entry={e}>{e.description}</StatementSource>
                           {e.chequeStatus != null && (() => {
                             const b = chequeStatusBadge(e.chequeStatus, e.referenceType);
                             return <Badge variant={b.variant}>{b.label}</Badge>;
