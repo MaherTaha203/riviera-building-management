@@ -794,7 +794,7 @@ def exercise_numeric_dashboard(page):
 
 def exercise_flexible_payment_draft(page):
     unit=api(page,"POST","/units",{"unitNumber":"QA-FLEX-01","floor":"1","type":"office","area":20,"status":"vacant"},201)
-    tenant=api(page,"POST","/tenants",{"name":"QA-FLEX-01","phone":"0000000000"},201)
+    tenant=api(page,"POST","/tenants",{"name":"QA-FLEX-01","type":"individual","phone":"0000000000"},201)
     contract=api(page,"POST","/contracts",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":"2026-04-01","endDate":"2026-04-30","rentAmount":1200,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":1},201)
     cid=contract["id"]
     path=f"/contracts/{cid}/payment-plans"

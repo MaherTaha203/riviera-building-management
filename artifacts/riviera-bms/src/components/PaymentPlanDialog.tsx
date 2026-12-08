@@ -66,7 +66,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
     try {
       const count=Number(autoCount),interval=Number(autoInterval);
       if (!Number.isInteger(count)||count<1||rows.length+count>600||!Number.isInteger(interval)||interval<1||interval>12||remaining<count||!valid) throw new Error("راجع عدد الدفعات والمبلغ المتبقي والتواريخ");
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(autoStart)) throw new Error("اختر تاريخ أول دفعة");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(autoStart)) throw new Error("اختر تاريخ أول دفعة");
       const date=new Date(autoStart+"T00:00:00Z");
       if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==autoStart) throw new Error("تاريخ أول دفعة غير صالح");
       const day=date.getUTCDate(),year=date.getUTCFullYear(),month=date.getUTCMonth();
