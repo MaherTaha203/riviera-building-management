@@ -241,7 +241,7 @@ export default function Receivables() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>إلغاء الاستحقاق</AlertDialogTitle>
-            <AlertDialogDescription>سيُوسم الاستحقاق كملغى ويُستبعد من إجمالي المستحق. لا يمكن التراجع.</AlertDialogDescription>
+            <AlertDialogDescription>سيُوسم الاستحقاق كملغى ويُعكس قيده. لا يمكن إلغاؤه إذا كان مرتبطاً بتخصيصات أو تعديل مالي موثق أو جدول دفعات معتمد.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>تراجع</AlertDialogCancel>

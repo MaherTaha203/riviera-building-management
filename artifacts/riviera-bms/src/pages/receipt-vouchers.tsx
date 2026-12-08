@@ -464,7 +464,7 @@ export default function ReceiptVouchers() {
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>هل أنت متأكد من حذف هذا السند؟ لا يمكن التراجع عن هذا الإجراء.</AlertDialogDescription>
+            <AlertDialogDescription>سيُعكس الأثر المحاسبي للسند وتُحرر تخصيصاته عند الاقتضاء. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
             <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>

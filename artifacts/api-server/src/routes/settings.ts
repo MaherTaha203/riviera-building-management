@@ -21,7 +21,6 @@ router.get("/settings", authMiddleware, async (_req, res): Promise<void> => {
 
 router.patch("/settings", authMiddleware, validateBody(UpdateSettingsBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
-  const [s] = await db.select().from(settingsTable);
   const { buildingName, buildingAddress, defaultCurrency, phone, email, taxNumber,
     lateFeeEnabled, lateFeeGraceDays, lateFeeMode, lateFeeRate } = req.body;
   const updates: Record<string, unknown> = {};
@@ -35,13 +34,17 @@ router.patch("/settings", authMiddleware, validateBody(UpdateSettingsBody), asyn
   if (lateFeeGraceDays != null) updates.lateFeeGraceDays = String(Math.max(0, Math.trunc(Number(lateFeeGraceDays))));
   if (lateFeeMode != null) updates.lateFeeMode = lateFeeMode;
   if (lateFeeRate != null) updates.lateFeeRate = String(Number(lateFeeRate));
-  let updated;
-  if (s) {
-    [updated] = await db.update(settingsTable).set(updates).where(eq(settingsTable.id, s.id)).returning();
-  } else {
-    [updated] = await db.insert(settingsTable).values(updates).returning();
-  }
-  await logAction(user, "UPDATE", "settings");
+  const updated = await db.transaction(async tx => {
+    const [s] = await tx.select().from(settingsTable);
+    let updated;
+    if (s) {
+      [updated] = await tx.update(settingsTable).set(updates).where(eq(settingsTable.id, s.id)).returning();
+    } else {
+      [updated] = await tx.insert(settingsTable).values(updates).returning();
+    }
+    await logAction(user, "UPDATE", "settings", undefined, undefined, tx);
+    return updated;
+  });
   res.json({ ...updated, lateFeeGraceDays: Number(updated.lateFeeGraceDays), lateFeeRate: Number(updated.lateFeeRate) });
 });
 
@@ -64,14 +67,17 @@ router.get("/settings/exchange-rates", authMiddleware, async (_req, res): Promis
 router.patch("/settings/exchange-rates", authMiddleware, validateBody(UpdateExchangeRatesBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const { usdToILS, jodToILS } = req.body;
-  const [r] = await db.select().from(exchangeRatesTable);
-  let updated;
-  if (r) {
-    [updated] = await db.update(exchangeRatesTable).set({ usdToILS: String(usdToILS), jodToILS: String(jodToILS) }).where(eq(exchangeRatesTable.id, r.id)).returning();
-  } else {
-    [updated] = await db.insert(exchangeRatesTable).values({ usdToILS: String(usdToILS), jodToILS: String(jodToILS) }).returning();
-  }
-  await logAction(user, "UPDATE", "exchange_rates");
+  const updated = await db.transaction(async tx => {
+    const [r] = await tx.select().from(exchangeRatesTable);
+    let updated;
+    if (r) {
+      [updated] = await tx.update(exchangeRatesTable).set({ usdToILS: String(usdToILS), jodToILS: String(jodToILS) }).where(eq(exchangeRatesTable.id, r.id)).returning();
+    } else {
+      [updated] = await tx.insert(exchangeRatesTable).values({ usdToILS: String(usdToILS), jodToILS: String(jodToILS) }).returning();
+    }
+    await logAction(user, "UPDATE", "exchange_rates", undefined, undefined, tx);
+    return updated;
+  });
   res.json({ usdToILS: Number(updated.usdToILS), jodToILS: Number(updated.jodToILS), updatedAt: updated.updatedAt });
 });
 

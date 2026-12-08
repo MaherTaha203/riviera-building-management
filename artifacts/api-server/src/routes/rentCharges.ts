@@ -82,10 +82,10 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
     // account. No-op if there is no such leftover credit.
     await reconcileTenantCredit(tx, contract.tenantId);
     if (rows.length === 0) return rows;
+    await logAction(user, "CREATE", "rent_charge", contractId, undefined, tx);
     // Re-read: reconciliation may have just settled some of these in place.
     return await tx.select().from(rentChargesTable).where(inArray(rentChargesTable.id, rows.map((r) => r.id))).orderBy(asc(rentChargesTable.dueDate));
   });
-  if (created.length) await logAction(user, "CREATE", "rent_charge", contractId);
   res.status(201).json(created.map((c) => shape(c)));
 });
 
@@ -117,9 +117,9 @@ router.post("/rent-charges/late-fees/apply", authMiddleware, async (req, res): P
       await reconcileTenantCredit(tx, tid);
     }
     if (rows.length === 0) return rows;
+    await logAction(user, "CREATE", "rent_charge", undefined, undefined, tx);
     return await tx.select().from(rentChargesTable).where(inArray(rentChargesTable.id, rows.map((r) => r.id)));
   });
-  if (created.length) await logAction(user, "CREATE", "rent_charge");
   res.status(201).json({ asOf, count: created.length, totalFeeILS: created.reduce((s, c) => s + Number(c.amountILS), 0), created: created.map((c) => shape(c)) });
 });
 
@@ -163,6 +163,7 @@ router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeB
       if (req.body.amountILS != null || req.body.dueDate != null) throw Object.assign(new Error("عدّل الدفعة من إجراءات الخصم أو إعادة الجدولة؛ لا يجوز تغيير استحقاق الجدول المعتمد مباشرة"),{status:409,expose:true});
       if (req.body.notes === undefined) return existing;
       const [row] = await tx.update(rentChargesTable).set({notes:req.body.notes??null}).where(eq(rentChargesTable.id,id)).returning();
+      if (row) await logAction(user, "UPDATE", "rent_charge", id, undefined, tx);
       return row ?? null;
     }
     const updates: Record<string, unknown> = {};
@@ -177,10 +178,10 @@ router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeB
     const [row] = await tx.update(rentChargesTable).set(updates).where(eq(rentChargesTable.id, id)).returning();
     // Re-sync the accrual entry to the (possibly new) amount / due date / status.
     if (row) await syncChargeLedger(tx, { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId });
+    if (row) await logAction(user, "UPDATE", "rent_charge", id, undefined, tx);
     return row ?? null;
   });
   if (!updated) { res.status(404).json({ error: "Not found" }); return; }
-  await logAction(user, "UPDATE", "rent_charge", id);
   res.json(shape(updated));
 });
 
@@ -203,11 +204,11 @@ router.post("/rent-charges/:id/cancel", authMiddleware, async (req, res): Promis
     if (Number(existing.allocatedILS) > 0.005) return { conflict: true as const };
     const [row] = await tx.update(rentChargesTable).set({ status: "cancelled" }).where(eq(rentChargesTable.id, id)).returning();
     await clearChargeLedger(tx, id); // reverse the accrual entry
+    await logAction(user, "UPDATE", "rent_charge", id, undefined, tx);
     return { row };
   });
   if ("notFound" in result) { res.status(404).json({ error: "Not found" }); return; }
   if ("conflict" in result) { res.status(409).json({ error: "لا يمكن إلغاء استحقاق مرتبط بدفعات؛ ألغِ تخصيص السندات أولاً" }); return; }
-  await logAction(user, "UPDATE", "rent_charge", id);
   res.json(shape(result.row!));
 });
 

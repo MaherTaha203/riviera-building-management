@@ -69,9 +69,9 @@ router.post("/contracts", authMiddleware, validateBody(CreateContractBody), asyn
       paymentMethod: paymentMethod ?? null,
     }).returning();
     await syncUnitStatus(tx, Number(unitId));
+    await logAction(user, "CREATE", "contract", inserted.id, undefined, tx);
     return inserted;
   });
-  await logAction(user, "CREATE", "contract", contract.id);
   res.status(201).json({ ...contract, rentAmount: Number(contract.rentAmount), exchangeRate: Number(contract.exchangeRate), rentAmountILS: Number(contract.rentAmountILS), depositAmount: contract.depositAmount != null ? Number(contract.depositAmount) : null, tenantName: "", unitNumber: "" });
 });
 
@@ -206,11 +206,13 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
       }
     }
     const [updated] = await tx.update(contractsTable).set(updates).where(eq(contractsTable.id, id)).returning();
-    if (updated) await syncUnitStatus(tx, updated.unitId);
+    if (updated) {
+      await syncUnitStatus(tx, updated.unitId);
+      await logAction(user, "UPDATE", "contract", updated.id, undefined, tx);
+    }
     return updated ?? null;
   });
   if (!contract) { res.status(404).json({ error: "Contract not found" }); return; }
-  await logAction(user, "UPDATE", "contract", contract.id);
   res.json({ ...contract, rentAmount: Number(contract.rentAmount), exchangeRate: Number(contract.exchangeRate), rentAmountILS: Number(contract.rentAmountILS), depositAmount: contract.depositAmount != null ? Number(contract.depositAmount) : null });
 });
 
@@ -222,11 +224,13 @@ router.delete("/contracts/:id", authMiddleware, async (req, res): Promise<void> 
   // contract still references it, and preserves a manual "maintenance" hold.
   const contract = await db.transaction(async (tx) => {
     const [deleted] = await tx.delete(contractsTable).where(eq(contractsTable.id, id)).returning();
-    if (deleted) await syncUnitStatus(tx, deleted.unitId);
+    if (deleted) {
+      await syncUnitStatus(tx, deleted.unitId);
+      await logAction(user, "DELETE", "contract", deleted.id, undefined, tx);
+    }
     return deleted ?? null;
   });
   if (!contract) { res.status(404).json({ error: "Contract not found" }); return; }
-  await logAction(user, "DELETE", "contract", contract.id);
   res.sendStatus(204);
 });
 

@@ -20,8 +20,11 @@ router.post("/units", authMiddleware, validateBody(CreateUnitBody), async (req, 
     res.status(400).json({ error: "Missing required fields" });
     return;
   }
-  const [unit] = await db.insert(unitsTable).values({ unitNumber, floor, type, area: String(area), status: status ?? "vacant", description: description ?? null }).returning();
-  await logAction(user, "CREATE", "unit", unit.id);
+  const unit = await db.transaction(async tx => {
+    const [row] = await tx.insert(unitsTable).values({ unitNumber, floor, type, area: String(area), status: status ?? "vacant", description: description ?? null }).returning();
+    if (row) await logAction(user, "CREATE", "unit", row.id, undefined, tx);
+    return row;
+  });
   res.status(201).json({ ...unit, area: Number(unit.area) });
 });
 
@@ -43,9 +46,12 @@ router.patch("/units/:id", authMiddleware, validateBody(UpdateUnitBody), async (
   if (area != null) updates.area = String(area);
   if (status != null) updates.status = status;
   if (description !== undefined) updates.description = description;
-  const [unit] = await db.update(unitsTable).set(updates).where(eq(unitsTable.id, id)).returning();
+  const unit = await db.transaction(async tx => {
+    const [row] = await tx.update(unitsTable).set(updates).where(eq(unitsTable.id, id)).returning();
+    if (row) await logAction(user, "UPDATE", "unit", row.id, undefined, tx);
+    return row;
+  });
   if (!unit) { res.status(404).json({ error: "Unit not found" }); return; }
-  await logAction(user, "UPDATE", "unit", unit.id);
   res.json({ ...unit, area: Number(unit.area) });
 });
 
@@ -58,9 +64,12 @@ router.delete("/units/:id", authMiddleware, async (req, res): Promise<void> => {
     res.status(409).json({ error: "لا يمكن حذف الوحدة لارتباطها بعقود" });
     return;
   }
-  const [unit] = await db.delete(unitsTable).where(eq(unitsTable.id, id)).returning();
+  const unit = await db.transaction(async tx => {
+    const [row] = await tx.delete(unitsTable).where(eq(unitsTable.id, id)).returning();
+    if (row) await logAction(user, "DELETE", "unit", row.id, undefined, tx);
+    return row;
+  });
   if (!unit) { res.status(404).json({ error: "Unit not found" }); return; }
-  await logAction(user, "DELETE", "unit", unit.id);
   res.sendStatus(204);
 });
 
