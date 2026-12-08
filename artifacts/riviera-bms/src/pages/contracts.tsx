@@ -1,5 +1,5 @@
 import { TenantContextBanner } from "@/components/TenantContextBanner";
-import { useTenantContext } from "@/lib/tenant-context";
+import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
@@ -50,6 +50,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 export default function Contracts() {
   const contextId=useTenantContext();
+  const validScope=useTenantScopeGuard(contextId);
   usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setPlanContract(null);setAttachContract(null);},[contextId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
@@ -199,7 +200,7 @@ export default function Contracts() {
 
   const handleSave = async () => {
     if (!canWrite) return;
-    if(contextId!==null&&(form.tenantId!==String(contextId))){toast({title:"تغير سياق المستأجر؛ أعد فتح النموذج",variant:"destructive"});return;}
+    if(!validScope(form.tenantId))return;
     if (!validate({
       tenantId: !form.tenantId ? "اختر المستأجر" : "",
       unitId: !form.unitId ? "اختر الوحدة" : "",

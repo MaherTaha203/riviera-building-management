@@ -1,5 +1,5 @@
 import { TenantContextBanner } from "@/components/TenantContextBanner";
-import { useTenantContext } from "@/lib/tenant-context";
+import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useMemo, useState } from "react";
@@ -42,6 +42,7 @@ const emptyForm = { chequeNumber: "", type: "incoming", amount: "", currency: "I
 
 export default function Cheques() {
   const contextId=useTenantContext();
+  const validScope=useTenantScopeGuard(contextId);
   usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setLegacyOpen(false);},[contextId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); setLegacyOpen(false); } }, [canWrite]);
@@ -108,7 +109,7 @@ export default function Cheques() {
 
   const handleSave = async () => {
     if (!canWrite) return;
-    if(contextId!==null&&(form.tenantId!==String(contextId))){toast({title:"تغير سياق المستأجر؛ أعد فتح النموذج",variant:"destructive"});return;}
+    if(!validScope(form.tenantId))return;
     if (!validate({
       chequeNumber: !form.chequeNumber.trim() ? "رقم الشيك مطلوب" : "",
       drawerName: !form.drawerName.trim() ? "اسم المسحوب عليه مطلوب" : "",

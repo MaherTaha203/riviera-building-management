@@ -1,5 +1,5 @@
 import { TenantContextBanner } from "@/components/TenantContextBanner";
-import { useTenantContext } from "@/lib/tenant-context";
+import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useMemo, useState } from "react";
@@ -62,6 +62,7 @@ const chequeStatusColors: Record<string, "default" | "secondary" | "destructive"
 
 export default function ReceiptVouchers() {
   const contextId=useTenantContext();
+  const validScope=useTenantScopeGuard(contextId);
   usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[contextId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
@@ -145,7 +146,7 @@ export default function ReceiptVouchers() {
 
   const handleSave = async () => {
     if (!canWrite) return;
-    if(contextId!==null&&(form.tenantId!==String(contextId))){toast({title:"تغير سياق المستأجر؛ أعد فتح النموذج",variant:"destructive"});return;}
+    if(!validScope(form.tenantId))return;
     const isTransfer = form.paymentMethod === "bank_transfer";
     const isCheque = form.paymentMethod === "cheque";
     // Inline required-field validation before we hit the API. A cheque

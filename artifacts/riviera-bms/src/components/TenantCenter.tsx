@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { customFetch, useGetTenant, useListRentCharges, useListContracts, useListReceiptVouchers, useListCheques, useListDocuments, useListAccountStatements, useCancelRentCharge } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useGetTenant, useListRentCharges, useListContracts, useListReceiptVouchers, useListCheques, useListDocuments, useListAccountStatements, useCancelRentCharge } from "@workspace/api-client-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { RentChargeGenerationDialog } from "@/components/RentChargeGenerationDialog";
 import { TenantFormDialog, TenantDeleteDialog } from "@/components/TenantActionsDialog";
-import { ChargeAdjustmentDialog } from "@/components/ChargeAdjustmentDialog";
+import { ChargeAdjustmentDialog, ChargeAdjustmentHistory, useChargeAdjustmentHistory } from "@/components/ChargeAdjustmentDialog";
 import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
 import { invalidateFinancial } from "@/lib/invalidate";
 import { useToast } from "@/hooks/use-toast";
@@ -19,7 +19,6 @@ import { tenantPath } from "@/lib/tenant-context";
 const tabs = [["overview","نظرة عامة"],["contracts","العقود"],["charges","الاستحقاقات"],["receipts","سندات القبض"],["cheques","الشيكات"],["statement","كشف الحساب"],["documents","المستندات"]] as const;
 type Tab = typeof tabs[number][0];
 type Charge = {id:number; tenantId:number; contractId:number; tenantName?:string; dueDate:string; periodStart:string; periodEnd:string; amountILS:number; allocatedILS:number; status:string; hasAdjustments?:boolean; paymentInstallmentId?:number|null; kind?:string};
-type Adjustment = {id:number; effectiveDate:string; deltaILS:string; reason:string};
 const status:Record<string,string>={open:"مفتوح",settled:"مسدد",cancelled:"ملغى",pending:"قيد التحصيل",cleared:"محصل",bounced:"مرتجع",active:"نشط",expired:"منتهٍ"};
 const money=(v:unknown)=>formatAmount(Number(v),"ILS");
 const cancelAllowed=(c:Charge)=>c.status!=="cancelled"&&Number(c.allocatedILS)===0&&!c.hasAdjustments&&!(c.paymentInstallmentId!=null&&c.kind==="rent");
@@ -30,10 +29,8 @@ function DataState({query,children,empty=false}:{query:{isLoading:boolean;isErro
   return <>{query.isFetching&&<p className="text-xs text-muted-foreground">جارٍ تحديث البيانات…</p>}{empty?<p className="text-sm text-muted-foreground">لا توجد سجلات مرتبطة.</p>:children}</>;
 }
 
-function History({chargeId}:{chargeId:number}) {
-  const path="/api/rent-charges/"+chargeId+"/adjustments";
-  const query=useQuery({queryKey:[path],queryFn:()=>customFetch<Adjustment[]>(path)});
-  return <DataState query={query} empty={!query.data?.length}><div className="space-y-1">{query.data?.map(e=><div key={e.id} className="rounded border p-2 text-xs">{formatDate(e.effectiveDate)} · {Number(e.deltaILS)<0?"خصم":"إضافة"} {money(Math.abs(Number(e.deltaILS)))} · {e.reason}</div>)}</div></DataState>;
+function SummaryRows({rows}:{rows:{id:number;title:React.ReactNode;detail?:React.ReactNode;right?:React.ReactNode}[]}) {
+  return <div className="space-y-1">{rows.map(({id,title,detail,right})=><div key={id} className="rounded border p-2 text-sm flex flex-wrap justify-between gap-2"><div><strong>{title}</strong>{detail&&<p className="text-xs">{detail}</p>}</div>{right}</div>)}</div>;
 }
 
 export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onClose}:{tenantId:number;initialChargeId?:number;initialTab?:Tab;onClose:()=>void}) {
@@ -61,6 +58,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
   const person=tenant.data;
   const chargeRows=(charges.data??[]).filter(c=>c.tenantId===tenantId) as Charge[];
   const selected=chargeRows.find(c=>c.id===chargeId);
+  const events=useChargeAdjustmentHistory(history&&tab==="charges"?selected?.id:undefined);
   const contractRows=(contracts.data??[]).filter(c=>c.tenantId===tenantId);
   const receiptRows=(receipts.data??[]).filter(c=>c.tenantId===tenantId);
   const chequeRows=(cheques.data??[]).filter(c=>c.tenantId===tenantId);
@@ -107,14 +105,14 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
                 <Button variant="outline" size="sm" onClick={()=>setHistory(v=>!v)}>سجل التعديلات</Button>
                 {cancelAllowed(selected)&&<PermissionButton size="sm" variant="destructive" disabled={!chargeReady} onClick={()=>setCancelId(selected.id)}>إلغاء الاستحقاق</PermissionButton>}
                 <PermissionButton size="sm" variant="outline" disabled={!fresh} onClick={()=>go("/receipt-vouchers")}>تسجيل دفعة</PermissionButton>
-              </div>{!cancelAllowed(selected)&&<p className="text-xs text-muted-foreground">الإلغاء غير متاح لهذا الاستحقاق وفق حالته أو ارتباطاته.</p>}{history&&<History key={selected.id} chargeId={selected.id}/>}</div>}
+              </div>{!cancelAllowed(selected)&&<p className="text-xs text-muted-foreground">الإلغاء غير متاح لهذا الاستحقاق وفق حالته أو ارتباطاته.</p>}{history&&<DataState query={events} empty={!events.data?.length}><ChargeAdjustmentHistory events={events.data}/></DataState>}</div>}
             </DataState>
           </>}
-          {tab==="contracts"&&<><DataState query={contracts} empty={!contractRows.length}>{contractRows.map(c=><div key={c.id} className="rounded border p-2 text-sm flex flex-wrap justify-between gap-2"><div><strong>{c.contractNumber} · {c.unitNumber}</strong><p className="text-xs">{formatDate(c.startDate)} — {formatDate(c.endDate)}</p></div><Button size="sm" variant="outline" onClick={()=>setPlan({id:c.id,contractNumber:c.contractNumber})}>جدول الدفعات</Button></div>)}</DataState><Button variant="outline" onClick={()=>go("/contracts")}>إدارة العقود المرتبطة</Button></>}
-          {tab==="receipts"&&<><DataState query={receipts} empty={!receiptRows.length}>{receiptRows.map(v=><div key={v.id} className="rounded border p-2 text-sm flex justify-between gap-2"><span>{v.voucherNumber} · {formatDate(v.date)}</span><strong>{money(v.amountILS)}</strong></div>)}</DataState><Button variant="outline" onClick={()=>go("/receipt-vouchers")}>إدارة سندات القبض المرتبطة</Button></>}
-          {tab==="cheques"&&<><DataState query={cheques} empty={!chequeRows.length}>{chequeRows.map(c=><div key={c.id} className="rounded border p-2 text-sm"><div className="flex justify-between"><strong>{c.chequeNumber} · {c.bankName}</strong><Badge variant="outline">{status[c.status]??c.status}</Badge></div><p>{money(c.amountILS)} · {formatDate(c.dueDate)}</p></div>)}</DataState><Button variant="outline" onClick={()=>go("/cheques")}>إدارة الشيكات المرتبطة</Button></>}
+          {tab==="contracts"&&<><DataState query={contracts} empty={!contractRows.length}><SummaryRows rows={contractRows.map(c=>({id:c.id,title:c.contractNumber+" · "+c.unitNumber,detail:formatDate(c.startDate)+" — "+formatDate(c.endDate),right:<Button size="sm" variant="outline" onClick={()=>setPlan({id:c.id,contractNumber:c.contractNumber})}>جدول الدفعات</Button>}))}/></DataState><Button variant="outline" onClick={()=>go("/contracts")}>إدارة العقود المرتبطة</Button></>}
+          {tab==="receipts"&&<><DataState query={receipts} empty={!receiptRows.length}><SummaryRows rows={receiptRows.map(v=>({id:v.id,title:v.voucherNumber+" · "+formatDate(v.date),right:money(v.amountILS)}))}/></DataState><Button variant="outline" onClick={()=>go("/receipt-vouchers")}>إدارة سندات القبض المرتبطة</Button></>}
+          {tab==="cheques"&&<><DataState query={cheques} empty={!chequeRows.length}><SummaryRows rows={chequeRows.map(c=>({id:c.id,title:c.chequeNumber+" · "+c.bankName,detail:money(c.amountILS)+" · "+formatDate(c.dueDate),right:<Badge variant="outline">{status[c.status]??c.status}</Badge>}))}/></DataState><Button variant="outline" onClick={()=>go("/cheques")}>إدارة الشيكات المرتبطة</Button></>}
           {tab==="statement"&&<><DataState query={statement} empty={!statement.data?.entries?.length}>{statement.data?.entries?.map(e=><div key={e.id} className="rounded border p-2 text-xs"><strong>{formatDate(e.date)} · {e.description}</strong><div className="grid grid-cols-3 gap-1 mt-1"><span>مدين {money(e.debit)}</span><span>دائن {money(e.credit)}</span><span>الرصيد {money(e.balance)}</span></div></div>)}</DataState><Button variant="outline" onClick={()=>go("/account-statements")}>كشف الحساب الكامل والطباعة والتصدير</Button></>}
-          {tab==="documents"&&<><DataState query={docs} empty={!documentRows.length}>{documentRows.map(d=><div key={d.id} className="rounded border p-2 text-sm">{d.name} · {d.fileType}</div>)}</DataState><Button variant="outline" onClick={()=>go("/documents")}>إدارة مستندات المستأجر</Button></>}
+          {tab==="documents"&&<><DataState query={docs} empty={!documentRows.length}><SummaryRows rows={documentRows.map(d=>({id:d.id,title:d.name+" · "+d.fileType}))}/></DataState><Button variant="outline" onClick={()=>go("/documents")}>إدارة مستندات المستأجر</Button></>}
         </div>
       </DialogContent>
     </Dialog>

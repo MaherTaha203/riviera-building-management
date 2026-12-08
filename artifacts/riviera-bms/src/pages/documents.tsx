@@ -1,5 +1,5 @@
 import { TenantContextBanner } from "@/components/TenantContextBanner";
-import { useTenantContext } from "@/lib/tenant-context";
+import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { invalidateApiPaths } from "@/lib/invalidate";
@@ -37,6 +37,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 export default function Documents() {
   const contextId=useTenantContext();
+  const validScope=useTenantScopeGuard(contextId);
   usePermissionEffect(()=>{setOpen(false);},[contextId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); } }, [canWrite]);
@@ -99,7 +100,7 @@ export default function Documents() {
 
   const handleSave = async () => {
     if (!canWrite) return;
-    if(contextId!==null&&(form.entityType!=="tenant"||form.entityId!==String(contextId))){toast({title:"تغير سياق المستأجر؛ أعد فتح النموذج",variant:"destructive"});return;}
+    if(!validScope(form.entityType==="tenant"?form.entityId:""))return;
     try {
       await create.mutateAsync({
         data: {
