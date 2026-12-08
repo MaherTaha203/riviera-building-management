@@ -1,3 +1,5 @@
+import { ProfileLink } from "@/components/EntityProfile";
+import { useFinancialProfile, FinancialProfile, SourceLink, ils, FinancialConfirm } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { TableReportOutput } from "@/components/TableReportOutput";
@@ -10,7 +12,6 @@ import { SmartDateInput } from "@/components/ui/smart-date-input";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { invalidateFinancial } from "@/lib/invalidate";
 import { useToast } from "@/hooks/use-toast";
@@ -22,6 +23,8 @@ const emptyForm = { fromAccountId: "", toAccountId: "", amount: "", txnDate: new
 
 export default function Transfers() {
   const { canWrite } = usePermissions();
+  const profile=useFinancialProfile("transferId");
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[profile.id]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: transfers = [], isLoading, isError, isFetching } = useListTransfers();
   const { data: accounts = [] } = useListLedgerAccounts();
@@ -63,11 +66,13 @@ export default function Transfers() {
       await del.mutateAsync({ id: deleteId });
       invalidateFinancial(qc);
       toast({ title: "تم حذف التحويل" });
+      if(deleteId===profile.id)profile.close();
     } catch (e: any) { toast({ title: "تعذّر الحذف", description: e.message, variant: "destructive" }); }
     finally { setDeleteId(null); }
   };
 
   const rows = transfers as any[];
+  const selected=rows.find(t=>t.id===profile.id);
 
   return (
     <div className="space-y-6">
@@ -91,24 +96,20 @@ export default function Transfers() {
                   <TableHead>إلى</TableHead>
                   <TableHead>المبلغ</TableHead>
                   <TableHead>مرجع</TableHead>
-                  <TableHead className="text-end">إجراءات</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">جارٍ التحميل…</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">جارٍ التحميل…</TableCell></TableRow>
                 ) : rows.length === 0 ? (
-                  <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">لا تحويلات بعد</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">لا تحويلات بعد</TableCell></TableRow>
                 ) : rows.map((t) => (
                   <TableRow key={t.id}>
-                    <TableCell>{formatDate(t.txnDate)}</TableCell>
+                    <TableCell><ProfileLink onClick={()=>profile.show(t.id)}>{formatDate(t.txnDate)} · #{t.id}</ProfileLink></TableCell>
                     <TableCell>{t.fromAccountName ?? `#${t.fromAccountId}`}</TableCell>
                     <TableCell className="flex items-center gap-1"><ArrowLeftRight className="h-3 w-3 text-muted-foreground" />{t.toAccountName ?? `#${t.toAccountId}`}</TableCell>
                     <TableCell className="font-medium ltr-nums">{formatAmount(Number(t.amountILS))}</TableCell>
                     <TableCell className="text-muted-foreground">{t.reference ?? ""}</TableCell>
-                    <TableCell className="text-end">
-                      <PermissionButton variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteId(t.id)} aria-label="حذف"><Trash2 className="h-4 w-4" /></PermissionButton>
-                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -117,6 +118,9 @@ export default function Transfers() {
         </CardContent>
       </Card>
 
+      <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} title={"ملف التحويل #"+profile.id} testId="transfer-center" fields={selected?[["التاريخ",formatDate(selected.txnDate)],["من",<SourceLink path="/financial-reports" idKey="accountId" id={selected.fromAccountId}>{selected.fromAccountName}</SourceLink>],["إلى",<SourceLink path="/financial-reports" idKey="accountId" id={selected.toAccountId}>{selected.toAccountName}</SourceLink>],["المبلغ",ils(selected.amountILS)],["المرجع",selected.reference],["ملاحظات",selected.notes]]:[]}>
+        <PermissionButton variant="destructive" disabled={isFetching||del.isPending} onClick={()=>setDeleteId(selected.id)}>إلغاء التحويل</PermissionButton>
+      </FinancialProfile>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>تحويل بين الحسابات</DialogTitle></DialogHeader>
@@ -151,18 +155,7 @@ export default function Transfers() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={canWrite && (deleteId != null)} onOpenChange={(o) => !o && setDeleteId(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>حذف التحويل</AlertDialogTitle>
-            <AlertDialogDescription>سيُعكس أثر التحويل على الحسابين، دون إنشاء إيراد أو مصروف. يخضع الإلغاء لحماية الفترات المحاسبية.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>تراجع</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>حذف</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={handleDelete} busy={del.isPending} title="حذف التحويل" cancel="تراجع" description="سيُعكس أثر التحويل على الحسابين، دون إنشاء إيراد أو مصروف. يخضع الإلغاء لحماية الفترات المحاسبية."/>
     </div>
   );
 }

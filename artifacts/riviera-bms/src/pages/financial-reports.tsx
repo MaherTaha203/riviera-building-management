@@ -1,3 +1,5 @@
+import { useEntityContext } from "@/lib/tenant-context";
+import { MovementSource } from "@/components/FinancialProfile";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { usePrint, fmtDate } from "@/lib/print";
 import { ReportTable } from "@/lib/print/documents";
@@ -21,6 +23,7 @@ const money = (n: number) => <span className="ltr-nums">{formatAmount(Number(n |
 
 /** Financial statements built on the double-entry ledger (Phase 2). */
 export default function FinancialReports() {
+  const accountId=useEntityContext("accountId");
   return (
     <div className="space-y-6">
       <div>
@@ -28,7 +31,7 @@ export default function FinancialReports() {
         <p className="text-muted-foreground mt-1 text-[12.5px]">تقارير محاسبية مشتقّة من دفتر الأستاذ (القيد المزدوج)</p>
       </div>
 
-      <Tabs defaultValue="trial-balance">
+      <Tabs key={accountId??"general"} defaultValue={accountId===null?"trial-balance":"ledger"}>
         <TabsList className="flex flex-wrap h-auto">
           <TabsTrigger value="trial-balance"><Scale className="ms-1 h-4 w-4" /> ميزان المراجعة</TabsTrigger>
           <TabsTrigger value="income"><TrendingUp className="ms-1 h-4 w-4" /> قائمة الدخل</TabsTrigger>
@@ -41,7 +44,7 @@ export default function FinancialReports() {
         <TabsContent value="income" className="mt-4"><IncomeStatementTab /></TabsContent>
         <TabsContent value="balance-sheet" className="mt-4"><BalanceSheetTab /></TabsContent>
         <TabsContent value="aging" className="mt-4"><AgingTab /></TabsContent>
-        <TabsContent value="ledger" className="mt-4"><AccountLedgerTab /></TabsContent>
+        <TabsContent value="ledger" className="mt-4"><AccountLedgerTab initialAccountId={accountId}/></TabsContent>
       </Tabs>
     </div>
   );
@@ -241,9 +244,9 @@ function AgingTab() {
   );
 }
 
-function AccountLedgerTab() {
+function AccountLedgerTab({initialAccountId}:{initialAccountId:number|null}) {
   const { data: accounts = [] } = useListLedgerAccounts();
-  const [accountId, setAccountId] = useState("");
+  const [accountId, setAccountId] = useState(initialAccountId===null?"":String(initialAccountId));
   const { data, isError, isFetching } = useGetAccountLedger({ accountId: Number(accountId) }, { query: { enabled: !!accountId } } as any);
   const led = data as any;
   const options = (accounts as any[]).map((a) => ({ value: String(a.id), label: `${a.code ? a.code + " — " : ""}${a.name}` }));
@@ -271,7 +274,7 @@ function AccountLedgerTab() {
                 {(led?.entries ?? []).map((e: any) => (
                   <TableRow key={e.id}>
                     <TableCell className="ltr-nums">{formatDate(e.txnDate)}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType === "receipt" ? "سند قبض" : e.sourceType === "payment" ? "سند صرف" : e.sourceType}{e.sourceId ? ` #${e.sourceId}` : ""}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground"><MovementSource type={e.sourceType} id={e.sourceId}>{e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType === "receipt" ? "سند قبض" : e.sourceType === "payment" ? "سند صرف" : e.sourceType}{e.sourceId ? ` #${e.sourceId}` : ""}</MovementSource></TableCell>
                     <TableCell className="text-end">{e.debit ? money(e.debit) : "—"}</TableCell>
                     <TableCell className="text-end">{e.credit ? money(e.credit) : "—"}</TableCell>
                     <TableCell className="text-end font-medium">{money(e.balance)}</TableCell>

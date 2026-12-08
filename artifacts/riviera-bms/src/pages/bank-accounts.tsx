@@ -1,3 +1,5 @@
+import { ProfileLink } from "@/components/EntityProfile";
+import { useFinancialProfile, FinancialProfile, SourceLink, ils, FinancialConfirm } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState } from "react";
@@ -21,8 +23,12 @@ const emptyForm = { bankName: "", accountNumber: "", accountName: "", currency: 
 
 export default function BankAccounts() {
   const { canWrite } = usePermissions();
+  const profile=useFinancialProfile("bankId");
+  const [deleteId,setDeleteId]=useState<number|null>(null);
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[profile.id,canWrite]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); } }, [canWrite]);
   const { data: accounts = [], isLoading, isError, isFetching } = useListBankAccounts();
+  const selected=(accounts as any[]).find(a=>a.id===profile.id);
   const create = useCreateBankAccount();
   const update = useUpdateBankAccount();
   const del = useDeleteBankAccount();
@@ -57,11 +63,12 @@ export default function BankAccounts() {
 
   const handleDelete = async (id: number) => {
     if (!canWrite) return;
-    if (!confirm("هل أنت متأكد من حذف هذا الحساب؟")) return;
+    if (del.isPending || isError || isFetching || id!==profile.id) return;
     try {
       await del.mutateAsync({ id });
       invalidateFinancial(qc);
       toast({ title: "تم الحذف" });
+      profile.close();
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };
 
@@ -112,7 +119,7 @@ export default function BankAccounts() {
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-primary/10 rounded-md text-primary"><Landmark size={18} /></div>
                 <div>
-                  <CardTitle className="text-base">{a.bankName}</CardTitle>
+                  <CardTitle className="text-base"><ProfileLink onClick={()=>profile.show(a.id)}>{a.bankName}</ProfileLink></CardTitle>
                   <p className="text-xs text-muted-foreground ltr-nums">{a.accountNumber}</p>
                 </div>
               </div>
@@ -122,16 +129,18 @@ export default function BankAccounts() {
               <p className="text-xs text-muted-foreground mt-0.5">{a.currency}</p>
               <p className="text-xl font-bold text-emerald-600 ltr-nums mt-2">{formatAmount(a.balanceILS, "ILS")}</p>
               {a.notes && <p className="text-xs text-muted-foreground mt-1">{a.notes}</p>}
-              <div className="flex gap-2 mt-3">
-                <PermissionButton size="sm" variant="outline" onClick={() => openEdit(a)} className="flex-1"><Pencil size={14} className="ml-1" />تعديل</PermissionButton>
-                <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(a.id)}><Trash2 size={14} /></PermissionButton>
-              </div>
             </CardContent>
           </Card>
         ))}
         {accounts.length === 0 && <div className="col-span-3 text-center py-12 text-muted-foreground">لا توجد حسابات بنكية</div>}
       </div>
 
+      <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} title={"ملف الحساب البنكي — "+(selected?.bankName??"#"+profile.id)} testId="bank-center" fields={selected?[["البنك",selected.bankName],["رقم الحساب",selected.accountNumber],["اسم الحساب",selected.accountName],["العملة",selected.currency],["الرصيد بالشيكل",ils(selected.balanceILS)],["ملاحظات",selected.notes]]:[]}>
+        {selected?.ledgerAccountId&&<SourceLink path="/financial-reports" idKey="accountId" id={selected.ledgerAccountId}>كشف حساب دفتر الأستاذ</SourceLink>}
+        <PermissionButton disabled={isFetching} onClick={()=>openEdit(selected)}>تعديل الحساب</PermissionButton>
+        <PermissionButton variant="destructive" disabled={isFetching||del.isPending} onClick={()=>setDeleteId(selected.id)}>حذف الحساب</PermissionButton>
+      </FinancialProfile>
+      <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={()=>{if(deleteId!==null)void handleDelete(deleteId);}} busy={del.isPending||isFetching} title="حذف الحساب البنكي" cancel="تراجع" description="لا يسمح الخادم بحذف حساب مرتبط بسند أو شيك أو له تاريخ حركات مالية. لا يمكن التراجع عن حذف حساب غير مستخدم."/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل حساب" : "إضافة حساب بنكي"}</DialogTitle></DialogHeader>

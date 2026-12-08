@@ -1,8 +1,10 @@
+import { ProfileLink } from "@/components/EntityProfile";
+import { useFinancialProfile, FinancialProfile, SourceLink, ils, chequeStatusColors as statusColors, chequeLabels as statusLabels, FinancialConfirm } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useListCheques, useCreateCheque, useUpdateCheque, useDeleteCheque, useListTenants, useGetExchangeRates, useListBankAccounts, useListLegacyUnlinkedCheques, useLegacyLinkCheque } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,7 +15,6 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { FilterBar } from "@/components/FilterBar";
@@ -28,14 +29,6 @@ import { ReportTable } from "@/lib/print/documents";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 
-const statusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
-  pending: "secondary",
-  deposited: "secondary",
-  cleared: "default",
-  bounced: "destructive",
-  cancelled: "outline",
-};
-const statusLabels: Record<string, string> = { pending: "معلق", deposited: "مودع", cleared: "محصل", bounced: "مرتجع", cancelled: "ملغى" };
 const typeLabels: Record<string, string> = { incoming: "وارد", outgoing: "صادر" };
 
 const emptyForm = { chequeNumber: "", type: "incoming", amount: "", currency: "ILS", exchangeRate: "1", bankName: "", chequeDate: new Date().toISOString().split("T")[0], dueDate: new Date().toISOString().split("T")[0], drawerName: "", tenantId: "", bankAccountId: "", notes: "" };
@@ -45,12 +38,17 @@ export default function Cheques() {
   const validScope=useTenantScopeGuard(contextId);
   usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setLegacyOpen(false);},[contextId]);
   const { canWrite } = usePermissions();
+  const profile=useFinancialProfile("chequeId");
+  const [nextStatus,setNextStatus]=useState<"cleared"|"bounced"|null>(null);
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setNextStatus(null);},[profile.id,canWrite]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); setLegacyOpen(false); } }, [canWrite]);
   // Type tab (وارد/صادر) drives the query and persists on its own slot.
   const [typeView, setTypeView] = usePersistedView("cheques", "type", { type: "all" });
-  const typeFilter = contextId!==null?"all":typeView.type;
+  const typeFilter = contextId!==null||profile.id!==null?"all":typeView.type;
   const setTypeFilter = (v: string) => setTypeView({ type: v });
   const { data: cheques = [], isLoading, isError, isFetching } = useListCheques(typeFilter !== "all" ? { type: typeFilter as any } : undefined);
+  const selected=(cheques as any[]).find(c=>c.id===profile.id&&(contextId===null||c.tenantId===contextId));
+  const busy=isLoading||isFetching;
   const { data: tenants = [] } = useListTenants();
   const { data: rates } = useGetExchangeRates();
   const { data: bankAccounts = [] } = useListBankAccounts();
@@ -188,17 +186,21 @@ export default function Cheques() {
       await del.mutateAsync({ id: deleteId });
       invalidateFinancial(qc);
       toast({ title: "تم حذف الشيك" });
+      if(deleteId===profile.id)profile.close();
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
     finally { setDeleteId(null); }
   };
 
+  const statusLock=useRef(false);
   const changeStatus = async (id: number, status: string) => {
-    if (!canWrite) return;
+    if (!canWrite || statusLock.current || selected?.id!==id || selected.status!=="pending" || busy || isError) return;
+    statusLock.current=true;
     try {
       await update.mutateAsync({ id, data: { status } as any });
-      invalidateFinancial(qc);
       toast({ title: "تم تحديث الحالة" });
+      await invalidateFinancial(qc);
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
+    finally { statusLock.current=false; }
   };
 
   const print = usePrint();
@@ -270,15 +272,13 @@ export default function Cheques() {
                 <TableHead>تاريخ الاستحقاق</TableHead>
                 <TableHead>المبلغ</TableHead>
                 <TableHead>الحالة</TableHead>
-                <TableHead>إجراءات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.map((c: any) => {
-                const isLinked = !!(c.receiptVoucherId || c.paymentVoucherId);
                 return (
                 <TableRow key={c.id}>
-                  <TableCell className="font-mono ltr-nums text-sm">{c.chequeNumber}</TableCell>
+                  <TableCell className="font-mono ltr-nums text-sm"><ProfileLink onClick={()=>profile.show(c.id)}>{c.chequeNumber}</ProfileLink></TableCell>
                   <TableCell><Badge variant={c.type === "incoming" ? "default" : "outline"}>{typeLabels[c.type]}</Badge></TableCell>
                   <TableCell>{c.drawerName}{c.tenantName ? ` (${c.tenantName})` : ""}</TableCell>
                   <TableCell>{c.bankName}</TableCell>
@@ -286,32 +286,23 @@ export default function Cheques() {
                   <TableCell className="ltr-nums">{formatDate(c.dueDate)}</TableCell>
                   <TableCell className="font-semibold ltr-nums">{formatAmount(c.amountILS, "ILS")}</TableCell>
                   <TableCell><Badge variant={statusColors[c.status] ?? "outline"}>{statusLabels[c.status] ?? c.status}</Badge></TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
-                      {c.status === "pending" && (
-                        <>
-                          <PermissionButton size="sm" variant="ghost" className="text-emerald-600 text-xs" onClick={() => changeStatus(c.id, "cleared")}>محصل</PermissionButton>
-                          <PermissionButton size="sm" variant="ghost" className="text-rose-600 text-xs" onClick={() => changeStatus(c.id, "bounced")}>مرتجع</PermissionButton>
-                        </>
-                      )}
-                      <PermissionButton size="sm" variant="ghost" title="تعديل" onClick={() => openEdit(c)}><Pencil size={14} /></PermissionButton>
-                      <PermissionButton
-                        size="sm" variant="ghost" className="text-destructive"
-                        title={isLinked ? "لا يمكن حذف شيك مرتبط بسند مباشرة؛ احذف أو عدّل السند الأصلي" : "حذف"}
-                        disabled={isLinked}
-                        onClick={() => setDeleteId(c.id)}
-                      ><Trash2 size={14} /></PermissionButton>
-                    </div>
-                  </TableCell>
                 </TableRow>
                 );
               })}
-              {cheques.length === 0 && <TableRow><TableCell colSpan={9} className="text-center py-8 text-muted-foreground">لا توجد شيكات</TableCell></TableRow>}
+              {cheques.length === 0 && <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">لا توجد شيكات</TableCell></TableRow>}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
 
+      <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId||nextStatus)} title={"ملف الشيك — "+(selected?.chequeNumber??"#"+profile.id)} testId="cheque-center" fields={selected?[
+        ["النوع",typeLabels[selected.type]],["الحالة",statusLabels[selected.status]],["المبلغ",formatAmount(selected.amount,selected.currency)],["المبلغ بالشيكل",ils(selected.amountILS)],["تاريخ الشيك",formatDate(selected.chequeDate)],["تاريخ الاستحقاق",formatDate(selected.dueDate)],["الطرف",selected.drawerName],["المستأجر",<SourceLink path="/tenants" idKey="tenantId" id={selected.tenantId}>{selected.tenantName??"—"}</SourceLink>],["البنك",selected.bankName],["الحساب البنكي",<SourceLink path="/bank-accounts" idKey="bankId" id={selected.bankAccountId}>{selected.bankAccountId?"#"+selected.bankAccountId:"—"}</SourceLink>],["السند المرتبط",<SourceLink path={selected.receiptVoucherId?"/receipt-vouchers":"/payment-vouchers"} idKey="voucherId" id={selected.receiptVoucherId??selected.paymentVoucherId}>{selected.voucherNumber??"—"}</SourceLink>],["ملاحظات",selected.notes]
+      ]:[]}>
+        {selected?.status==="pending"&&<><PermissionButton disabled={busy||update.isPending} onClick={()=>setNextStatus("cleared")}>محصل</PermissionButton><PermissionButton disabled={busy||update.isPending} variant="destructive" onClick={()=>setNextStatus("bounced")}>مرتجع</PermissionButton></>}
+        <PermissionButton disabled={busy} onClick={()=>openEdit(selected)}>تعديل الشيك</PermissionButton>
+        <PermissionButton variant="destructive" disabled={busy||!!(selected?.receiptVoucherId||selected?.paymentVoucherId)} onClick={()=>setDeleteId(selected.id)}>حذف الشيك</PermissionButton>
+      </FinancialProfile>
+      <FinancialConfirm open={nextStatus!==null} onClose={()=>setNextStatus(null)} title="تأكيد تغيير حالة الشيك" description={"سيتم تسجيل حالة "+(nextStatus==="cleared"?"محصل":"مرتجع")+" للشيك المحدد وتطبيق أثرها المحاسبي وفق قواعد الخادم."} busy={busy||update.isPending||selected?.status!=="pending"} action="تأكيد" cancel="تراجع" danger={false} onConfirm={()=>{if(selected&&nextStatus)void changeStatus(selected.id,nextStatus);}}/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing != null ? "تعديل الشيك" : "إضافة شيك جديد"}</DialogTitle></DialogHeader>
@@ -380,18 +371,7 @@ export default function Cheques() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
-        <AlertDialogContent dir="rtl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>لا يمكن حذف شيك مرتبط بسند مباشرة. يُعكس أثر الشيك المستقل عند السماح بالحذف؛ وتظل حماية الفترات سارية.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
-            <AlertDialogCancel>إلغاء</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={handleDelete} busy={del.isPending} description="لا يمكن حذف شيك مرتبط بسند مباشرة. يُعكس أثر الشيك المستقل عند السماح بالحذف؛ وتظل حماية الفترات سارية."/>
 
       <Dialog open={canWrite && (legacyOpen)} onOpenChange={setLegacyOpen}>
         <DialogContent className="sm:max-w-2xl flex flex-col overflow-hidden" dir="rtl">

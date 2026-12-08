@@ -1,3 +1,5 @@
+import { ProfileLink } from "@/components/EntityProfile";
+import { useFinancialProfile, VoucherProfile, payMethodLabels, chequeStatusColors, receiptChequeLabels as chequeStatusLabels, FinancialConfirm, useVoucherRegister } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
@@ -14,7 +16,6 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { FilterBar } from "@/components/FilterBar";
@@ -27,7 +28,7 @@ import { Plus, Pencil, Trash2, Receipt, Printer } from "lucide-react";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
-import { ReceiptVoucherDoc, ReportTable } from "@/lib/print/documents";
+import { ReceiptVoucherDoc } from "@/lib/print/documents";
 
 const emptyForm = {
   date: new Date().toISOString().split("T")[0],
@@ -47,26 +48,21 @@ const emptyForm = {
   notes: "",
 };
 
-const payMethodLabels: Record<string, string> = {
-  cash: "نقداً",
-  bank_transfer: "حوالة بنكية",
-  cheque: "شيك",
-  other: "أخرى",
-};
 
 // Settle-on-clear redesign: a cheque receipt's tenant/rent-charge effect
 // posts only once its auto-created cheque actually clears — these badges
 // mirror that status next to the voucher ("قيد التحصيل" while pending).
-const chequeStatusLabels: Record<string, string> = { pending: "قيد التحصيل", deposited: "قيد التحصيل", cleared: "محصّل", bounced: "مرتجع", cancelled: "ملغى" };
-const chequeStatusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = { pending: "secondary", deposited: "secondary", cleared: "default", bounced: "destructive", cancelled: "outline" };
 
 export default function ReceiptVouchers() {
   const contextId=useTenantContext();
   const validScope=useTenantScopeGuard(contextId);
   usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[contextId]);
   const { canWrite } = usePermissions();
+  const profile=useFinancialProfile("voucherId");
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[profile.id]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: vouchers = [], isLoading, isError, isFetching } = useListReceiptVouchers();
+  const selected=(vouchers as any[]).find(v=>v.id===profile.id&&(contextId===null||v.tenantId===contextId));
   const { data: tenants = [] } = useListTenants();
   const { data: contracts = [] } = useListContracts();
   const { data: rates } = useGetExchangeRates();
@@ -217,6 +213,7 @@ export default function ReceiptVouchers() {
       await del.mutateAsync({ id: deleteId });
       invalidateFinancial(qc);
       toast({ title: "تم حذف السند" });
+      if(deleteId===profile.id)profile.close();
     } catch (e: any) {
       toast({ title: "خطأ", description: e.message, variant: "destructive" });
     } finally {
@@ -229,19 +226,7 @@ export default function ReceiptVouchers() {
     : [];
 
   const print = usePrint();
-  const printRegister = () => print(
-    <ReportTable
-      columns={[
-        { label: "رقم السند", render: (v: any) => <span className="ltr-nums">{v.voucherNumber}</span> },
-        { label: "التاريخ", render: (v: any) => <span className="ltr-nums">{fmtDate(v.date)}</span> },
-        { label: "الدافع", render: (v: any) => v.payerName },
-        { label: "المبلغ (شيكل)", render: (v: any) => <span className="ltr-nums">{fmtMoney(v.amountILS, "ILS")}</span> },
-      ]}
-      rows={filtered}
-      footer={<tr><td colSpan={4}>الإجمالي</td><td className="ltr-nums">{fmtMoney(filtered.reduce((s, v) => s + Number(v.amountILS), 0), "ILS")}</td></tr>}
-    />,
-    { title: "سجل سندات القبض" },
-  );
+  const printRegister=useVoucherRegister(filtered,true);
 
   if (isLoading) return <div className="p-8 text-center animate-pulse text-muted-foreground">جاري التحميل...</div>;
 
@@ -290,7 +275,6 @@ export default function ReceiptVouchers() {
                 <TableHead>طريقة الدفع</TableHead>
                 <TableHead>المبلغ</TableHead>
                 <TableHead>ملاحظات</TableHead>
-                <TableHead>إجراءات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -298,10 +282,9 @@ export default function ReceiptVouchers() {
                 // A cheque-method receipt settles (credits the tenant) only once
                 // its auto-created cheque clears; while pending/bounced the
                 // underlying receivable stays open — surfaced here as a badge.
-                const chequeLocked = v.chequeStatus != null && v.chequeStatus !== "pending";
                 return (
                 <TableRow key={v.id}>
-                  <TableCell className="font-mono text-sm ltr-nums">{v.voucherNumber}</TableCell>
+                  <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>profile.show(v.id)}>{v.voucherNumber}</ProfileLink></TableCell>
                   <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                   <TableCell>{v.payerName}{v.tenantName ? ` (${v.tenantName})` : ""}</TableCell>
                   <TableCell>
@@ -314,30 +297,12 @@ export default function ReceiptVouchers() {
                   </TableCell>
                   <TableCell className="ltr-nums font-semibold text-emerald-600">{formatAmount(v.amountILS, "ILS")}</TableCell>
                   <TableCell className="text-muted-foreground text-sm">{v.notes ?? "—"}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <Button size="sm" variant="ghost" title="طباعة" onClick={() => print(<ReceiptVoucherDoc v={v} />, { title: `سند قبض ${v.voucherNumber}`, refNumber: v.voucherNumber })}>
-                        <Printer size={14} />
-                      </Button>
-                      <PermissionButton size="sm" variant="ghost" onClick={() => openEdit(v)}>
-                        <Pencil size={14} />
-                      </PermissionButton>
-                      <PermissionButton
-                        size="sm" variant="ghost" className="text-destructive"
-                        title={chequeLocked ? "تعذّر الحذف: الشيك المرتبط تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" : "حذف"}
-                        disabled={chequeLocked}
-                        onClick={() => setDeleteId(v.id)}
-                      >
-                        <Trash2 size={14} />
-                      </PermissionButton>
-                    </div>
-                  </TableCell>
                 </TableRow>
                 );
               })}
               {vouchers.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-12">
+                  <TableCell colSpan={6} className="text-center py-12">
                     <div className="flex flex-col items-center gap-3 text-muted-foreground">
                       <p className="text-sm">لا توجد سندات قبض حالياً</p>
                       <PermissionButton size="sm" variant="outline" onClick={openNew}>
@@ -353,6 +318,7 @@ export default function ReceiptVouchers() {
       </Card>
 
       {/* Form Dialog */}
+      <VoucherProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} receipt={true} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<ReceiptVoucherDoc v={selected}/>,{title:`سند قبض ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7">
@@ -475,18 +441,7 @@ export default function ReceiptVouchers() {
       </Dialog>
 
       {/* Delete Confirm */}
-      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
-        <AlertDialogContent dir="rtl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>سيُعكس الأثر المحاسبي للسند وتُحرر تخصيصاته عند الاقتضاء. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
-            <AlertDialogCancel>إلغاء</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={handleDelete} busy={del.isPending} description="سيُعكس الأثر المحاسبي للسند وتُحرر تخصيصاته عند الاقتضاء. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم."/>
     </div>
   );
 }
