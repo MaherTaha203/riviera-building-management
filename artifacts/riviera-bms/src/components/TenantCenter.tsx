@@ -21,6 +21,7 @@ type Tab = typeof tabs[number][0];
 type Charge = {id:number; tenantId:number; contractId:number; tenantName?:string; dueDate:string; periodStart:string; periodEnd:string; amountILS:number; allocatedILS:number; status:string; hasAdjustments?:boolean; paymentInstallmentId?:number|null; kind?:string};
 const status:Record<string,string>={open:"مفتوح",settled:"مسدد",cancelled:"ملغى",pending:"قيد التحصيل",cleared:"محصل",bounced:"مرتجع",active:"نشط",expired:"منتهٍ"};
 const money=(v:unknown)=>formatAmount(Number(v),"ILS");
+const forTenant=<T extends {tenantId?:number|null},>(rows:T[]|undefined,id:number)=>(rows??[]).filter(row=>row.tenantId===id);
 const cancelAllowed=(c:Charge)=>c.status!=="cancelled"&&Number(c.allocatedILS)===0&&!c.hasAdjustments&&!(c.paymentInstallmentId!=null&&c.kind==="rent");
 
 function DataState({query,children,empty=false}:{query:{isLoading:boolean;isError:boolean;isFetching:boolean;refetch:()=>unknown};children:React.ReactNode;empty?:boolean}) {
@@ -29,8 +30,22 @@ function DataState({query,children,empty=false}:{query:{isLoading:boolean;isErro
   return <>{query.isFetching&&<p className="text-xs text-muted-foreground">جارٍ تحديث البيانات…</p>}{empty?<p className="text-sm text-muted-foreground">لا توجد سجلات مرتبطة.</p>:children}</>;
 }
 
-function SummaryRows({rows}:{rows:{id:number;title:React.ReactNode;detail?:React.ReactNode;right?:React.ReactNode}[]}) {
+function SummaryRows({rows}:{rows:RelatedRow[]}) {
   return <div className="space-y-1">{rows.map(({id,title,detail,right})=><div key={id} className="rounded border p-2 text-sm flex flex-wrap justify-between gap-2"><div><strong>{title}</strong>{detail&&<p className="text-xs">{detail}</p>}</div>{right}</div>)}</div>;
+}
+
+type RelatedRow = {id:number;title:React.ReactNode;detail?:React.ReactNode;right?:React.ReactNode};
+type RelatedQuery = Parameters<typeof DataState>[0]["query"];
+const destinations = {
+  contracts: ["/contracts","إدارة العقود المرتبطة"],
+  receipts: ["/receipt-vouchers","إدارة سندات القبض المرتبطة"],
+  cheques: ["/cheques","إدارة الشيكات المرتبطة"],
+  documents: ["/documents","إدارة مستندات المستأجر"],
+  statement: ["/account-statements","كشف الحساب الكامل والطباعة والتصدير"],
+} as const;
+function RelatedPanel({query,rows,tab,go}:{query:RelatedQuery;rows:RelatedRow[];tab:keyof typeof destinations;go:(path:string)=>void}) {
+  const [path,label]=destinations[tab];
+  return <><DataState query={query} empty={!rows.length}><SummaryRows rows={rows}/></DataState><Button variant="outline" onClick={()=>go(path)}>{label}</Button></>;
 }
 
 export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onClose}:{tenantId:number;initialChargeId?:number;initialTab?:Tab;onClose:()=>void}) {
@@ -56,12 +71,12 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
   const docs=useListDocuments({entityType:"tenant",entityId:tenantId},{query:{enabled:tab==="documents"} as any});
   const statement=useListAccountStatements({tenantId},{query:{enabled:tab==="overview"||tab==="statement"} as any});
   const person=tenant.data;
-  const chargeRows=(charges.data??[]).filter(c=>c.tenantId===tenantId) as Charge[];
+  const chargeRows=forTenant(charges.data,tenantId) as Charge[];
   const selected=chargeRows.find(c=>c.id===chargeId);
   const events=useChargeAdjustmentHistory(history&&tab==="charges"?selected?.id:undefined);
-  const contractRows=(contracts.data??[]).filter(c=>c.tenantId===tenantId);
-  const receiptRows=(receipts.data??[]).filter(c=>c.tenantId===tenantId);
-  const chequeRows=(cheques.data??[]).filter(c=>c.tenantId===tenantId);
+  const contractRows=forTenant(contracts.data,tenantId);
+  const receiptRows=forTenant(receipts.data,tenantId);
+  const chequeRows=forTenant(cheques.data,tenantId);
   const documentRows=(docs.data??[]).filter(d=>d.entityType==="tenant"&&d.entityId===tenantId);
   const fresh=!!person&&!tenant.isError&&!tenant.isFetching;
   const chargeReady=fresh&&!charges.isError&&!charges.isFetching;
@@ -108,11 +123,11 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
               </div>{!cancelAllowed(selected)&&<p className="text-xs text-muted-foreground">الإلغاء غير متاح لهذا الاستحقاق وفق حالته أو ارتباطاته.</p>}{history&&<DataState query={events} empty={!events.data?.length}><ChargeAdjustmentHistory events={events.data}/></DataState>}</div>}
             </DataState>
           </>}
-          {tab==="contracts"&&<><DataState query={contracts} empty={!contractRows.length}><SummaryRows rows={contractRows.map(c=>({id:c.id,title:c.contractNumber+" · "+c.unitNumber,detail:formatDate(c.startDate)+" — "+formatDate(c.endDate),right:<Button size="sm" variant="outline" onClick={()=>setPlan({id:c.id,contractNumber:c.contractNumber})}>جدول الدفعات</Button>}))}/></DataState><Button variant="outline" onClick={()=>go("/contracts")}>إدارة العقود المرتبطة</Button></>}
-          {tab==="receipts"&&<><DataState query={receipts} empty={!receiptRows.length}><SummaryRows rows={receiptRows.map(v=>({id:v.id,title:v.voucherNumber+" · "+formatDate(v.date),right:money(v.amountILS)}))}/></DataState><Button variant="outline" onClick={()=>go("/receipt-vouchers")}>إدارة سندات القبض المرتبطة</Button></>}
-          {tab==="cheques"&&<><DataState query={cheques} empty={!chequeRows.length}><SummaryRows rows={chequeRows.map(c=>({id:c.id,title:c.chequeNumber+" · "+c.bankName,detail:money(c.amountILS)+" · "+formatDate(c.dueDate),right:<Badge variant="outline">{status[c.status]??c.status}</Badge>}))}/></DataState><Button variant="outline" onClick={()=>go("/cheques")}>إدارة الشيكات المرتبطة</Button></>}
-          {tab==="statement"&&<><DataState query={statement} empty={!statement.data?.entries?.length}>{statement.data?.entries?.map(e=><div key={e.id} className="rounded border p-2 text-xs"><strong>{formatDate(e.date)} · {e.description}</strong><div className="grid grid-cols-3 gap-1 mt-1"><span>مدين {money(e.debit)}</span><span>دائن {money(e.credit)}</span><span>الرصيد {money(e.balance)}</span></div></div>)}</DataState><Button variant="outline" onClick={()=>go("/account-statements")}>كشف الحساب الكامل والطباعة والتصدير</Button></>}
-          {tab==="documents"&&<><DataState query={docs} empty={!documentRows.length}><SummaryRows rows={documentRows.map(d=>({id:d.id,title:d.name+" · "+d.fileType}))}/></DataState><Button variant="outline" onClick={()=>go("/documents")}>إدارة مستندات المستأجر</Button></>}
+          {tab==="contracts"&&<RelatedPanel tab={tab} query={contracts} go={go} rows={contractRows.map(c=>({id:c.id,title:c.contractNumber+" · "+c.unitNumber,detail:formatDate(c.startDate)+" — "+formatDate(c.endDate),right:<Button size="sm" variant="outline" onClick={()=>setPlan({id:c.id,contractNumber:c.contractNumber})}>جدول الدفعات</Button>}))}/>}
+          {tab==="receipts"&&<RelatedPanel tab={tab} query={receipts} go={go} rows={receiptRows.map(v=>({id:v.id,title:v.voucherNumber+" · "+formatDate(v.date),right:money(v.amountILS)}))}/>}
+          {tab==="cheques"&&<RelatedPanel tab={tab} query={cheques} go={go} rows={chequeRows.map(c=>({id:c.id,title:c.chequeNumber+" · "+c.bankName,detail:money(c.amountILS)+" · "+formatDate(c.dueDate),right:<Badge variant="outline">{status[c.status]??c.status}</Badge>}))}/>}
+          {tab==="statement"&&<RelatedPanel tab={tab} query={statement} go={go} rows={(statement.data?.entries??[]).map(e=>({id:e.id,title:formatDate(e.date)+" · "+e.description,detail:<span className="grid grid-cols-3 gap-1"><span>مدين {money(e.debit)}</span><span>دائن {money(e.credit)}</span><span>الرصيد {money(e.balance)}</span></span>}))}/>}
+          {tab==="documents"&&<RelatedPanel tab={tab} query={docs} go={go} rows={documentRows.map(d=>({id:d.id,title:d.name+" · "+d.fileType}))}/>}
         </div>
       </DialogContent>
     </Dialog>
