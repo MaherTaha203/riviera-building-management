@@ -1,3 +1,4 @@
+import { Files as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, FinancialProfile, SourceLink, ils, chequeStatusColors as statusColors, chequeLabels as statusLabels, FinancialConfirm } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -228,7 +229,7 @@ export default function Cheques() {
     <div className="space-y-6">
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/cheques"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div><h1 className="text-2xl font-extrabold tracking-tight">الشيكات</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الشيكات الواردة والصادرة</p></div>
+        <div><h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />الشيكات</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الشيكات الواردة والصادرة</p></div>
         <div className="flex items-center gap-2">
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة القائمة", onClick: printList }]}

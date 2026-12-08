@@ -1,3 +1,4 @@
+import { CreditCard as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, VoucherProfile, payMethodLabels, chequeStatusColors, paymentChequeLabels as chequeStatusLabels, FinancialConfirm, useVoucherRegister } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
@@ -214,7 +215,7 @@ export default function PaymentVouchers() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">سندات الصرف</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />سندات الصرف</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">تسجيل المصروفات والمدفوعات</p>
         </div>
         <div className="flex items-center gap-2">

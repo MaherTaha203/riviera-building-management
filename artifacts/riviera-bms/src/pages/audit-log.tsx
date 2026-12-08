@@ -1,3 +1,4 @@
+import { ClipboardList as PageIcon } from "lucide-react";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useListAuditLog } from "@workspace/api-client-react";
@@ -34,7 +35,7 @@ export default function AuditLog() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">سجل التدقيق</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />سجل التدقيق</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">تتبع جميع العمليات المنجزة في النظام</p>
         </div>
         <PrintExportButton

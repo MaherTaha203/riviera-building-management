@@ -1,3 +1,4 @@
+import { LayoutDashboard as PageIcon } from "lucide-react";
 import { useGetDashboardSummary, useGetDashboardRecentActivity, useGetDashboardLatestReceipts } from "@workspace/api-client-react";
 import { useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
@@ -78,7 +79,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">لوحة التحكم</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />لوحة التحكم</h1>
         <p className="text-muted-foreground mt-1 text-[12.5px]">خط السيولة أولاً — ثم ما يتطلب انتباهك</p>
       </div>
 

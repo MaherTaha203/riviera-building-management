@@ -1,3 +1,4 @@
+import { Wallet as PageIcon } from "lucide-react";
 import { MovementSource } from "@/components/FinancialProfile";
 import { useGetCashFund, useListCashTransactions } from "@workspace/api-client-react";
 import { PrintExportButton } from "@/components/PrintExportButton";
@@ -28,7 +29,7 @@ export default function CashFund() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">الصندوق النقدي</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />الصندوق النقدي</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">كشف حساب الصندوق</p>
         </div>
         {!txLoading && <PrintExportButton disabled={isError || isFetching || txError || txFetching || !fund}

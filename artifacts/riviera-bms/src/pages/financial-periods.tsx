@@ -1,3 +1,4 @@
+import { CalendarClock as PageIcon } from "lucide-react";
 import { FinancialConfirm } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
@@ -91,7 +92,7 @@ export default function FinancialPeriods() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">الفترات المالية</h1>
+          <h1 className="text-2xl font-bold"><PageIcon size={24} aria-hidden="true" />الفترات المالية</h1>
           <p className="text-muted-foreground text-sm">الإقفال تراكمي حتى نهاية الفترة؛ إعادة الفتح من الأحدث إلى الأقدم</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="الفترات المالية" filename="financial-periods" context={"كل الفترات"} headers={["الفترة","من","إلى","الحالة"]} rows={rows.map(p=>[p.label,formatDate(p.startDate),formatDate(p.endDate),p.status==="closed"?"مقفلة":"مفتوحة"])} />}

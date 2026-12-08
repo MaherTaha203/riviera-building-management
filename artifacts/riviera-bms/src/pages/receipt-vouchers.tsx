@@ -1,3 +1,4 @@
+import { Receipt as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, VoucherProfile, payMethodLabels, chequeStatusColors, receiptChequeLabels as chequeStatusLabels, FinancialConfirm, useVoucherRegister } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -235,7 +236,7 @@ export default function ReceiptVouchers() {
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/receipt-vouchers"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">سندات القبض</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />سندات القبض</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">تسجيل المبالغ المقبوضة</p>
         </div>
         <div className="flex items-center gap-2">
