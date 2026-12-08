@@ -31,6 +31,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: E01 financial cache integration regression
+        run: node --experimental-strip-types artifacts/riviera-bms/scripts/test-financial-refresh.mjs
+
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 

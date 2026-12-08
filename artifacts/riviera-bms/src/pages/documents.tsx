@@ -1,3 +1,4 @@
+import { invalidateApiPaths } from "@/lib/invalidate";
 import { openStoredDocument } from "@/lib/safe-document";
 import { useMemo, useState, useRef } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
@@ -99,7 +100,7 @@ export default function Documents() {
           notes: form.notes || undefined,
         } as any
       });
-      qc.invalidateQueries({ queryKey: ["/api/documents"] });
+      await invalidateApiPaths(qc, ["/api/documents", "/api/audit-log"]);
       toast({ title: "تم حفظ المستند" });
       setOpen(false);
       setForm({ ...emptyForm });
@@ -114,7 +115,7 @@ export default function Documents() {
     if (!confirm("هل أنت متأكد من حذف هذا المستند؟")) return;
     try {
       await del.mutateAsync({ id });
-      qc.invalidateQueries({ queryKey: ["/api/documents"] });
+      await invalidateApiPaths(qc, ["/api/documents", "/api/audit-log"]);
       toast({ title: "تم الحذف" });
     } catch (e: any) {
       toast({ title: "خطأ", description: e.message, variant: "destructive" });

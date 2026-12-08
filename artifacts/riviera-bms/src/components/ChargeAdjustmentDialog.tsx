@@ -40,7 +40,7 @@ export function ChargeAdjustmentDialog({charge,onClose}:{charge:Charge;onClose:(
       key.current??=crypto.randomUUID();
       await customFetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestKey:key.current,effectiveDate:date,reason:reason.trim(),deltaCents:delta,expectedAmountCents:before,expectedAllocatedCents:paid})});
       toast({title:"تم تسجيل التعديل المالي"});
-      await Promise.allSettled([invalidateFinancial(qc),qc.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/reports/")}),qc.invalidateQueries({queryKey:[path]})]);
+      await invalidateFinancial(qc);
       onClose();
     }catch(e:unknown){
       const status=typeof e==="object"&&e!==null&&"status" in e?Number(e.status):0;
