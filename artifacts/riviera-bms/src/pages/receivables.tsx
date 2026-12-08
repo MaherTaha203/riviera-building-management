@@ -1,5 +1,6 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { ChargeAdjustmentDialog } from "@/components/ChargeAdjustmentDialog";
-import { getUser } from "@/lib/auth";
 import { TableReportOutput } from "@/components/TableReportOutput";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -29,6 +30,8 @@ const statusColor: Record<string, "default" | "secondary" | "destructive" | "out
 };
 
 export default function Receivables() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setGenOpen(false); setCancelId(null); setAdjustCharge(null); } }, [canWrite]);
   const [view, setView] = usePersistedView("receivables", "filters", { tenantId: "all" });
   const tenantFilter = view.tenantId;
   const tenantIdNum = tenantFilter !== "all" ? Number(tenantFilter) : undefined;
@@ -76,6 +79,7 @@ export default function Receivables() {
   );
 
   const handleGenerate = async () => {
+    if (!canWrite) return;
     if (generationLock.current || selectionBlocked) return;
     if (!genForm.contractId) { toast({ title: "اختر عقداً", variant: "destructive" }); return; }
     if (!rangeValid) { toast({ title: "حدد نطاقاً صحيحاً ضمن مدة العقد", variant: "destructive" }); return; }
@@ -102,6 +106,7 @@ export default function Receivables() {
   };
 
   const handleCancel = async () => {
+    if (!canWrite) return;
     if (cancelId == null) return;
     try {
       await cancel.mutateAsync({ id: cancelId });
@@ -119,9 +124,9 @@ export default function Receivables() {
           <p className="text-muted-foreground text-sm">استحقاقات الإيجار وما هو مستحق على المستأجرين</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="الذمم والاستحقاقات" filename="receivables" context={tenantIdNum ? ((tenants as any[]).find(t=>t.id===tenantIdNum)?.name ?? "#"+tenantIdNum) : "كل المستأجرين"} headers={["المستأجر","الفترة","الاستحقاق","المبلغ (₪)","المسدَّد (₪)","المتبقّي (₪)","الحالة"]} rows={[...rows.map(c => [c.tenantName ?? "#"+c.tenantId,formatDate(c.periodStart)+" — "+formatDate(c.periodEnd),formatDate(c.dueDate),Number(c.amountILS),Number(c.allocatedILS),c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS),statusLabel[c.status]??c.status]),["إجمالي المستحق",null,null,null,null,amountDue,null]]} />}
-        <Button onClick={openGeneration} disabled={selectionBlocked}>
+        <PermissionButton onClick={openGeneration} disabled={selectionBlocked}>
           <Plus className="ms-1 h-4 w-4" /> توليد استحقاقات
-        </Button>
+        </PermissionButton>
       </div>
 
       <Card>
@@ -178,11 +183,11 @@ export default function Receivables() {
                       <TableCell className="font-medium">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</TableCell>
                       <TableCell><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
                       <TableCell className="text-end">
-                        {c.status!=="cancelled" && getUser()?.role!=="viewer" && <Button variant="outline" size="sm" onClick={()=>setAdjustCharge(c)}>تعديل مالي</Button>}
+                        {c.status!=="cancelled" && canWrite && <PermissionButton variant="outline" size="sm" onClick={()=>setAdjustCharge(c)}>تعديل مالي</PermissionButton>}
                         {c.status !== "cancelled" && Number(c.allocatedILS) === 0 && !c.hasAdjustments && !(c.paymentInstallmentId != null && c.kind === "rent") ? (
-                          <Button variant="ghost" size="sm" onClick={() => setCancelId(c.id)} aria-label="إلغاء">
+                          <PermissionButton variant="ghost" size="sm" onClick={() => setCancelId(c.id)} aria-label="إلغاء">
                             <Ban className="h-4 w-4" />
-                          </Button>
+                          </PermissionButton>
                         ) : null}
                       </TableCell>
                     </TableRow>
@@ -194,8 +199,8 @@ export default function Receivables() {
         </CardContent>
       </Card>
 
-      {adjustCharge&&<ChargeAdjustmentDialog key={adjustCharge.id} charge={adjustCharge} onClose={()=>setAdjustCharge(null)}/>}
-      <Dialog open={genOpen} onOpenChange={open=>{if(!generationLock.current)setGenOpen(open);}}>
+      {canWrite&&adjustCharge&&<ChargeAdjustmentDialog key={adjustCharge.id} charge={adjustCharge} onClose={()=>setAdjustCharge(null)}/>}
+      <Dialog open={canWrite && (genOpen)} onOpenChange={open=>{if(!generationLock.current)setGenOpen(open);}}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>توليد استحقاقات الإيجار</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
@@ -237,7 +242,7 @@ export default function Receivables() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={cancelId != null} onOpenChange={(o) => !o && setCancelId(null)}>
+      <AlertDialog open={canWrite && (cancelId != null)} onOpenChange={(o) => !o && setCancelId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>إلغاء الاستحقاق</AlertDialogTitle>

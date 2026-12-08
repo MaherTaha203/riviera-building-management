@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useListUnits, useCreateUnit, useUpdateUnit, useDeleteUnit } from "@workspace/api-client-react";
@@ -36,6 +38,8 @@ const typeLabels: Record<string, string> = {
 const emptyForm = { unitNumber: "", floor: "", type: "office", area: "", status: "vacant", description: "" };
 
 export default function Units() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: units = [], isLoading, isError, isFetching } = useListUnits();
   const createUnit = useCreateUnit();
   const updateUnit = useUpdateUnit();
@@ -67,6 +71,7 @@ export default function Units() {
     if (!next) { safe.reset(); resetErrors(); setForm({ ...emptyForm }); setEditing(null); }
   };
   const handleSave = async () => {
+    if (!canWrite) return;
     // Preserve the identifier and the existing free-text floor/status policy.
     // Area must fit numeric(10,2) exactly; no rounding of excess decimals.
     const area = parseDecimal(form.area, 2, 8);
@@ -88,6 +93,7 @@ export default function Units() {
   };
 
   const handleDelete = async () => {
+    if (!canWrite) return;
     if (!deleteId) return;
     try {
       await deleteUnit.mutateAsync({ id: deleteId });
@@ -137,9 +143,9 @@ export default function Units() {
             exportSpec={{ filename: "units", headers: ["رقم الوحدة","الطابق","النوع","المساحة","الحالة","الوصف"],
               getRows: () => filtered.map((u: any) => [String(u.unitNumber), u.floor, typeLabels[u.type] ?? u.type, Number(u.area), statusLabels[u.status]?.label ?? u.status, u.description ?? ""]) }}
           />
-          <Button onClick={openNew} className="flex items-center gap-2">
+          <PermissionButton onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إضافة وحدة
-          </Button>
+          </PermissionButton>
         </div>
       </div>
 
@@ -170,9 +176,9 @@ export default function Units() {
               <p className="font-medium">لا توجد وحدات حالياً</p>
               <p className="text-sm text-muted-foreground mt-1">ابدأ بإضافة الوحدات في العمارة</p>
             </div>
-            <Button onClick={openNew} className="flex items-center gap-2">
+            <PermissionButton onClick={openNew} className="flex items-center gap-2">
               <Plus size={16} />إضافة وحدة
-            </Button>
+            </PermissionButton>
           </CardContent>
         </Card>
       ) : filtered.length === 0 ? (
@@ -199,12 +205,12 @@ export default function Units() {
                   <p className="text-sm text-muted-foreground ltr-nums">المساحة: {u.area} م²</p>
                   {u.description && <p className="text-sm mt-1 text-muted-foreground truncate">{u.description}</p>}
                   <div className="flex gap-2 mt-3">
-                    <Button size="sm" variant="outline" onClick={() => openEdit(u)} className="flex-1">
+                    <PermissionButton size="sm" variant="outline" onClick={() => openEdit(u)} className="flex-1">
                       <Pencil size={14} className="ml-1" />تعديل
-                    </Button>
-                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(u.id)}>
+                    </PermissionButton>
+                    <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(u.id)}>
                       <Trash2 size={14} />
-                    </Button>
+                    </PermissionButton>
                   </div>
                 </CardContent>
               </Card>
@@ -214,7 +220,7 @@ export default function Units() {
       )}
 
       {/* UX-01 pilot: keep the existing data fields and CRUD contract. */}
-      <FormShell open={open} onOpenChange={closeForm} title={editing !== null ? "تعديل وحدة" : "إضافة وحدة جديدة"}
+      <FormShell open={canWrite && (open)} onOpenChange={closeForm} title={editing !== null ? "تعديل وحدة" : "إضافة وحدة جديدة"}
         description="الحقول المميزة بنجمة (*) مطلوبة" size="small" submitLabel={editing !== null ? "حفظ التعديلات" : "إضافة"}
         pending={safe.pending} blocked={!!(safe.failure?.uncertain || safe.failure?.expired)} onSubmit={handleSave}
         error={safe.failure?.message || (Object.values(errors).some(Boolean) ? "راجع الحقول المحددة قبل الحفظ." : undefined)}>
@@ -256,7 +262,7 @@ export default function Units() {
       </FormShell>
 
       {/* Delete Confirm */}
-      <AlertDialog open={deleteId !== null} onOpenChange={o => { if (!o) setDeleteId(null); }}>
+      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>

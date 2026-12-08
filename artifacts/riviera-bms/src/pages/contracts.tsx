@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
 import { openStoredDocument } from "@/lib/safe-document";
 import { useState, useRef } from "react";
@@ -45,6 +47,8 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export default function Contracts() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: contracts = [], isLoading, isError, isFetching } = useListContracts();
   const { data: tenants = [] } = useListTenants();
   const { data: units = [] } = useListUnits();
@@ -88,6 +92,7 @@ export default function Contracts() {
   }, {} as Record<number, any[]>);
 
   const handleAttachUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canWrite) return;
     const file = e.target.files?.[0];
     if (!file || !attachContract) return;
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
@@ -117,6 +122,7 @@ export default function Contracts() {
   };
 
   const handleAttachDelete = async (id: number) => {
+    if (!canWrite) return;
     try {
       await delDoc.mutateAsync({ id });
       await invalidateApiPaths(qc, ["/api/documents", "/api/audit-log"]);
@@ -187,6 +193,7 @@ export default function Contracts() {
   };
 
   const handleSave = async () => {
+    if (!canWrite) return;
     if (!validate({
       tenantId: !form.tenantId ? "اختر المستأجر" : "",
       unitId: !form.unitId ? "اختر الوحدة" : "",
@@ -225,6 +232,7 @@ export default function Contracts() {
   };
 
   const handleDelete = async () => {
+    if (!canWrite) return;
     if (!deleteId) return;
     try {
       await del.mutateAsync({ id: deleteId });
@@ -285,7 +293,7 @@ export default function Contracts() {
             exportSpec={{ filename: "contracts", headers: ["رقم العقد","المستأجر","الوحدة","البداية","الانتهاء","دورية الدفع","الدفعة (شيكل)","الدفعة الأخيرة (شيكل)","عدد الدفعات","المعادل السنوي (شيكل)","إجمالي العقد (شيكل)","الصافي بعد التعديلات (شيكل)","الحالة"],
               getRows: () => (contracts as any[]).map((c: any) => [c.contractNumber, c.tenantName, c.unitNumber, c.startDate, c.endDate, contractDisplay(c).frequency, contractDisplay(c).first ?? "", contractDisplay(c).last ?? "", contractDisplay(c).count ?? "", contractDisplay(c).annual ?? "", contractDisplay(c).total ?? "", c.netContractTotalILS ?? contractDisplay(c).total ?? "", c.status]) }}
           />
-          <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة عقد</Button>
+          <PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة عقد</PermissionButton>
         </div>
       </div>
 
@@ -299,9 +307,9 @@ export default function Contracts() {
                 <p className="font-medium">لا توجد عقود حالياً</p>
                 <p className="text-sm text-muted-foreground mt-1">ابدأ بإضافة عقود الإيجار</p>
               </div>
-              <Button onClick={openNew} className="flex items-center gap-2">
+              <PermissionButton onClick={openNew} className="flex items-center gap-2">
                 <Plus size={16} />إضافة عقد
-              </Button>
+              </PermissionButton>
             </div>
           ) : (
             <Table>
@@ -342,8 +350,8 @@ export default function Contracts() {
                           <Button size="sm" variant="ghost" title="طباعة" disabled={documentOutputBlocked} onClick={() => print(<ContractDoc c={c} attachments={attachmentsByContract[c.id] ?? []} />, { title: `عقد إيجار ${c.contractNumber}`, refNumber: c.contractNumber })}><Printer size={14} /></Button>
                           <Button size="sm" variant="ghost" title="المرفقات" onClick={() => setAttachContract(c)}><Paperclip size={14} /></Button>
                           <Button size="sm" variant="ghost" title="جدول الدفعات" aria-label="جدول الدفعات" onClick={() => setPlanContract({id:c.id,contractNumber:c.contractNumber})}><CalendarDays size={14}/></Button>
-                          <Button size="sm" variant="ghost" onClick={() => openEdit(c)}><Pencil size={14} /></Button>
-                          <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(c.id)}><Trash2 size={14} /></Button>
+                          <PermissionButton size="sm" variant="ghost" onClick={() => openEdit(c)}><Pencil size={14} /></PermissionButton>
+                          <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(c.id)}><Trash2 size={14} /></PermissionButton>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -358,7 +366,7 @@ export default function Contracts() {
       <PaymentPlanDialog contract={planContract} onClose={() => setPlanContract(null)} />
 
       {/* Form Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل عقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
@@ -481,14 +489,14 @@ export default function Contracts() {
             <div><Label htmlFor="notes">ملاحظات</Label><Input id="notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : "إضافة العقد"}</Button>
+            <PermissionButton onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : "إضافة العقد"}</PermissionButton>
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Delete Confirm */}
-      <AlertDialog open={deleteId !== null} onOpenChange={o => { if (!o) setDeleteId(null); }}>
+      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
@@ -510,7 +518,7 @@ export default function Contracts() {
             </DialogTitle>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto space-y-2.5 py-1 px-1">
-            <div>
+            {canWrite && <div>
               <Label htmlFor="contract-attachment">رفع مرفق (PDF أو JPG أو PNG)</Label>
               <Input
                 id="contract-attachment" ref={fileInputRef}
@@ -521,7 +529,7 @@ export default function Contracts() {
                 className="mt-1 text-sm"
               />
               {createDoc.isPending && <p className="text-xs text-muted-foreground mt-1">جاري الرفع...</p>}
-            </div>
+            </div>}
             <div className="border rounded-md">
               {attachmentsFailed ? (
                 <div role="alert" className="p-6 text-center text-sm text-destructive">تعذر تحميل المرفقات؛ أعد فتح النافذة للمحاولة مجدداً.</div>
@@ -541,7 +549,7 @@ export default function Contracts() {
                       <div className="flex items-center gap-1 shrink-0">
                         {d.fileUrl && <Button size="sm" variant="ghost" title="عرض" onClick={() => viewAttachment(d)}><Eye size={14} /></Button>}
                         {d.fileUrl && <Button size="sm" variant="ghost" title="تنزيل" onClick={() => downloadAttachment(d)}><Download size={14} /></Button>}
-                        <Button size="sm" variant="ghost" className="text-destructive" title="حذف" onClick={() => handleAttachDelete(d.id)}><Trash2 size={14} /></Button>
+                        <PermissionButton size="sm" variant="ghost" className="text-destructive" title="حذف" onClick={() => handleAttachDelete(d.id)}><Trash2 size={14} /></PermissionButton>
                       </div>
                     </li>
                   ))}
