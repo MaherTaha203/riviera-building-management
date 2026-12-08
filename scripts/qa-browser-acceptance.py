@@ -409,6 +409,60 @@ def exercise_financial_centers(page, tenant):
     assert abs(float(api(page,"GET","/reports/trial-balance")["totalDebit"])-float(api(page,"GET","/reports/trial-balance")["totalCredit"]))<.005
     print("PASS UX-04: source navigation, cash receipt/payment reversal, linked cheque clearing exactly once, transfer reversal, bank ledger and balance parity")
 
+    # REL-F04 — all bank readers must agree, including live transfers. Exact
+    # quarter-shekel amounts avoid floating-point ambiguity in these assertions.
+    bank2=api(page,"POST","/bank-accounts",{"bankName":"QA UX04 Bank 2","accountNumber":"QA04002","accountName":"QA Settlement","currency":"ILS"},201)
+    bank2=api(page,"GET","/bank-accounts/"+str(bank2["id"]))
+    assert bank2["ledgerAccountId"] is not None
+
+    def assert_bank_parity(expected1,expected2,expected_cash):
+        banks=api(page,"GET","/bank-accounts")
+        ledger={a["id"]:a["balanceILS"] for a in api(page,"GET","/ledger/accounts")}
+        for b,expected in [(bank,expected1),(bank2,expected2)]:
+            row=next(a for a in banks if a["id"]==b["id"])
+            assert row["balanceILS"]==expected
+            assert api(page,"GET","/bank-accounts/"+str(b["id"]))["balanceILS"]==expected
+            assert ledger[b["ledgerAccountId"]]==expected
+        summary=api(page,"GET","/dashboard/summary")
+        assert abs(summary["totalBankBalanceILS"]-sum(b["balanceILS"] for b in banks))<.005
+        assert summary["cashBalanceILS"]==expected_cash
+        assert api(page,"GET","/cash-fund")["balanceILS"]==expected_cash
+        reconciliation=api(page,"GET","/ledger/reconcile")["lines"]
+        for b in (bank,bank2):
+            line=next(a for a in reconciliation if a["accountId"]==b["ledgerAccountId"])
+            assert line["match"] and abs(line["deltaILS"])<.005, line
+
+    assert_bank_parity(25,0,initial_cash)
+    inbound=api(page,"POST","/transfers",{"fromAccountId":cash["id"],"toAccountId":bank2["ledgerAccountId"],"amountILS":10.25,"txnDate":"2026-04-03"},201)
+    assert_bank_parity(25,10.25,initial_cash-10.25)
+    between=api(page,"POST","/transfers",{"fromAccountId":bank2["ledgerAccountId"],"toAccountId":bank["ledgerAccountId"],"amountILS":3.25,"txnDate":"2026-04-03"},201)
+    assert_bank_parity(28.25,7,initial_cash-10.25)
+    api(page,"DELETE","/bank-accounts/"+str(bank2["id"]),status=409)
+    api(page,"DELETE","/transfers/"+str(between["id"]),status=204)
+    assert_bank_parity(25,10.25,initial_cash-10.25)
+    api(page,"DELETE","/transfers/"+str(inbound["id"]),status=204)
+    assert_bank_parity(25,0,initial_cash)
+    api(page,"DELETE","/bank-accounts/"+str(bank2["id"]),status=409)
+
+    # A transport error must not be presented as zero or an empty bank register.
+    bank_url=API+"/bank-accounts"
+    def fail_bank(route):
+        if route.request.method=="GET":
+            route.abort()
+        else:
+            route.continue_()
+    page.route(bank_url,fail_bank)
+    try:
+        page.goto(FRONT+"/bank-accounts")
+        expect(page.get_by_role("alert").filter(has_text="تعذّر تحميل الأرصدة البنكية")).to_be_visible(timeout=30000)
+        expect(page.get_by_text("إجمالي الأرصدة البنكية",exact=True)).to_have_count(0)
+        expect(page.get_by_text("لا توجد حسابات بنكية",exact=True)).to_have_count(0)
+    finally:
+        page.unroute(bank_url,fail_bank)
+    page.get_by_role("button",name="إعادة المحاولة",exact=True).click()
+    expect(page.get_by_text("إجمالي الأرصدة البنكية",exact=True)).to_be_visible(timeout=30000)
+    print("PASS REL-F04: bank/cash/dashboard/ledger parity, cross-bank transfers, reversals, history protection and failure recovery")
+
 def exercise_standalone_cheque(page, tenant):
     bank=next(b for b in api(page,"GET","/bank-accounts") if b["accountNumber"]=="QA04001")
     tid=tenant["id"]

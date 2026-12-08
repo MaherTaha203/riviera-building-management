@@ -191,6 +191,40 @@ async function main() {
     issues.push(`${chargeBridge.rows.length} charge(s) do not sit on account 1100 for their own amount (listed above)`);
   }
 
+  // REL-F04: compare live transfer documents independently against each
+  // account/source net posting. A deleted transfer must net to zero, while
+  // each surviving transfer must debit exactly the source and credit exactly
+  // the destination. Do not repair balances or ignore offsetting source errors.
+  const transferDrift = await pool.query<{source_id: number; account_id: number; expected: string; actual: string}>(`
+    with expected as (
+      select id as source_id, from_account_id as account_id, -amount_ils as net from transfers
+      union all
+      select id, to_account_id, amount_ils from transfers
+    ), actual as (
+      select source_id, account_id,
+        sum(case when direction='credit' then amount_ils else -amount_ils end) as net
+      from financial_movements
+      where source_type='transfer' and status='posted'
+      group by source_id, account_id
+    )
+    select coalesce(e.source_id,a.source_id) as source_id,
+      coalesce(e.account_id,a.account_id) as account_id,
+      coalesce(e.net,0) as expected, coalesce(a.net,0) as actual
+    from expected e full outer join actual a
+      on e.source_id=a.source_id and e.account_id=a.account_id
+    where coalesce(e.net,0)<>coalesce(a.net,0)
+  `);
+  for (const row of transferDrift.rows) {
+    issues.push(`transfer #${row.source_id} account #${row.account_id}: expected ${row.expected}, posted ${row.actual}`);
+  }
+  const bankMirrorDrift = await pool.query<{id: number}>(`
+    select b.id from bank_accounts b
+    left join accounts a on a.legacy_bank_account_id=b.id and a.kind='bank'
+    where a.id is null
+  `);
+  for (const row of bankMirrorDrift.rows) issues.push(`bank #${row.id} has no bank ledger mirror`);
+  console.log(`  Bank/transfer bridge: ${bankMirrorDrift.rows.length} missing mirrors; ${transferDrift.rows.length} mismatched transfer legs.`);
+
   if ((nullPeriod[0] as any).n > 0) console.log(`  · ${(nullPeriod[0] as any).n} movement(s) have no period (allowed until period assignment is enabled)`);
   if ((negAmount[0] as any).n > 0) issues.push(`${(negAmount[0] as any).n} movement(s) have a negative amount_ils (invariant violation)`);
   if ((badRev[0] as any).n > 0) issues.push(`${(badRev[0] as any).n} reversal(s) point to a missing original movement`);
