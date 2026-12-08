@@ -1,5 +1,5 @@
 import { ProfileLink } from "@/components/EntityProfile";
-import { useFinancialProfile, FinancialProfile, SourceLink, ils, chequeStatusColors as statusColors, chequeLabels as statusLabels } from "@/components/FinancialProfile";
+import { useFinancialProfile, FinancialProfile, SourceLink, ils, chequeStatusColors as statusColors, chequeLabels as statusLabels, FinancialConfirm } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
@@ -15,7 +15,6 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { FilterBar } from "@/components/FilterBar";
@@ -303,7 +302,7 @@ export default function Cheques() {
         <PermissionButton disabled={busy} onClick={()=>openEdit(selected)}>تعديل الشيك</PermissionButton>
         <PermissionButton variant="destructive" disabled={busy||!!(selected?.receiptVoucherId||selected?.paymentVoucherId)} onClick={()=>setDeleteId(selected.id)}>حذف الشيك</PermissionButton>
       </FinancialProfile>
-      <AlertDialog open={canWrite&&nextStatus!==null} onOpenChange={o=>{if(!o)setNextStatus(null);}}><AlertDialogContent dir="rtl"><AlertDialogHeader><AlertDialogTitle>تأكيد تغيير حالة الشيك</AlertDialogTitle><AlertDialogDescription>سيتم تسجيل حالة {nextStatus==="cleared"?"محصل":"مرتجع"} للشيك المحدد وتطبيق أثرها المحاسبي وفق قواعد الخادم.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>تراجع</AlertDialogCancel><AlertDialogAction disabled={busy||update.isPending||selected?.status!=="pending"} onClick={()=>{if(canWrite&&selected&&nextStatus&&selected.status==="pending"&&!update.isPending&&!busy&&!isError)void changeStatus(selected.id,nextStatus);}}>تأكيد</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+      <FinancialConfirm open={nextStatus!==null} onClose={()=>setNextStatus(null)} title="تأكيد تغيير حالة الشيك" description={"سيتم تسجيل حالة "+(nextStatus==="cleared"?"محصل":"مرتجع")+" للشيك المحدد وتطبيق أثرها المحاسبي وفق قواعد الخادم."} busy={busy||update.isPending||selected?.status!=="pending"} action="تأكيد" cancel="تراجع" danger={false} onConfirm={()=>{if(selected&&nextStatus)void changeStatus(selected.id,nextStatus);}}/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing != null ? "تعديل الشيك" : "إضافة شيك جديد"}</DialogTitle></DialogHeader>
@@ -372,18 +371,7 @@ export default function Cheques() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
-        <AlertDialogContent dir="rtl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>لا يمكن حذف شيك مرتبط بسند مباشرة. يُعكس أثر الشيك المستقل عند السماح بالحذف؛ وتظل حماية الفترات سارية.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
-            <AlertDialogCancel>إلغاء</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={handleDelete} busy={del.isPending} description="لا يمكن حذف شيك مرتبط بسند مباشرة. يُعكس أثر الشيك المستقل عند السماح بالحذف؛ وتظل حماية الفترات سارية."/>
 
       <Dialog open={canWrite && (legacyOpen)} onOpenChange={setLegacyOpen}>
         <DialogContent className="sm:max-w-2xl flex flex-col overflow-hidden" dir="rtl">

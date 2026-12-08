@@ -1,3 +1,6 @@
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from "@/components/ui/alert-dialog";
+import { ReportTable } from "@/lib/print/documents";
+import { usePrint, fmtDate, fmtMoney } from "@/lib/print";
 import { useLocation, useSearch } from "wouter";
 import { useEntityContext, entityPath } from "@/lib/tenant-context";
 import { EntityProfile, ProfileFields, ProfileLink } from "@/components/EntityProfile";
@@ -53,4 +56,19 @@ export function VoucherProfile({id,record,receipt,busy,blocked,onClose,onEdit,on
 const sources:Record<string,[string,string]>={receipt_voucher:["/receipt-vouchers","voucherId"],payment_voucher:["/payment-vouchers","voucherId"],receipt:["/receipt-vouchers","voucherId"],payment:["/payment-vouchers","voucherId"],cheque:["/cheques","chequeId"],transfer:["/transfers","transferId"]};
 export function MovementSource({type,id,children}:{type:string;id?:number|null;children:ReactNode}){
   const source=sources[type];return source?<SourceLink path={source[0]} idKey={source[1]} id={id}>{children}</SourceLink>:<>{children}</>;
+}
+
+export function FinancialConfirm({open,onClose,onConfirm,title="تأكيد الحذف",description,busy=false,action="حذف",cancel="إلغاء",danger=true}:{open:boolean;onClose:()=>void;onConfirm:()=>void;title?:string;description:ReactNode;busy?:boolean;action?:string;cancel?:string;danger?:boolean}){
+  const {canWrite}=usePermissions();
+  return <AlertDialog open={canWrite&&open} onOpenChange={v=>{if(!v)onClose();}}><AlertDialogContent dir="rtl"><AlertDialogHeader><AlertDialogTitle>{title}</AlertDialogTitle><AlertDialogDescription>{description}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter className="flex-row-reverse gap-2"><AlertDialogAction className={danger?"bg-destructive":undefined} disabled={busy} onClick={()=>{if(canWrite&&!busy)onConfirm();}}>{action}</AlertDialogAction><AlertDialogCancel>{cancel}</AlertDialogCancel></AlertDialogFooter></AlertDialogContent></AlertDialog>;
+}
+export function useVoucherRegister(rows:any[],receipt:boolean){
+  const print=usePrint();
+  return ()=>print(<ReportTable columns={[
+    {label:"رقم السند",render:(v:any)=><span className="ltr-nums">{v.voucherNumber}</span>},
+    {label:"التاريخ",render:(v:any)=><span className="ltr-nums">{fmtDate(v.date)}</span>},
+    {label:receipt?"الدافع":"المستفيد",render:(v:any)=>receipt?v.payerName:v.beneficiaryName},
+    ...(receipt?[]:[{label:"البند",render:(v:any)=>v.category}]),
+    {label:"المبلغ (شيكل)",render:(v:any)=><span className="ltr-nums">{fmtMoney(v.amountILS,"ILS")}</span>}
+  ]} rows={rows} footer={<tr><td colSpan={receipt?3:4}>الإجمالي</td><td className="ltr-nums">{fmtMoney(rows.reduce((s,v)=>s+Number(v.amountILS),0),"ILS")}</td></tr>}/>,{title:"سجل سندات "+(receipt?"القبض":"الصرف")});
 }

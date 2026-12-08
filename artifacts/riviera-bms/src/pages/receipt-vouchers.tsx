@@ -1,5 +1,5 @@
 import { ProfileLink } from "@/components/EntityProfile";
-import { useFinancialProfile, VoucherProfile, payMethodLabels, chequeStatusColors, receiptChequeLabels as chequeStatusLabels } from "@/components/FinancialProfile";
+import { useFinancialProfile, VoucherProfile, payMethodLabels, chequeStatusColors, receiptChequeLabels as chequeStatusLabels, FinancialConfirm, useVoucherRegister } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
@@ -16,7 +16,6 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { FilterBar } from "@/components/FilterBar";
@@ -29,7 +28,7 @@ import { Plus, Pencil, Trash2, Receipt, Printer } from "lucide-react";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
-import { ReceiptVoucherDoc, ReportTable } from "@/lib/print/documents";
+import { ReceiptVoucherDoc } from "@/lib/print/documents";
 
 const emptyForm = {
   date: new Date().toISOString().split("T")[0],
@@ -227,19 +226,7 @@ export default function ReceiptVouchers() {
     : [];
 
   const print = usePrint();
-  const printRegister = () => print(
-    <ReportTable
-      columns={[
-        { label: "رقم السند", render: (v: any) => <span className="ltr-nums">{v.voucherNumber}</span> },
-        { label: "التاريخ", render: (v: any) => <span className="ltr-nums">{fmtDate(v.date)}</span> },
-        { label: "الدافع", render: (v: any) => v.payerName },
-        { label: "المبلغ (شيكل)", render: (v: any) => <span className="ltr-nums">{fmtMoney(v.amountILS, "ILS")}</span> },
-      ]}
-      rows={filtered}
-      footer={<tr><td colSpan={4}>الإجمالي</td><td className="ltr-nums">{fmtMoney(filtered.reduce((s, v) => s + Number(v.amountILS), 0), "ILS")}</td></tr>}
-    />,
-    { title: "سجل سندات القبض" },
-  );
+  const printRegister=useVoucherRegister(filtered,true);
 
   if (isLoading) return <div className="p-8 text-center animate-pulse text-muted-foreground">جاري التحميل...</div>;
 
@@ -454,18 +441,7 @@ export default function ReceiptVouchers() {
       </Dialog>
 
       {/* Delete Confirm */}
-      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
-        <AlertDialogContent dir="rtl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>سيُعكس الأثر المحاسبي للسند وتُحرر تخصيصاته عند الاقتضاء. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} disabled={del.isPending} className="bg-destructive ">حذف</AlertDialogAction>
-            <AlertDialogCancel>إلغاء</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={handleDelete} busy={del.isPending} description="سيُعكس الأثر المحاسبي للسند وتُحرر تخصيصاته عند الاقتضاء. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم."/>
     </div>
   );
 }

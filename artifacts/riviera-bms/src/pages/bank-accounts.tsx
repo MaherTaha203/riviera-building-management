@@ -1,6 +1,5 @@
 import { ProfileLink } from "@/components/EntityProfile";
-import { useFinancialProfile, FinancialProfile, SourceLink, ils } from "@/components/FinancialProfile";
-import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from "@/components/ui/alert-dialog";
+import { useFinancialProfile, FinancialProfile, SourceLink, ils, FinancialConfirm } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState } from "react";
@@ -141,7 +140,7 @@ export default function BankAccounts() {
         <PermissionButton disabled={isFetching} onClick={()=>openEdit(selected)}>تعديل الحساب</PermissionButton>
         <PermissionButton variant="destructive" disabled={isFetching||del.isPending} onClick={()=>setDeleteId(selected.id)}>حذف الحساب</PermissionButton>
       </FinancialProfile>
-      <AlertDialog open={canWrite&&deleteId!==null} onOpenChange={o=>{if(!o)setDeleteId(null);}}><AlertDialogContent dir="rtl"><AlertDialogHeader><AlertDialogTitle>حذف الحساب البنكي</AlertDialogTitle><AlertDialogDescription>لا يسمح الخادم بحذف حساب مرتبط بسند أو شيك أو له تاريخ حركات مالية. لا يمكن التراجع عن حذف حساب غير مستخدم.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>تراجع</AlertDialogCancel><AlertDialogAction disabled={del.isPending||isFetching} onClick={()=>{if(deleteId!==null)void handleDelete(deleteId);}}>حذف</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+      <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={()=>{if(deleteId!==null)void handleDelete(deleteId);}} busy={del.isPending||isFetching} title="حذف الحساب البنكي" cancel="تراجع" description="لا يسمح الخادم بحذف حساب مرتبط بسند أو شيك أو له تاريخ حركات مالية. لا يمكن التراجع عن حذف حساب غير مستخدم."/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل حساب" : "إضافة حساب بنكي"}</DialogTitle></DialogHeader>
