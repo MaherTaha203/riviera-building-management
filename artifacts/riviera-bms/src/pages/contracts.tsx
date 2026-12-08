@@ -380,7 +380,7 @@ export default function Contracts() {
                   id="tenantId"
                   className="mt-1"
                   invalid={!!errors.tenantId}
-                  disabled={contextId!==null}
+                  disabled={contextId!==null||editing!==null}
                   value={form.tenantId}
                   onChange={v => { setForm(f => ({ ...f, tenantId: v })); clear("tenantId"); }}
                   options={(tenants as any[]).map((t: any) => ({ value: String(t.id), label: t.name }))}
@@ -395,7 +395,7 @@ export default function Contracts() {
                   id="unitId"
                   className="mt-1"
                   invalid={!!errors.unitId}
-                  disabled={unitScope!==null}
+                  disabled={unitScope!==null||editing!==null}
                   value={form.unitId}
                   onChange={v => { setForm(f => ({ ...f, unitId: v })); clear("unitId"); }}
                   options={(units as any[]).map((u: any) => ({ value: String(u.id), label: `وحدة ${u.unitNumber}${u.status === "occupied" ? " (مؤجرة حالياً)" : u.status === "maintenance" ? " (صيانة)" : ""}` }))}
@@ -504,7 +504,7 @@ export default function Contracts() {
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>هل أنت متأكد من حذف هذا العقد؟ لا يمكن التراجع عن هذا الإجراء.</AlertDialogDescription>
+            <AlertDialogDescription>سيُحذف العقد إن سمحت ارتباطاته بذلك، وتُحدّث حالة الوحدة. لا يمكن التراجع عن الحذف.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
             <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>

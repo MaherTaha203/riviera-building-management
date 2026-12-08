@@ -227,7 +227,7 @@ export default function Units() {
         {selected?<><ProfileFields fields={[["رقم الوحدة",selected.unitNumber],["الطابق",selected.floor],["النوع",typeLabels[selected.type]??selected.type],["المساحة (م²)",selected.area],["الحالة",statusLabels[selected.status]?.label??selected.status],["الوصف",selected.description]]}/>
         <div className="flex flex-wrap gap-2">
           <PermissionButton disabled={!ready} onClick={()=>openEdit(selected)}>تعديل الوحدة</PermissionButton>
-          <PermissionButton variant="destructive" disabled={!ready} onClick={()=>setDeleteId(selected.id)}>حذف الوحدة</PermissionButton>
+          <PermissionButton variant="destructive" disabled={!ready||contracts.isError||contracts.isFetching||related.length>0} onClick={()=>setDeleteId(selected.id)}>حذف الوحدة</PermissionButton>
           <Button variant="outline" onClick={()=>navigate(entityPath("/contracts","unitId",selected.id))}>إدارة عقود الوحدة</Button>
         </div>
         <h3 className="font-medium border-t pt-2">العقود المرتبطة</h3>
