@@ -50,6 +50,13 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+const listLabels=["رقم العقد","المستأجر","الوحدة","تاريخ البداية","تاريخ الانتهاء","دورية الدفع","الدفعة (₪)","عدد الدفعات","المعادل السنوي (₪)","إجمالي العقد (₪)","الصافي بعد التعديلات (₪)"];
+function listValues(c:any,printed=false){
+  const d=contractDisplay(c),date=printed?fmtDate:formatDate,format=printed?fmtMoney:formatAmount;
+  const money=(n:number|null)=>n==null?"—":format(n,"ILS");
+  return [c.contractNumber,c.tenantName,c.unitNumber,date(c.startDate),date(c.endDate),d.frequency,paymentLabel(c,n=>money(n)),d.count??"—",money(d.annual),money(d.total),money(c.netContractTotalILS??d.total)];
+}
+
 export default function Contracts() {
   const contextId=useTenantContext();
   const contractId=useEntityContext("contractId"),unitScope=useEntityContext("unitId");
@@ -65,7 +72,7 @@ export default function Contracts() {
   const scopedContracts=(contracts as any[]).filter(c=>(contextId===null||c.tenantId===contextId)&&(unitScope===null||c.unitId===unitScope));
   const selected=scopedContracts.find(c=>c.id===contractId);
   const ready=!!selected&&!isError&&!isFetching;
-  const display=selected?contractDisplay(selected):null;
+  const display=selected?listValues(selected):null;
   const { data: tenants = [] } = useListTenants();
   const { data: units = [] } = useListUnits();
   const { data: rates } = useGetExchangeRates();
@@ -277,25 +284,7 @@ export default function Contracts() {
     { title: "جميع عقود الإيجار" },
   );
 
-  const printList = () => print(
-    <ReportTable
-      columns={[
-        { label: "رقم العقد", render: (c: any) => <span className="ltr-nums">{c.contractNumber}</span> },
-        { label: "المستأجر", render: (c: any) => c.tenantName },
-        { label: "الوحدة", render: (c: any) => <span className="ltr-nums">{c.unitNumber}</span> },
-        { label: "البداية", render: (c: any) => <span className="ltr-nums">{fmtDate(c.startDate)}</span> },
-        { label: "الانتهاء", render: (c: any) => <span className="ltr-nums">{fmtDate(c.endDate)}</span> },
-        { label: "دورية الدفع", render: (c: any) => contractDisplay(c).frequency },
-        { label: "الدفعة (₪)", render: (c: any) => paymentLabel(c, n => fmtMoney(n, "ILS")) },
-        { label: "عدد الدفعات", render: (c: any) => contractDisplay(c).count ?? "—" },
-        { label: "المعادل السنوي (₪)", render: (c: any) => contractDisplay(c).annual == null ? "—" : fmtMoney(contractDisplay(c).annual, "ILS") },
-        { label: "إجمالي العقد (₪)", render: (c: any) => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total, "ILS") },
-        { label: "الصافي بعد التعديلات (₪)", render: (c:any)=>c.netContractTotalILS==null?(contractDisplay(c).total==null?"—":fmtMoney(contractDisplay(c).total,"ILS")):fmtMoney(c.netContractTotalILS,"ILS") },
-      ]}
-      rows={scopedContracts}
-    />,
-    { title: "قائمة العقود" },
-  );
+  const printList=()=>print(<ReportTable columns={listLabels.map((label,i)=>({label:i===3?"البداية":i===4?"الانتهاء":label,className:[0,2,3,4].includes(i)?"ltr-nums":undefined,render:(row:any[])=>row[i]}))} rows={scopedContracts.map(c=>listValues(c,true))}/>,{title:"قائمة العقود"});
 
   if (isLoading) return <div className="p-8 text-center text-muted-foreground animate-pulse">جاري التحميل...</div>;
 
@@ -312,7 +301,7 @@ export default function Contracts() {
               { label: "طباعة كل العقود", onClick: printAllContracts },
             ]}
             exportSpec={{ filename: "contracts", headers: ["رقم العقد","المستأجر","الوحدة","البداية","الانتهاء","دورية الدفع","الدفعة (شيكل)","الدفعة الأخيرة (شيكل)","عدد الدفعات","المعادل السنوي (شيكل)","إجمالي العقد (شيكل)","الصافي بعد التعديلات (شيكل)","الحالة"],
-              getRows: () => scopedContracts.map((c: any) => [c.contractNumber, c.tenantName, c.unitNumber, c.startDate, c.endDate, contractDisplay(c).frequency, contractDisplay(c).first ?? "", contractDisplay(c).last ?? "", contractDisplay(c).count ?? "", contractDisplay(c).annual ?? "", contractDisplay(c).total ?? "", c.netContractTotalILS ?? contractDisplay(c).total ?? "", c.status]) }}
+              getRows: () => scopedContracts.map((c: any) => {const d=contractDisplay(c);return [c.contractNumber,c.tenantName,c.unitNumber,c.startDate,c.endDate,d.frequency,d.first??"",d.last??"",d.count??"",d.annual??"",d.total??"",c.netContractTotalILS??d.total??"",c.status];}) }}
           />
           <PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة عقد</PermissionButton>
         </div>
@@ -336,16 +325,7 @@ export default function Contracts() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>رقم العقد</TableHead>
-                  <TableHead>المستأجر</TableHead>
-                  <TableHead>الوحدة</TableHead>
-                  <TableHead>تاريخ البداية</TableHead>
-                  <TableHead>تاريخ الانتهاء</TableHead>
-                  <TableHead>دورية الدفع</TableHead>
-                  <TableHead>الدفعة (₪)</TableHead>
-                  <TableHead>عدد الدفعات</TableHead>
-                  <TableHead>المعادل السنوي (₪)</TableHead>
-                  <TableHead>إجمالي العقد (₪)</TableHead>
+                  {listLabels.slice(0,10).map(label=><TableHead key={label}>{label}</TableHead>)}
                   <TableHead>الحالة</TableHead>
                 </TableRow>
               </TableHeader>
@@ -355,15 +335,7 @@ export default function Contracts() {
                   return (
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
-                      <TableCell>{c.tenantName}</TableCell>
-                      <TableCell className="ltr-nums">{c.unitNumber}</TableCell>
-                      <TableCell className="ltr-nums">{formatDate(c.startDate)}</TableCell>
-                      <TableCell className="ltr-nums">{formatDate(c.endDate)}</TableCell>
-                      <TableCell>{contractDisplay(c).frequency}</TableCell>
-                      <TableCell>{paymentLabel(c, n => formatAmount(n, "ILS"))}</TableCell>
-                      <TableCell className="ltr-nums">{contractDisplay(c).count ?? "—"}</TableCell>
-                      <TableCell className="ltr-nums">{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
-                      <TableCell className="ltr-nums">{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}{c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>
+                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[1,2,3,6,7,8].includes(i)?"ltr-nums":undefined}>{value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>)}
                       <TableCell><Badge variant={st.variant}>{st.label}</Badge></TableCell>
                     </TableRow>
                   );
@@ -378,13 +350,9 @@ export default function Contracts() {
         {selected&&display?<><ProfileFields fields={[
           ["المستأجر",<ProfileLink onClick={()=>navigate(tenantPath("/tenants",selected.tenantId))}>{selected.tenantName}</ProfileLink>],
           ["الوحدة",<ProfileLink onClick={()=>navigate(entityPath("/units","unitId",selected.unitId))}>{selected.unitNumber}</ProfileLink>],
-          ["تاريخ البداية",formatDate(selected.startDate)],["تاريخ الانتهاء",formatDate(selected.endDate)],
-          ["الحالة",statusLabels[selected.status]?.label??selected.status],["دورية الدفع",display.frequency],
+          ...listLabels.slice(3).map((label,i)=>[label,display[i+3]] as [string,React.ReactNode]),
+          ["الحالة",statusLabels[selected.status]?.label??selected.status],
           [selected.rentBasis==="annual"?"إيجار كامل مدة العقد":"إيجار فترة الدفع",formatAmount(selected.rentAmount,selected.currency)],
-          ["الدفعة",paymentLabel(selected,n=>formatAmount(n,"ILS"))],["عدد الدفعات",display.count],
-          ["المعادل السنوي",display.annual==null?"—":formatAmount(display.annual,"ILS")],
-          ["إجمالي العقد",display.total==null?"—":formatAmount(display.total,"ILS")],
-          ["الصافي بعد التعديلات",selected.netContractTotalILS==null?"—":formatAmount(selected.netContractTotalILS,"ILS")],
           ["مبلغ التأمين",selected.depositAmount==null?"—":formatAmount(selected.depositAmount,selected.currency)],
           ["طريقة الدفع",payMethodLabels[selected.paymentMethod]??selected.paymentMethod],
           ["ملاحظات",selected.notes],["شروط إضافية",selected.additionalTerms]
