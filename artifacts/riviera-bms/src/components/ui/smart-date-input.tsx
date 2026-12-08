@@ -5,7 +5,7 @@ import { CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { parseSmartDate, parseStrictDate, isoToDisplay, dateToIso } from "@/lib/smartDate";
 
-// Lazy-load the calendar (react-day-picker) so it only downloads when a user
+// Lazy-load the single-date calendar so it only downloads when a user
 // actually opens the picker — the smart typing path stays lightweight.
 const Calendar = lazy(() => import("@/components/ui/calendar").then((m) => ({ default: m.Calendar })));
 

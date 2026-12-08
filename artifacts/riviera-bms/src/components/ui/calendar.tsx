@@ -1,211 +1,97 @@
-import * as React from "react"
-import {
-  ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from "lucide-react"
-import { DayButton, DayPicker, getDefaultClassNames } from "react-day-picker"
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { dateToIso } from "@/lib/smartDate";
 
-import { cn } from "@/lib/utils"
-import { Button, buttonVariants } from "@/components/ui/button"
-
-function Calendar({
-  className,
-  classNames,
-  showOutsideDays = true,
-  captionLayout = "label",
-  buttonVariant = "ghost",
-  formatters,
-  components,
-  ...props
-}: React.ComponentProps<typeof DayPicker> & {
-  buttonVariant?: React.ComponentProps<typeof Button>["variant"]
-}) {
-  const defaultClassNames = getDefaultClassNames()
-
-  return (
-    <DayPicker
-      showOutsideDays={showOutsideDays}
-      className={cn(
-        "bg-background group/calendar p-3 [--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent",
-        String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
-        String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
-        className
-      )}
-      captionLayout={captionLayout}
-      formatters={{
-        formatMonthDropdown: (date) =>
-          date.toLocaleString("default", { month: "short" }),
-        ...formatters,
-      }}
-      classNames={{
-        root: cn("w-fit", defaultClassNames.root),
-        months: cn(
-          "relative flex flex-col gap-4 md:flex-row",
-          defaultClassNames.months
-        ),
-        month: cn("flex w-full flex-col gap-4", defaultClassNames.month),
-        nav: cn(
-          "absolute inset-x-0 top-0 flex w-full items-center justify-between gap-1",
-          defaultClassNames.nav
-        ),
-        button_previous: cn(
-          buttonVariants({ variant: buttonVariant }),
-          "h-[--cell-size] w-[--cell-size] select-none p-0 aria-disabled:opacity-50",
-          defaultClassNames.button_previous
-        ),
-        button_next: cn(
-          buttonVariants({ variant: buttonVariant }),
-          "h-[--cell-size] w-[--cell-size] select-none p-0 aria-disabled:opacity-50",
-          defaultClassNames.button_next
-        ),
-        month_caption: cn(
-          "flex h-[--cell-size] w-full items-center justify-center px-[--cell-size]",
-          defaultClassNames.month_caption
-        ),
-        dropdowns: cn(
-          "flex h-[--cell-size] w-full items-center justify-center gap-1.5 text-sm font-medium",
-          defaultClassNames.dropdowns
-        ),
-        dropdown_root: cn(
-          "has-focus:border-ring border-input shadow-xs has-focus:ring-ring/50 has-focus:ring-[3px] relative rounded-md border",
-          defaultClassNames.dropdown_root
-        ),
-        dropdown: cn(
-          "bg-popover absolute inset-0 opacity-0",
-          defaultClassNames.dropdown
-        ),
-        caption_label: cn(
-          "select-none font-medium",
-          captionLayout === "label"
-            ? "text-sm"
-            : "[&>svg]:text-muted-foreground flex h-8 items-center gap-1 rounded-md pl-2 pr-1 text-sm [&>svg]:size-3.5",
-          defaultClassNames.caption_label
-        ),
-        table: "w-full border-collapse",
-        weekdays: cn("flex", defaultClassNames.weekdays),
-        weekday: cn(
-          "text-muted-foreground flex-1 select-none rounded-md text-[0.8rem] font-normal",
-          defaultClassNames.weekday
-        ),
-        week: cn("mt-2 flex w-full", defaultClassNames.week),
-        week_number_header: cn(
-          "w-[--cell-size] select-none",
-          defaultClassNames.week_number_header
-        ),
-        week_number: cn(
-          "text-muted-foreground select-none text-[0.8rem]",
-          defaultClassNames.week_number
-        ),
-        day: cn(
-          "group/day relative aspect-square h-full w-full select-none p-0 text-center [&:first-child[data-selected=true]_button]:rounded-l-md [&:last-child[data-selected=true]_button]:rounded-r-md",
-          defaultClassNames.day
-        ),
-        range_start: cn(
-          "bg-accent rounded-l-md",
-          defaultClassNames.range_start
-        ),
-        range_middle: cn("rounded-none", defaultClassNames.range_middle),
-        range_end: cn("bg-accent rounded-r-md", defaultClassNames.range_end),
-        today: cn(
-          "bg-accent text-accent-foreground rounded-md data-[selected=true]:rounded-none",
-          defaultClassNames.today
-        ),
-        outside: cn(
-          "text-muted-foreground aria-selected:text-muted-foreground",
-          defaultClassNames.outside
-        ),
-        disabled: cn(
-          "text-muted-foreground opacity-50",
-          defaultClassNames.disabled
-        ),
-        hidden: cn("invisible", defaultClassNames.hidden),
-        ...classNames,
-      }}
-      components={{
-        Root: ({ className, rootRef, ...props }) => {
-          return (
-            <div
-              data-slot="calendar"
-              ref={rootRef}
-              className={cn(className)}
-              {...props}
-            />
-          )
-        },
-        Chevron: ({ className, orientation, ...props }) => {
-          if (orientation === "left") {
-            return (
-              <ChevronLeftIcon className={cn("size-4", className)} {...props} />
-            )
-          }
-
-          if (orientation === "right") {
-            return (
-              <ChevronRightIcon
-                className={cn("size-4", className)}
-                {...props}
-              />
-            )
-          }
-
-          return (
-            <ChevronDownIcon className={cn("size-4", className)} {...props} />
-          )
-        },
-        DayButton: CalendarDayButton,
-        WeekNumber: ({ children, ...props }) => {
-          return (
-            <td {...props}>
-              <div className="flex size-[--cell-size] items-center justify-center text-center">
-                {children}
-              </div>
-            </td>
-          )
-        },
-        ...components,
-      }}
-      {...props}
-    />
-  )
+// SmartDateInput is the sole consumer: a single-date calendar, not a range
+// picker. Keep the same ISO/local-date contract without shipping a generic
+// calendar engine. The visible grid includes adjacent-month days.
+const monthLabel = new Intl.DateTimeFormat("ar", { month: "long", year: "numeric", calendar: "gregory", numberingSystem: "latn" });
+const weekdays = ["أحد", "اثن", "ثلا", "أرب", "خمي", "جمع", "سبت"];
+const day = (d: Date, delta = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + delta);
+const valid = (d: Date) => Number.isFinite(d.getTime()) && d.getFullYear() >= 1000 && d.getFullYear() <= 9999;
+function shiftMonth(d: Date, delta: number) {
+  const first = new Date(d.getFullYear(), d.getMonth() + delta, 1);
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return new Date(first.getFullYear(), first.getMonth(), Math.min(d.getDate(), last));
+}
+interface CalendarProps {
+  mode: "single";
+  selected?: Date;
+  onSelect: (date: Date | undefined) => void;
 }
 
-function CalendarDayButton({
-  className,
-  day,
-  modifiers,
-  ...props
-}: React.ComponentProps<typeof DayButton>) {
-  const defaultClassNames = getDefaultClassNames()
+export function Calendar({ selected, onSelect }: CalendarProps) {
+  const [active, setActive] = useState(() => selected && valid(selected) ? day(selected) : day(new Date()));
+  const focusNext = useRef(false);
+  const activeButton = useRef<HTMLButtonElement>(null);
+  const year = active.getFullYear();
+  const month = active.getMonth();
+  const first = new Date(year, month, 1);
+  const start = day(first, -first.getDay());
+  const last = new Date(year, month + 1, 0).getDate();
+  const weeks = Math.ceil((first.getDay() + last) / 7);
+  const selectedIso = selected && valid(selected) ? dateToIso(selected) : "";
+  const activeIso = dateToIso(active);
+  const todayIso = dateToIso(new Date());
 
-  const ref = React.useRef<HTMLButtonElement>(null)
-  React.useEffect(() => {
-    if (modifiers.focused) ref.current?.focus()
-  }, [modifiers.focused])
+  useEffect(() => {
+    if (focusNext.current) {
+      focusNext.current = false;
+      activeButton.current?.focus();
+    }
+  }, [active]);
+
+  function move(next: Date, focus = false) {
+    if (!valid(next)) return;
+    focusNext.current = focus;
+    setActive(next);
+  }
+  function keyboard(e: KeyboardEvent<HTMLButtonElement>) {
+    const next = e.key === "ArrowLeft" ? day(active, -1)
+      : e.key === "ArrowRight" ? day(active, 1)
+      : e.key === "ArrowUp" ? day(active, -7)
+      : e.key === "ArrowDown" ? day(active, 7)
+      : e.key === "Home" ? day(active, -active.getDay())
+      : e.key === "End" ? day(active, 6 - active.getDay())
+      : e.key === "PageUp" ? shiftMonth(active, e.shiftKey ? -12 : -1)
+      : e.key === "PageDown" ? shiftMonth(active, e.shiftKey ? 12 : 1)
+      : null;
+    if (next) { e.preventDefault(); move(next, true); }
+  }
 
   return (
-    <Button
-      ref={ref}
-      variant="ghost"
-      size="icon"
-      data-day={day.date.toLocaleDateString()}
-      data-selected-single={
-        modifiers.selected &&
-        !modifiers.range_start &&
-        !modifiers.range_end &&
-        !modifiers.range_middle
-      }
-      data-range-start={modifiers.range_start}
-      data-range-end={modifiers.range_end}
-      data-range-middle={modifiers.range_middle}
-      className={cn(
-        "data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground data-[range-middle=true]:bg-accent data-[range-middle=true]:text-accent-foreground data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground group-data-[focused=true]/day:border-ring group-data-[focused=true]/day:ring-ring/50 flex aspect-square h-auto w-full min-w-[--cell-size] flex-col gap-1 font-normal leading-none data-[range-end=true]:rounded-md data-[range-middle=true]:rounded-none data-[range-start=true]:rounded-md group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:ring-[3px] [&>span]:text-xs [&>span]:opacity-70",
-        defaultClassNames.day,
-        className
-      )}
-      {...props}
-    />
-  )
+    <div data-slot="calendar" dir="ltr" className="w-fit bg-background p-3">
+      <div className="flex items-center justify-between gap-2 pb-3">
+        <button type="button" aria-label="الشهر السابق" disabled={!valid(shiftMonth(active, -1))}
+          className="grid size-8 place-items-center rounded-md hover:bg-accent focus-visible:outline focus-visible:outline-2 disabled:opacity-40"
+          onClick={() => move(shiftMonth(active, -1))}><ChevronLeft size={17}/></button>
+        <span aria-live="polite" className="text-sm font-medium">{monthLabel.format(active)}</span>
+        <button type="button" aria-label="الشهر التالي" disabled={!valid(shiftMonth(active, 1))}
+          className="grid size-8 place-items-center rounded-md hover:bg-accent focus-visible:outline focus-visible:outline-2 disabled:opacity-40"
+          onClick={() => move(shiftMonth(active, 1))}><ChevronRight size={17}/></button>
+      </div>
+      <table role="grid" aria-label={monthLabel.format(active)} className="border-collapse">
+        <thead><tr>{weekdays.map(label => <th key={label} scope="col" className="size-8 text-[11px] font-normal text-muted-foreground">{label}</th>)}</tr></thead>
+        <tbody>{Array.from({ length: weeks }, (_, week) => (
+          <tr key={week}>{Array.from({ length: 7 }, (_, weekday) => {
+            const d = day(start, week * 7 + weekday);
+            const iso = dateToIso(d);
+            const picked = iso === selectedIso;
+            const focused = iso === activeIso;
+            const outside = d.getMonth() !== month;
+            return <td key={weekday} role="gridcell" aria-selected={picked} className="p-0.5">
+              <button type="button" aria-label={iso} aria-current={iso === todayIso ? "date" : undefined}
+                ref={focused ? activeButton : undefined} tabIndex={focused ? 0 : -1} disabled={!valid(d)}
+                onKeyDown={keyboard} onClick={() => onSelect(d)}
+                className={cn("grid size-8 place-items-center rounded-md text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40",
+                  picked ? "bg-primary text-primary-foreground" : "hover:bg-accent",
+                  !picked && outside && "text-muted-foreground",
+                  !picked && iso === todayIso && "bg-accent font-semibold")}>{d.getDate()}</button>
+            </td>;
+          })}</tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
 }
-
-export { Calendar, CalendarDayButton }
