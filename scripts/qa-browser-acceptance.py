@@ -345,6 +345,70 @@ def exercise_entity_centers(page, tenant):
     expect(center.locator("[data-permission=write]")).to_have_count(0)
     print("PASS UX-03: contract and unit profiles, existing editors/plan/attachments, scoped records, navigation and unchanged balance")
 
+def exercise_financial_centers(page, tenant):
+    contract=next(c for c in api(page,"GET","/contracts") if c["tenantId"]==tenant["id"])
+    bank=api(page,"POST","/bank-accounts",{"bankName":"QA UX04 Bank","accountNumber":"QA04001","accountName":"QA UX04","currency":"ILS"},201)
+    bank=api(page,"GET","/bank-accounts/"+str(bank["id"]))
+    assert bank["ledgerAccountId"] is not None
+    initial_cash=api(page,"GET","/cash-fund")["balanceILS"]
+    initial_stmt=api(page,"GET","/account-statements?tenantId="+str(tenant["id"]))["closingBalance"]
+    receipt=api(page,"POST","/receipt-vouchers",{"date":"2026-04-01","payerName":tenant["name"],"tenantId":tenant["id"],"contractId":contract["id"],"amount":40,"currency":"ILS","exchangeRate":1,"amountILS":40,"paymentMethod":"cash"},201)
+    payment=api(page,"POST","/payment-vouchers",{"date":"2026-04-01","beneficiaryName":"QA UX04 Payment","category":"صيانة","amount":5,"currency":"ILS","exchangeRate":1,"amountILS":5,"paymentMethod":"cash"},201)
+    assert api(page,"GET","/cash-fund")["balanceILS"]==initial_cash+35
+    page.goto(FRONT+"/cash-fund")
+    row=page.locator("tbody tr").filter(has_text=receipt["voucherNumber"])
+    row.get_by_role("button").click()
+    center=page.get_by_test_id("receipt-center")
+    expect(center).to_contain_text(receipt["voucherNumber"])
+    expect(center.get_by_role("button",name="طباعة",exact=True)).to_be_enabled()
+    center.get_by_role("button",name="إلغاء السند",exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button",name="حذف",exact=True).click()
+    expect(center).to_have_count(0)
+    assert api(page,"GET","/cash-fund")["balanceILS"]==initial_cash-5
+    assert api(page,"GET","/account-statements?tenantId="+str(tenant["id"]))["closingBalance"]==initial_stmt
+    page.goto(FRONT+"/payment-vouchers?voucherId="+str(payment["id"]))
+    center=page.get_by_test_id("payment-center")
+    expect(center).to_contain_text("QA UX04 Payment")
+    center.get_by_role("button",name="إلغاء السند",exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button",name="حذف",exact=True).click()
+    expect(center).to_have_count(0)
+    assert api(page,"GET","/cash-fund")["balanceILS"]==initial_cash
+    receipt=api(page,"POST","/receipt-vouchers",{"date":"2026-04-01","payerName":tenant["name"],"tenantId":tenant["id"],"contractId":contract["id"],"amount":25,"currency":"ILS","exchangeRate":1,"amountILS":25,"paymentMethod":"cheque","bankAccountId":bank["id"],"chequeNumber":"QA-UX04-CHEQUE","bankName":bank["bankName"],"chequeDate":"2026-04-01","dueDate":"2026-04-02","accountHolderName":tenant["name"]},201)
+    linked=api(page,"GET","/receipt-vouchers/"+str(receipt["id"]))
+    assert linked["chequeId"] and linked["chequeStatus"]=="pending"
+    assert api(page,"GET","/bank-accounts/"+str(bank["id"]))["balanceILS"]==0
+    page.goto(FRONT+"/receipt-vouchers?voucherId="+str(receipt["id"]))
+    page.get_by_test_id("receipt-center").get_by_role("button",name="QA-UX04-CHEQUE",exact=True).click()
+    center=page.get_by_test_id("cheque-center")
+    expect(center.get_by_role("button",name="حذف الشيك",exact=True)).to_be_disabled()
+    center.get_by_role("button",name="محصل",exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button",name="تأكيد",exact=True).click()
+    expect(center.get_by_role("button",name="محصل",exact=True)).to_have_count(0)
+    assert api(page,"GET","/bank-accounts/"+str(bank["id"]))["balanceILS"]==25
+    assert api(page,"GET","/account-statements?tenantId="+str(tenant["id"]))["closingBalance"]==initial_stmt-25
+    center.get_by_role("button",name=receipt["voucherNumber"],exact=True).click()
+    expect(page.get_by_test_id("receipt-center").get_by_role("button",name="إلغاء السند",exact=True)).to_be_disabled()
+    cash=next(a for a in api(page,"GET","/ledger/accounts") if a["kind"]=="cash")
+    transfer=api(page,"POST","/transfers",{"fromAccountId":bank["ledgerAccountId"],"toAccountId":cash["id"],"amountILS":10,"txnDate":"2026-04-03","reference":"QA UX04 Transfer"},201)
+    assert api(page,"GET","/cash-fund")["balanceILS"]==initial_cash+10
+    page.goto(FRONT+"/transfers?transferId="+str(transfer["id"]))
+    center=page.get_by_test_id("transfer-center")
+    expect(center).to_contain_text("QA UX04 Transfer")
+    center.get_by_role("button",name="إلغاء التحويل",exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button",name="حذف",exact=True).click()
+    expect(center).to_have_count(0)
+    assert api(page,"GET","/cash-fund")["balanceILS"]==initial_cash
+    assert api(page,"GET","/bank-accounts/"+str(bank["id"]))["balanceILS"]==25
+    page.goto(FRONT+"/bank-accounts?bankId="+str(bank["id"]))
+    center=page.get_by_test_id("bank-center")
+    expect(center).to_contain_text("QA UX04 Bank")
+    center.get_by_role("button",name="كشف حساب دفتر الأستاذ",exact=True).click()
+    expect(page).to_have_url(FRONT+"/financial-reports?accountId="+str(bank["ledgerAccountId"]))
+    expect(page.get_by_role("tab",name="كشف حساب",exact=True)).to_have_attribute("aria-selected","true")
+    expect(page.locator("main")).to_contain_text("QA UX04")
+    assert abs(float(api(page,"GET","/reports/trial-balance")["totalDebit"])-float(api(page,"GET","/reports/trial-balance")["totalCredit"]))<.005
+    print("PASS UX-04: source navigation, cash receipt/payment reversal, linked cheque clearing exactly once, transfer reversal, bank ledger and balance parity")
+
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin"):
@@ -449,6 +513,12 @@ def exercise_roles(admin, browser, viewport):
             unit_center=page.get_by_test_id("unit-center")
             expect(unit_center).to_contain_text("للاطلاع فقط")
             expect(unit_center.locator("[data-permission=write]")).to_have_count(0)
+            for route,key,testid,api_path in [("receipt-vouchers","voucherId","receipt-center","/receipt-vouchers"),("cheques","chequeId","cheque-center","/cheques"),("bank-accounts","bankId","bank-center","/bank-accounts")]:
+                record=api(page,"GET",api_path)[0]
+                page.goto(FRONT+"/"+route+"?"+key+"="+str(record["id"]))
+                profile=page.get_by_test_id(testid)
+                expect(profile).to_contain_text("للاطلاع فقط")
+                expect(profile.locator("[data-permission=write]")).to_have_count(0)
             assert not errors,errors
         print("PASS E02-B: 60 role/route cases, read-only plan, admin-only users, forged local role, live downgrade and shortcut guards")
     finally:
@@ -485,6 +555,7 @@ def main():
                     exercise_adjustment(page,tenant)
                     exercise_tenant_center(page,tenant)
                     exercise_entity_centers(page,tenant)
+                    exercise_financial_centers(page,tenant)
                 inspect_routes(page)
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

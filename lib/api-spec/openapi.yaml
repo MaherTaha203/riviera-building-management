@@ -2367,6 +2367,8 @@ components:
           enum: [ILS, USD, JOD]
         balanceILS:
           type: number
+        ledgerAccountId:
+          type: ["integer", "null"]
         notes:
           type: ["string", "null"]
         createdAt:

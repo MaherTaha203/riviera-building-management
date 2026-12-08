@@ -16,7 +16,9 @@ router.get("/bank-accounts", authMiddleware, async (_req, res): Promise<void> =>
   // fallback — used only until the mirror carries a posted movement — so a
   // balance is never wrongly shown as zero on a not-yet-populated account.
   const balances = await resolveBankBalances(db, accounts);
-  const out = accounts.map((a) => ({ ...a, balanceILS: balances.get(a.id) ?? Number(a.balanceILS) }));
+  const mirrors = await db.select({id:accountsTable.id,legacyId:accountsTable.legacyBankAccountId}).from(accountsTable).where(eq(accountsTable.kind,"bank"));
+  const mirrorIds = new Map(mirrors.map(m=>[m.legacyId,m.id]));
+  const out = accounts.map((a) => ({ ...a, ledgerAccountId:mirrorIds.get(a.id)??null, balanceILS: balances.get(a.id) ?? Number(a.balanceILS) }));
   res.json(out);
 });
 
@@ -43,7 +45,8 @@ router.get("/bank-accounts/:id", authMiddleware, async (req, res): Promise<void>
   const [a] = await db.select().from(bankAccountsTable).where(eq(bankAccountsTable.id, id));
   if (!a) { res.status(404).json({ error: "Not found" }); return; }
   const balances = await resolveBankBalances(db, [a]);
-  res.json({ ...a, balanceILS: balances.get(a.id) ?? Number(a.balanceILS) });
+  const [mirror]=await db.select({id:accountsTable.id}).from(accountsTable).where(eq(accountsTable.legacyBankAccountId,id));
+  res.json({ ...a, ledgerAccountId:mirror?.id??null, balanceILS: balances.get(a.id) ?? Number(a.balanceILS) });
 });
 
 router.patch("/bank-accounts/:id", authMiddleware, validateBody(UpdateBankAccountBody), async (req, res): Promise<void> => {

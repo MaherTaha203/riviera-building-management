@@ -685,6 +685,7 @@ export const ListBankAccountsResponseItem = zod.object({
   "accountName": zod.string(),
   "currency": zod.enum(['ILS', 'USD', 'JOD']),
   "balanceILS": zod.number(),
+  "ledgerAccountId": zod.number().nullish(),
   "notes": zod.string().nullish(),
   "createdAt": zod.string().optional()
 })
@@ -711,6 +712,7 @@ export const GetBankAccountResponse = zod.object({
   "accountName": zod.string(),
   "currency": zod.enum(['ILS', 'USD', 'JOD']),
   "balanceILS": zod.number(),
+  "ledgerAccountId": zod.number().nullish(),
   "notes": zod.string().nullish(),
   "createdAt": zod.string().optional()
 })
@@ -735,6 +737,7 @@ export const UpdateBankAccountResponse = zod.object({
   "accountName": zod.string(),
   "currency": zod.enum(['ILS', 'USD', 'JOD']),
   "balanceILS": zod.number(),
+  "ledgerAccountId": zod.number().nullish(),
   "notes": zod.string().nullish(),
   "createdAt": zod.string().optional()
 })

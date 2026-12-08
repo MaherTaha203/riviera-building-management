@@ -899,6 +899,8 @@ export interface BankAccount {
   currency: BankAccountCurrency;
   balanceILS: number;
   /** @nullable */
+  ledgerAccountId?: number | null;
+  /** @nullable */
   notes?: string | null;
   createdAt?: string;
 }

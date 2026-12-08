@@ -4,7 +4,7 @@ import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useListCheques, useCreateCheque, useUpdateCheque, useDeleteCheque, useListTenants, useGetExchangeRates, useListBankAccounts, useListLegacyUnlinkedCheques, useLegacyLinkCheque } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -200,13 +200,16 @@ export default function Cheques() {
     finally { setDeleteId(null); }
   };
 
+  const statusLock=useRef(false);
   const changeStatus = async (id: number, status: string) => {
-    if (!canWrite) return;
+    if (!canWrite || statusLock.current || selected?.id!==id || selected.status!=="pending" || busy || isError) return;
+    statusLock.current=true;
     try {
       await update.mutateAsync({ id, data: { status } as any });
-      invalidateFinancial(qc);
       toast({ title: "تم تحديث الحالة" });
+      await invalidateFinancial(qc);
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
+    finally { statusLock.current=false; }
   };
 
   const print = usePrint();
