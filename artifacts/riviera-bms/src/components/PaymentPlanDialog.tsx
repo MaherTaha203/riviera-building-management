@@ -28,6 +28,12 @@ const money = (n: number) => (n / 100).toLocaleString("en-US", { minimumFraction
 function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contractId: number; onClose: () => void }) {
   const [rows, setRows] = useState(() => data.installments.map((r, i) => ({ dueDate: r.dueDate, amount: r.amount, key: i })));
   const [nextKey, setNextKey] = useState(data.installments.length);
+  const [revise,setRevise] = useState(false);
+  const [autoOpen,setAutoOpen] = useState(false);
+  const [autoCount,setAutoCount] = useState("");
+  const [autoStart,setAutoStart] = useState(data.agreement.startDate);
+  const [autoInterval,setAutoInterval] = useState("1");
+  const [autoError,setAutoError] = useState("");
   const qc = useQueryClient();
   const { toast } = useToast();
   const path = "/api/contracts/" + contractId + "/payment-plans";
@@ -51,7 +57,29 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
     onSuccess: async () => {await invalidateFinancial(qc);toast({title:"تم اعتماد جدول الدفعات؛ توليد الاستحقاقات إجراء مستقل"});onClose();},
     onError:(e:Error)=>{setConfirmApproval(false);toast({title:"تعذر الاعتماد",description:e.message,variant:"destructive"});},
   });
-  const locked = viewer || approved || save.isPending || approve.isPending;
+  const locked = viewer || (approved && !revise) || save.isPending || approve.isPending;
+  const remaining = total===null?0:total-sum;
+  const buildRemaining = () => {
+    setAutoError("");
+    try {
+      const count=Number(autoCount),interval=Number(autoInterval);
+      if (!Number.isInteger(count)||count<1||rows.length+count>600||!Number.isInteger(interval)||interval<1||interval>12||remaining<count||!valid) throw new Error("راجع عدد الدفعات والمبلغ المتبقي والتواريخ");
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(autoStart)) throw new Error("اختر تاريخ أول دفعة");
+      const date=new Date(autoStart+"T00:00:00Z");
+      if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==autoStart) throw new Error("تاريخ أول دفعة غير صالح");
+      const day=date.getUTCDate(),year=date.getUTCFullYear(),month=date.getUTCMonth();
+      const share=Math.floor(remaining/count);
+      const generated=Array.from({length:count},(_,i)=>{
+        const target=new Date(Date.UTC(year,month+i*interval,1));
+        const maxDay=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+        target.setUTCDate(Math.min(day,maxDay));
+        const dueDate=target.toISOString().slice(0,10);
+        if(dueDate<data.agreement.startDate||dueDate>data.agreement.endDate) throw new Error("تتجاوز الدفعات مدة العقد؛ عدّل العدد أو البداية أو الدورية");
+        return {key:nextKey+i,dueDate,amount:((i===count-1?remaining-share*(count-1):share)/100).toFixed(2)};
+      });
+      setRows(old=>[...old,...generated]);setNextKey(k=>k+count);setAutoOpen(false);
+    } catch(e){setAutoError(e instanceof Error?e.message:"تعذّر التوزيع");}
+  };
   const canApprove = !locked && unchanged && valid && rows.length>0 && sum===total && data.latest?.status==="draft";
   const add = () => {setRows(old => [...old, {key: nextKey, dueDate:data.agreement.startDate, amount:""}]); setNextKey(k=>k+1);};
   return <>
@@ -62,6 +90,8 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
         <div className="flex justify-between"><span>المتبقي للتوزيع</span><strong dir="ltr" className={sum > (total ?? 0) ? "text-destructive" : ""}>{total === null ? "—" : money(total-sum)}</strong></div>
       </div>
       <p className="text-xs text-muted-foreground">{approved ? "جدول معتمد — توليد الاستحقاقات إجراء مستقل، والتغييرات المالية تتطلب إجراءً موثقاً." : "احفظ المسودة أولاً ثم اعتمدها. الاعتماد لا يولّد استحقاقات ولا يقبض أموالاً."}</p>
+      {approved && !viewer && !revise && <Button variant="outline" size="sm" onClick={()=>setRevise(true)}>إعداد مراجعة جديدة للجدول</Button>}
+      {approved && revise && <p role="status" className="text-xs text-muted-foreground">يبقى الجدول المعتمد سارياً حتى اعتماد المراجعة الجديدة. إذا وُجدت استحقاقات مولدة، سيرفض الخادم هذه العملية لحماية التاريخ المالي.</p>}
       {data.latest && <p className="text-xs text-muted-foreground">الإصدار {data.latest.revision} · {data.revisions.length} إصدار محفوظ</p>}
       <div className="grid grid-cols-[1fr_1fr_32px] gap-2 text-xs text-muted-foreground"><span>تاريخ الدفعة</span><span>المبلغ ({data.agreement.currency})</span><span/></div>
       {rows.map((r,i) => <div key={r.key} className="grid grid-cols-[1fr_1fr_32px] gap-2 items-center">
@@ -73,13 +103,14 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
         <Button size="sm" variant="outline" disabled={locked || rows.length>=600} onClick={add}><Plus size={14}/> إضافة دفعة</Button>
         <Button size="sm" variant="outline" disabled={locked || !rows.length || total===null || total<rows.length} onClick={()=>{if(total===null || !rows.length)return; const share=Math.floor(total/rows.length);setRows(old=>old.map((r,i)=>({...r,amount:((i===old.length-1?total-share*(old.length-1):share)/100).toFixed(2)})));}}>توزيع متساوٍ على الدفعات الحالية</Button>
       </div>}
+      {!locked && <div className="rounded-md border p-3 space-y-2"><Button variant="outline" size="sm" aria-expanded={autoOpen} onClick={()=>{setAutoOpen(x=>!x);setAutoError("");}}>تقسيم المتبقي تلقائياً</Button>{autoOpen && <div className="space-y-2"><p className="text-xs text-muted-foreground">أدخل أي دفعات خاصة يدوياً أولاً. يوزع المساعد الباقي بالتساوي، مع تصحيح فرق التقريب في آخر دفعة. لا يحذف أو يعدّل الدفعات الموجودة.</p><div className="grid grid-cols-1 sm:grid-cols-3 gap-2"><label className="text-xs">عدد الدفعات<Input type="number" min={1} max={600-rows.length} value={autoCount} onChange={e=>setAutoCount(e.target.value)} aria-label="عدد الدفعات التلقائية"/></label><label className="text-xs">أول تاريخ<Input type="date" dir="ltr" min={data.agreement.startDate} max={data.agreement.endDate} value={autoStart} onChange={e=>setAutoStart(e.target.value)} aria-label="تاريخ أول دفعة تلقائية"/></label><label className="text-xs">الفاصل بالأشهر<Input type="number" min={1} max={12} value={autoInterval} onChange={e=>setAutoInterval(e.target.value)} aria-label="الفاصل بالأشهر"/></label></div>{autoError&&<p role="alert" className="text-xs text-destructive">{autoError}</p>}<Button size="sm" disabled={!valid||remaining<=0} onClick={buildRemaining}>إضافة الدفعات التلقائية</Button></div>}</div>}
       {!viewer && confirmApproval && <div className="border rounded-md p-3 text-sm space-y-2"><p>سيصبح هذا الجدول أساس توليد الاستحقاقات للعقد. لن يتم تسجيل أي حركة مالية الآن. لا يمكن استبدال استحقاقات سابقة.</p><Button disabled={!canApprove} onClick={()=>approve.mutate()}>تأكيد الاعتماد</Button><Button variant="outline" disabled={approve.isPending} onClick={()=>setConfirmApproval(false)}>رجوع</Button></div>}
       {!valid && <p role="alert" className="text-xs text-destructive">راجع التواريخ والمبالغ؛ لا يجوز تجاوز كامل قيمة العقد.</p>}
     </div>
     <DialogFooter className="shrink-0 border-t pt-3 gap-2 flex-row-reverse">
       <Button variant="outline" aria-label="إغلاق جدول الدفعات" onClick={onClose} disabled={save.isPending || approve.isPending}>إغلاق</Button>
       {canApprove && !confirmApproval && <Button variant="outline" onClick={()=>setConfirmApproval(true)}>اعتماد الجدول</Button>}
-      {!viewer && !approved && <Button disabled={!valid || save.isPending || approve.isPending} onClick={()=>save.mutate()}>{save.isPending?"جارٍ الحفظ…":"حفظ مسودة"}</Button>}
+      {!viewer && (!approved || revise) && <Button disabled={!valid || save.isPending || approve.isPending} onClick={()=>save.mutate()}>{save.isPending?"جارٍ الحفظ…":"حفظ مسودة"}</Button>}
     </DialogFooter>
   </>;
 }
