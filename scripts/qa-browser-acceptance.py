@@ -752,7 +752,7 @@ def exercise_numeric_dashboard(page):
     posted=api(page,"GET","/dashboard/summary")
     assert posted["monthlyPaymentsILS"]==round(before["monthlyPaymentsILS"]+17,2)
     assert posted["monthlyReceiptsILS"]==before["monthlyReceiptsILS"]
-    api(page,"DELETE","/payment-vouchers/"+str(v["id"]),status=200)
+    api(page,"DELETE","/payment-vouchers/"+str(v["id"]),status=204)
     after=api(page,"GET","/dashboard/summary")
     for k in ("cashBalanceILS","totalBankBalanceILS","monthlyReceiptsILS","monthlyPaymentsILS"):
         assert after[k]==before[k],k
