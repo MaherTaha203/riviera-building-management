@@ -191,7 +191,7 @@
   display: table-header-group; /* repeat header on each printed page */
 }
 .print-table th {
-  display: table-cell; /* override global .ltr-nums { display:inline-block } on cells */
+  display: table-cell; /* keep print column geometry */
   background: var(--p-navy-soft);
   color: #27313f;
   font-size: 10.5px;
@@ -204,7 +204,7 @@
   overflow-wrap: anywhere;
 }
 .print-table td {
-  display: table-cell; /* override global .ltr-nums { display:inline-block } on cells */
+  display: table-cell; /* keep print column geometry */
   padding: 4px 5px;
   overflow-wrap: anywhere;
   border-bottom: 1px solid var(--p-soft);

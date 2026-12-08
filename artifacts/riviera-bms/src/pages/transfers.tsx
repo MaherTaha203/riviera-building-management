@@ -94,7 +94,7 @@ export default function Transfers() {
                   <TableHead>التاريخ</TableHead>
                   <TableHead>من</TableHead>
                   <TableHead>إلى</TableHead>
-                  <TableHead>المبلغ</TableHead>
+                  <TableHead className="rv-money">المبلغ</TableHead>
                   <TableHead>مرجع</TableHead>
                 </TableRow>
               </TableHeader>
@@ -107,8 +107,8 @@ export default function Transfers() {
                   <TableRow key={t.id}>
                     <TableCell><ProfileLink onClick={()=>profile.show(t.id)}>{formatDate(t.txnDate)} · #{t.id}</ProfileLink></TableCell>
                     <TableCell>{t.fromAccountName ?? `#${t.fromAccountId}`}</TableCell>
-                    <TableCell className="flex items-center gap-1"><ArrowLeftRight className="h-3 w-3 text-muted-foreground" />{t.toAccountName ?? `#${t.toAccountId}`}</TableCell>
-                    <TableCell className="font-medium ltr-nums">{formatAmount(Number(t.amountILS))}</TableCell>
+                    <TableCell><span className="flex items-center gap-1"><ArrowLeftRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{t.toAccountName ?? `#${t.toAccountId}`}</span></TableCell>
+                    <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(Number(t.amountILS))}</span></TableCell>
                     <TableCell className="text-muted-foreground">{t.reference ?? ""}</TableCell>
                   </TableRow>
                 ))}

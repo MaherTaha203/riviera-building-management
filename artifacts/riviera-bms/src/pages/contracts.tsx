@@ -325,8 +325,8 @@ export default function Contracts() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {listLabels.slice(0,10).map(label=><TableHead key={label}>{label}</TableHead>)}
-                  <TableHead>الحالة</TableHead>
+                  {listLabels.slice(0,10).map((label,i)=><TableHead key={label} className={[6,8,9].includes(i)?"rv-money":[0,2,3,4,7].includes(i)?"rv-center":undefined}>{label}</TableHead>)}
+                  <TableHead className="rv-center">الحالة</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -335,8 +335,8 @@ export default function Contracts() {
                   return (
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
-                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[1,2,3,6,7,8].includes(i)?"ltr-nums":undefined}>{value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>)}
-                      <TableCell><Badge variant={st.variant}>{st.label}</Badge></TableCell>
+                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>)}
+                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>
                     </TableRow>
                   );
                 })}

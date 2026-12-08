@@ -217,7 +217,7 @@
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
   direction: ltr;
-  display: inline-block;
+  unicode-bidi: isolate;
 }
 
 /* ===========================================================================
@@ -264,6 +264,20 @@
 
 /* ── App-shell tables (Riviera design): airy rows, calm indigo hover ──
    Scoped to #root so the print document (#print-root) keeps its own system. */
+#root [data-rv-table] th, #root [data-rv-table] td {
+  display: table-cell;
+  vertical-align: middle;
+}
+/* Preserve column geometry: direction belongs to numeric content, not the
+   table cell itself. Explicit numeric/date alignment is semantic. */
+#root [data-rv-table] :is(th, td).ltr-nums {
+  direction: inherit;
+  unicode-bidi: normal;
+  white-space: nowrap;
+  text-align: center;
+}
+#root [data-rv-table] :is(th, td).rv-money { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#root [data-rv-table] :is(th, td).rv-center { text-align: center; white-space: nowrap; }
 #root thead th {
   background: hsl(var(--muted));
   font-size: 11px;
