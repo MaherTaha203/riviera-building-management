@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
-import { useGetDashboardSummary, useGetDashboardRecentActivity, useGetDashboardLatestReceipts, useGetAgingReport } from "@workspace/api-client-react";
+import { useGetDashboardSummary, useGetDashboardRecentActivity, useGetDashboardLatestReceipts, useGetAgingReport, getGetAgingReportQueryKey } from "@workspace/api-client-react";
 import { LayoutDashboard, Wallet, Landmark, Users, Building2, FileText, Receipt, CreditCard, CalendarClock, AlertTriangle, AlertCircle, RefreshCw, ChevronLeft, Activity, FilePlus, UserRoundPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,7 +41,7 @@ export default function Dashboard(){
   const {data:latestData=[],isLoading:isLoadingReceipts,isError:receiptsFailed,refetch:refetchReceipts}=useGetDashboardLatestReceipts();
   const {notices,failed:noticesFailed,loading:noticesLoading,refresh:refreshNotices}=useNotices();
   const [agingOpen,setAgingOpen]=useState(false);
-  const aging=useGetAgingReport(undefined,{query:{enabled:agingOpen}});
+  const aging=useGetAgingReport(undefined,{query:{queryKey:getGetAgingReportQueryKey(),enabled:agingOpen}});
   const [noticeGroup,setNoticeGroup]=useState("all"),[activityGroup,setActivityGroup]=useState("all");
   const [,navigate]=useLocation();
   const {canWrite}=usePermissions();
