@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useOpenNewSignal } from "@/lib/shortcuts";
@@ -22,6 +24,8 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyForm = { name: "", type: "individual", phone: "", email: "", idNumber: "", address: "", notes: "" };
 
 export default function Tenants() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: tenants = [], isLoading, isError, isFetching } = useListTenants();
   const create = useCreateTenant();
   const update = useUpdateTenant();
@@ -47,6 +51,7 @@ export default function Tenants() {
   useOpenNewSignal("/tenants", openNew);
 
   const handleSave = async () => {
+    if (!canWrite) return;
     try {
       if (editing) {
         await update.mutateAsync({ id: editing, data: form as any });
@@ -63,6 +68,7 @@ export default function Tenants() {
   };
 
   const handleDelete = async () => {
+    if (!canWrite) return;
     if (!deleteId) return;
     try {
       await del.mutateAsync({ id: deleteId });
@@ -135,7 +141,7 @@ export default function Tenants() {
               return [...owing.map(t => [t.name, t.type === "company" ? "شركة" : "فرد", t.phone ?? "", Number(t.amountDueILS ?? 0)]), ["الإجمالي", null, null, owing.reduce((sum,t)=>sum+Number(t.amountDueILS ?? 0),0)]];
             }}]}
           />
-          <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة مستأجر</Button>
+          <PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة مستأجر</PermissionButton>
         </div>
       </div>
 
@@ -152,9 +158,9 @@ export default function Tenants() {
               <p className="font-medium">لا يوجد مستأجرون حالياً</p>
               <p className="text-sm text-muted-foreground mt-1">ابدأ بإضافة المستأجرين في النظام</p>
             </div>
-            <Button onClick={openNew} className="flex items-center gap-2">
+            <PermissionButton onClick={openNew} className="flex items-center gap-2">
               <Plus size={16} />إضافة مستأجر
-            </Button>
+            </PermissionButton>
           </CardContent>
         </Card>
       ) : (
@@ -187,8 +193,8 @@ export default function Tenants() {
                   </div>
                 )}
                 <div className="flex gap-2 mt-3">
-                  <Button size="sm" variant="outline" onClick={() => openEdit(t)} className="flex-1"><Pencil size={14} className="ml-1" />تعديل</Button>
-                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(t.id)}><Trash2 size={14} /></Button>
+                  <PermissionButton size="sm" variant="outline" onClick={() => openEdit(t)} className="flex-1"><Pencil size={14} className="ml-1" />تعديل</PermissionButton>
+                  <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(t.id)}><Trash2 size={14} /></PermissionButton>
                 </div>
               </CardContent>
             </Card>
@@ -200,7 +206,7 @@ export default function Tenants() {
       )}
 
       {/* Form Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[560px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل مستأجر" : "إضافة مستأجر جديد"}</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
@@ -225,14 +231,14 @@ export default function Tenants() {
             <div><Label htmlFor="qa-tenant-notes">ملاحظات</Label><Input id="qa-tenant-notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button data-save-btn onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ التنفيذ…" : editing ? "حفظ التعديلات" : "إضافة"}</Button>
+            <PermissionButton data-save-btn onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ التنفيذ…" : editing ? "حفظ التعديلات" : "إضافة"}</PermissionButton>
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Delete Confirm */}
-      <AlertDialog open={deleteId !== null} onOpenChange={o => { if (!o) setDeleteId(null); }}>
+      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>

@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { TableReportOutput } from "@/components/TableReportOutput";
 import { useState } from "react";
 import { useListTransfers, useCreateTransfer, useDeleteTransfer, useListLedgerAccounts } from "@workspace/api-client-react";
@@ -19,6 +21,8 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyForm = { fromAccountId: "", toAccountId: "", amount: "", txnDate: new Date().toISOString().split("T")[0], reference: "" };
 
 export default function Transfers() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: transfers = [], isLoading, isError, isFetching } = useListTransfers();
   const { data: accounts = [] } = useListLedgerAccounts();
   const create = useCreateTransfer();
@@ -36,6 +40,7 @@ export default function Transfers() {
   }));
 
   const handleSave = async () => {
+    if (!canWrite) return;
     if (!form.fromAccountId || !form.toAccountId) { toast({ title: "اختر الحسابين", variant: "destructive" }); return; }
     if (form.fromAccountId === form.toAccountId) { toast({ title: "لا يمكن التحويل إلى نفس الحساب", variant: "destructive" }); return; }
     if (!(Number(form.amount) > 0)) { toast({ title: "أدخل مبلغاً أكبر من صفر", variant: "destructive" }); return; }
@@ -52,6 +57,7 @@ export default function Transfers() {
   };
 
   const handleDelete = async () => {
+    if (!canWrite) return;
     if (deleteId == null) return;
     try {
       await del.mutateAsync({ id: deleteId });
@@ -71,7 +77,7 @@ export default function Transfers() {
           <p className="text-muted-foreground text-sm">نقل الأموال بين الصندوق والحسابات البنكية</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="التحويلات بين الحسابات" filename="transfers" context={"كل التحويلات"} headers={["التاريخ","من","إلى","المبلغ (₪)","مرجع"]} rows={rows.map(t=>[formatDate(t.txnDate),t.fromAccountName??"#"+t.fromAccountId,t.toAccountName??"#"+t.toAccountId,Number(t.amountILS),t.reference??""])} />}
-        <Button onClick={() => setOpen(true)}><Plus className="ms-1 h-4 w-4" /> تحويل جديد</Button>
+        <PermissionButton onClick={() => setOpen(true)}><Plus className="ms-1 h-4 w-4" /> تحويل جديد</PermissionButton>
       </div>
 
       <Card>
@@ -101,7 +107,7 @@ export default function Transfers() {
                     <TableCell className="font-medium ltr-nums">{formatAmount(Number(t.amountILS))}</TableCell>
                     <TableCell className="text-muted-foreground">{t.reference ?? ""}</TableCell>
                     <TableCell className="text-end">
-                      <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteId(t.id)} aria-label="حذف"><Trash2 className="h-4 w-4" /></Button>
+                      <PermissionButton variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleteId(t.id)} aria-label="حذف"><Trash2 className="h-4 w-4" /></PermissionButton>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -111,7 +117,7 @@ export default function Transfers() {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>تحويل بين الحسابات</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
@@ -140,12 +146,12 @@ export default function Transfers() {
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <Button onClick={handleSave} disabled={create.isPending}>{create.isPending ? "جارٍ التنفيذ…" : "تحويل"}</Button>
+            <PermissionButton onClick={handleSave} disabled={create.isPending}>{create.isPending ? "جارٍ التنفيذ…" : "تحويل"}</PermissionButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={deleteId != null} onOpenChange={(o) => !o && setDeleteId(null)}>
+      <AlertDialog open={canWrite && (deleteId != null)} onOpenChange={(o) => !o && setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>حذف التحويل</AlertDialogTitle>

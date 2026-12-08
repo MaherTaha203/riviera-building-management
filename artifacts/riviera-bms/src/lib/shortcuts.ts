@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { usePermissions } from "@/lib/permissions";
 
 // ---------------------------------------------------------------------------
 // Global keyboard shortcuts + cross-page "open the New dialog" signal.
@@ -30,17 +31,22 @@ export function requestOpenNew(path: string, navigate: (p: string) => void): voi
  * the page is already open.
  */
 export function useOpenNewSignal(path: string, onNew: () => void): void {
+  const { canWrite, ready } = usePermissions();
+  const latest = useRef(onNew);
+  latest.current = onNew;
   useEffect(() => {
+    if (!canWrite) {
+      if (ready && sessionStorage.getItem(OPEN_NEW_KEY) === path) sessionStorage.removeItem(OPEN_NEW_KEY);
+      return;
+    }
     if (sessionStorage.getItem(OPEN_NEW_KEY) === path) {
       sessionStorage.removeItem(OPEN_NEW_KEY);
-      onNew();
+      latest.current();
     }
-    const handler = () => onNew();
+    const handler = () => latest.current();
     window.addEventListener("riviera:new", handler);
     return () => window.removeEventListener("riviera:new", handler);
-    // Intentionally mount-only: onNew closures only call state setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [path, canWrite, ready]);
 }
 
 function isTypingTarget(el: EventTarget | null): boolean {
@@ -51,7 +57,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
 }
 
 /** Installed once in AppLayout. */
-export function useGlobalShortcuts(navigate: (p: string) => void): void {
+export function useGlobalShortcuts(navigate: (p: string) => void, canWrite: boolean): void {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const key = e.key;
@@ -61,7 +67,7 @@ export function useGlobalShortcuts(navigate: (p: string) => void): void {
         // Save the currently open dialog (never the browser "save page" dialog).
         e.preventDefault();
         const btn = document.querySelector<HTMLButtonElement>('[role="dialog"] [data-save-btn]');
-        if (btn && !btn.disabled) btn.click();
+        if (canWrite && btn && !btn.disabled) btn.click();
         return;
       }
       if (mod && key.toLowerCase() === "p") {
@@ -77,13 +83,13 @@ export function useGlobalShortcuts(navigate: (p: string) => void): void {
         return;
       }
       // Function keys work even while typing in a field; plain shortcuts don't.
-      if (key === "F2") { e.preventDefault(); requestOpenNew("/receipt-vouchers", navigate); return; }
-      if (key === "F3") { e.preventDefault(); requestOpenNew("/payment-vouchers", navigate); return; }
-      if (key === "F4") { e.preventDefault(); requestOpenNew("/tenants", navigate); return; }
+      if (key === "F2") { e.preventDefault(); if (canWrite) requestOpenNew("/receipt-vouchers", navigate); return; }
+      if (key === "F3") { e.preventDefault(); if (canWrite) requestOpenNew("/payment-vouchers", navigate); return; }
+      if (key === "F4") { e.preventDefault(); if (canWrite) requestOpenNew("/tenants", navigate); return; }
       // F5: leave the browser's native refresh untouched.
       void isTypingTarget; // reserved for future plain-letter shortcuts
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [navigate]);
+  }, [navigate, canWrite]);
 }

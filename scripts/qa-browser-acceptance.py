@@ -32,12 +32,12 @@ class SPAHandler(SimpleHTTPRequestHandler):
             self.path = "/index.html"
         super().do_GET()
 
-def login(page, navigate=True):
+def login(page, navigate=True, username="qa-browser-admin", password="local-only-browser-fixture"):
     if navigate:
         page.goto(FRONT + "/account-statements")
         expect(page).to_have_url(re.compile(r"/login$"))
-    page.locator('input[name="username"]').fill("qa-browser-admin")
-    page.locator('input[name="password"]').fill("local-only-browser-fixture")
+    page.locator('input[name="username"]').fill(username)
+    page.locator('input[name="password"]').fill(password)
     page.get_by_role("button", name="تسجيل الدخول", exact=True).click()
     expect(page).to_have_url(re.compile(r"/dashboard$"), timeout=30000)
     expect(page.locator("main h1")).to_have_text("لوحة التحكم", timeout=30000)
@@ -213,18 +213,100 @@ def exercise_adjustment(page, tenant):
             book.close()
     print("PASS: real adjustment dialog, double-click guard, no cash effect, statement and XLSX parity")
 
-def inspect_routes(page):
+WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
+
+def inspect_routes(page, role="admin"):
     for route, heading in ROUTES.items():
         page.goto(FRONT + "/" + route, wait_until="domcontentloaded")
         expect(page.locator("main h1")).to_have_text(heading, timeout=30000)
+        expect(page.locator("[data-permission-role]")).to_have_attribute("data-permission-role",role,timeout=30000)
         page.wait_for_load_state("networkidle", timeout=20000)
+        writes=page.locator("main [data-permission=write]")
+        if role=="viewer":
+            expect(writes).to_have_count(0)
+        elif route in WRITE_ROUTES:
+            expect(writes.first).to_be_visible(timeout=30000)
+        if role!="admin":
+            expect(page.locator("[data-permission=users]")).to_have_count(0)
+        elif route=="settings":
+            expect(page.locator("[data-permission=users]").first).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), route + " overflows viewport"
     page.goto(FRONT + "/financial-reports")
     for label in ["ميزان المراجعة", "قائمة الدخل", "الميزانية العمومية", "أعمار الذمم", "كشف حساب"]:
         page.get_by_role("tab", name=label, exact=True).click()
         expect(page.get_by_role("tab", name=label, exact=True)).to_have_attribute("aria-selected","true")
         page.wait_for_load_state("networkidle", timeout=20000)
-    print(f"PASS: {len(ROUTES)} real routes and 5 financial report tabs")
+    print(f"PASS: {role}: {len(ROUTES)} real routes, mutation visibility and 5 financial report tabs")
+
+def exercise_roles(admin, browser, viewport):
+    # Each role uses an independent browser context and genuine server session.
+    password="local-only-browser-role-fixture"
+    accounts={}
+    for role in ("manager","viewer"):
+        accounts[role]=api(admin,"POST","/settings/users",{
+            "username":"qa-e02b-"+role,"name":"E02B "+role,"password":password,"role":role
+        },201)
+    contexts=[]
+    try:
+        for role in ("manager","viewer"):
+            ctx=browser.new_context(viewport=viewport,accept_downloads=True)
+            contexts.append(ctx)
+            ctx.route("**/*",lambda r: r.continue_() if urlsplit(r.request.url).netloc in ("127.0.0.1:4173","127.0.0.1:8099") or urlsplit(r.request.url).scheme not in ("http","https") else r.abort())
+            page=ctx.new_page()
+            errors=[]
+            page.on("pageerror",lambda e: errors.append(str(e)))
+            login(page,username=accounts[role]["username"],password=password)
+            inspect_routes(page,role)
+            page.goto(FRONT+"/settings")
+            expect(page.locator("[data-permission-role]")).to_have_attribute("data-permission-role",role)
+            field=page.locator("#settings-buildingName")
+            if role=="viewer":
+                expect(field).to_be_disabled()
+            else:
+                expect(field).to_be_enabled()
+            api(page,"POST","/settings/users",{},403)
+            page.goto(FRONT+"/tenants")
+            expect(page.locator("[data-permission-role]")).to_have_attribute("data-permission-role",role)
+            if role=="manager":
+                page.keyboard.press("F2")
+                expect(page).to_have_url(re.compile(r"/receipt-vouchers$"))
+                expect(page.get_by_role("dialog")).to_be_visible()
+                page.keyboard.press("Escape")
+                page.goto(FRONT+"/tenants")
+                page.get_by_role("button",name="إضافة مستأجر",exact=True).first.click()
+                expect(page.get_by_role("dialog")).to_be_visible()
+                # Downgrade on server while an edit dialog is open. Local
+                # storage still claims manager; polling must close the dialog.
+                api(admin,"PATCH","/settings/users/"+str(accounts[role]["id"]),{"role":"viewer"})
+                expect(page.locator("[data-permission-role]")).to_have_attribute("data-permission-role","viewer",timeout=35000)
+                expect(page.get_by_role("dialog")).to_have_count(0)
+            # A forged local role must not grant writes. The API is authoritative.
+            page.evaluate("localStorage.setItem('riviera_user', JSON.stringify({id:1,name:'forged',role:'admin'}))")
+            page.reload()
+            expect(page.locator("[data-permission-role]")).to_have_attribute("data-permission-role","viewer",timeout=30000)
+            expect(page.locator("main [data-permission=write]")).to_have_count(0)
+            for key in ("F2","F3","F4","Control+s"):
+                page.keyboard.press(key)
+                expect(page).to_have_url(re.compile(r"/tenants$"))
+                expect(page.get_by_role("dialog")).to_have_count(0)
+            page.evaluate("window.dispatchEvent(new CustomEvent('riviera:new'))")
+            expect(page.get_by_role("dialog")).to_have_count(0)
+            api(page,"POST","/tenants",{},403)
+            api(page,"POST","/rent-charges/1/adjustments",{},403)
+            expect(page.locator("[data-print-export]")).to_be_visible()
+            page.goto(FRONT+"/contracts")
+            page.get_by_role("button",name="جدول الدفعات",exact=True).first.click()
+            dialog=page.get_by_role("dialog")
+            expect(dialog.get_by_text("إجمالي العقد",exact=False)).to_be_visible(timeout=30000)
+            for label in ("إضافة دفعة","حفظ مسودة","اعتماد الجدول"):
+                expect(dialog.get_by_role("button",name=label,exact=True)).to_have_count(0)
+            expect(dialog.get_by_role("button",name="إغلاق جدول الدفعات")).to_be_enabled()
+            assert not errors,errors
+        print("PASS E02-B: 60 role/route cases, read-only plan, admin-only users, forged local role, live downgrade and shortcut guards")
+    finally:
+        for ctx in contexts: ctx.close()
+        for account in accounts.values():
+            api(admin,"DELETE","/settings/users/"+str(account["id"]),status=204)
 
 def main():
     assert (DIST / "index.html").is_file()
@@ -254,6 +336,8 @@ def main():
                     export_statement(page,tenant)
                     exercise_adjustment(page,tenant)
                 inspect_routes(page)
+                if engine == pw.chromium:
+                    exercise_roles(page,browser,viewport)
                 assert not errors, f"{engine.name} browser/API errors: {errors}"
                 print(f"PASS: {engine.name} viewport {viewport['width']}x{viewport['height']}, no uncaught errors or API 5xx")
                 browser.close()

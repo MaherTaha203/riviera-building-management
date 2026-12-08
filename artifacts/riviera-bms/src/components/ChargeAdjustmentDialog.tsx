@@ -1,3 +1,4 @@
+import { usePermissions } from "@/lib/permissions";
 import { useRef,useState } from "react";
 import { useQueryClient,useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -13,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 type Charge={id:number;tenantName?:string;dueDate:string;amountILS:number;allocatedILS:number};
 type Event={id:number;deltaILS:string;effectiveDate:string;reason:string;afterILS:string};
 export function ChargeAdjustmentDialog({charge,onClose}:{charge:Charge;onClose:()=>void}) {
+  const { canWrite } = usePermissions();
   const [kind,setKind]=useState<"discount"|"addition">("discount");
   const [amount,setAmount]=useState("");
   const [date,setDate]=useState(()=>new Date().toISOString().slice(0,10));
@@ -32,9 +34,9 @@ export function ChargeAdjustmentDialog({charge,onClose}:{charge:Charge;onClose:(
   const after=before+delta, surplus=Math.max(0,paid-after);
   const valid=cents!==null&&cents>0n&&Number.isSafeInteger(after)&&after>=0&&after<=99_999_999_999_999&&date!==""&&date<=new Date().toISOString().slice(0,10)&&reason.trim().length>0&&reason.trim().length<=1000&&!history.isError&&!history.isFetching;
   const money=(n:number)=>formatAmount(n/100,"ILS");
-  const disabled=pending||uncertain||review;
+  const disabled=!canWrite||pending||uncertain||review;
   const submit=async()=>{
-    if(lock.current||!review||!valid||uncertain)return;
+    if(!canWrite||lock.current||!review||!valid||uncertain)return;
     lock.current=true;setPending(true);setError("");
     try{
       key.current??=crypto.randomUUID();
@@ -48,6 +50,7 @@ export function ChargeAdjustmentDialog({charge,onClose}:{charge:Charge;onClose:(
       setUncertain(![400,401,403,404,409,422,429].includes(status));setReview(false);
     }finally{lock.current=false;setPending(false)}
   };
+  if (!canWrite) return null;
   return <Dialog open onOpenChange={open=>{if(!open&&!lock.current)onClose();}}>
     <DialogContent dir="rtl" className="sm:max-w-[480px] flex flex-col overflow-hidden">
       <DialogHeader><DialogTitle>تعديل مالي على المستأجر</DialogTitle><DialogDescription>{charge.tenantName??"المستأجر"} · استحقاق {formatDate(charge.dueDate)}</DialogDescription></DialogHeader>

@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useMemo, useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useOpenNewSignal } from "@/lib/shortcuts";
@@ -57,6 +59,8 @@ const chequeStatusLabels: Record<string, string> = { pending: "قيد التحص
 const chequeStatusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = { pending: "secondary", deposited: "secondary", cleared: "default", bounced: "destructive", cancelled: "outline" };
 
 export default function ReceiptVouchers() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: vouchers = [], isLoading, isError, isFetching } = useListReceiptVouchers();
   const { data: tenants = [] } = useListTenants();
   const { data: contracts = [] } = useListContracts();
@@ -134,6 +138,7 @@ export default function ReceiptVouchers() {
   useOpenNewSignal("/receipt-vouchers", openNew);
 
   const handleSave = async () => {
+    if (!canWrite) return;
     const isTransfer = form.paymentMethod === "bank_transfer";
     const isCheque = form.paymentMethod === "cheque";
     // Inline required-field validation before we hit the API. A cheque
@@ -198,6 +203,7 @@ export default function ReceiptVouchers() {
   };
 
   const handleDelete = async () => {
+    if (!canWrite) return;
     if (!deleteId) return;
     try {
       await del.mutateAsync({ id: deleteId });
@@ -244,9 +250,9 @@ export default function ReceiptVouchers() {
             exportSpec={{ filename: "receipt-vouchers", headers: ["رقم السند","التاريخ","المستلم من","المستأجر","المبلغ","العملة","المبلغ (شيكل)","طريقة الدفع"],
               getRows: () => [...filtered.map((v: any) => [v.voucherNumber, v.date, v.payerName, v.tenantName ?? "", Number(v.amount), v.currency, Number(v.amountILS), v.paymentMethod]), ["الإجمالي (شيكل)", null, null, null, null, null, filtered.reduce((sum, v) => sum + Number(v.amountILS), 0), null]] }}
           />
-          <Button onClick={openNew} className="flex items-center gap-2">
+          <PermissionButton onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إصدار سند قبض
-          </Button>
+          </PermissionButton>
         </div>
       </div>
 
@@ -304,17 +310,17 @@ export default function ReceiptVouchers() {
                       <Button size="sm" variant="ghost" title="طباعة" onClick={() => print(<ReceiptVoucherDoc v={v} />, { title: `سند قبض ${v.voucherNumber}`, refNumber: v.voucherNumber })}>
                         <Printer size={14} />
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => openEdit(v)}>
+                      <PermissionButton size="sm" variant="ghost" onClick={() => openEdit(v)}>
                         <Pencil size={14} />
-                      </Button>
-                      <Button
+                      </PermissionButton>
+                      <PermissionButton
                         size="sm" variant="ghost" className="text-destructive"
                         title={chequeLocked ? "تعذّر الحذف: الشيك المرتبط تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" : "حذف"}
                         disabled={chequeLocked}
                         onClick={() => setDeleteId(v.id)}
                       >
                         <Trash2 size={14} />
-                      </Button>
+                      </PermissionButton>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -325,9 +331,9 @@ export default function ReceiptVouchers() {
                   <TableCell colSpan={7} className="text-center py-12">
                     <div className="flex flex-col items-center gap-3 text-muted-foreground">
                       <p className="text-sm">لا توجد سندات قبض حالياً</p>
-                      <Button size="sm" variant="outline" onClick={openNew}>
+                      <PermissionButton size="sm" variant="outline" onClick={openNew}>
                         <Plus size={14} className="ml-1" />إصدار سند قبض
-                      </Button>
+                      </PermissionButton>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -338,7 +344,7 @@ export default function ReceiptVouchers() {
       </Card>
 
       {/* Form Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7">
             <DialogTitle>
@@ -451,16 +457,16 @@ export default function ReceiptVouchers() {
             <div><Label htmlFor="notes">ملاحظات</Label><Input id="notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button data-save-btn onClick={handleSave} disabled={create.isPending || update.isPending}>
+            <PermissionButton data-save-btn onClick={handleSave} disabled={create.isPending || update.isPending}>
               {create.isPending || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : "إصدار السند"}
-            </Button>
+            </PermissionButton>
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Delete Confirm */}
-      <AlertDialog open={deleteId !== null} onOpenChange={o => { if (!o) setDeleteId(null); }}>
+      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>

@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useListBankAccounts, useCreateBankAccount, useUpdateBankAccount, useDeleteBankAccount } from "@workspace/api-client-react";
@@ -18,6 +20,8 @@ import { useQueryClient } from "@tanstack/react-query";
 const emptyForm = { bankName: "", accountNumber: "", accountName: "", currency: "ILS", notes: "" };
 
 export default function BankAccounts() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); } }, [canWrite]);
   const { data: accounts = [], isLoading, isError, isFetching } = useListBankAccounts();
   const create = useCreateBankAccount();
   const update = useUpdateBankAccount();
@@ -37,6 +41,7 @@ export default function BankAccounts() {
   };
 
   const handleSave = async () => {
+    if (!canWrite) return;
     try {
       if (editing) {
         await update.mutateAsync({ id: editing, data: form as any });
@@ -51,6 +56,7 @@ export default function BankAccounts() {
   };
 
   const handleDelete = async (id: number) => {
+    if (!canWrite) return;
     if (!confirm("هل أنت متأكد من حذف هذا الحساب؟")) return;
     try {
       await del.mutateAsync({ id });
@@ -88,7 +94,7 @@ export default function BankAccounts() {
             exportSpec={{ filename: "bank-accounts", headers: ["اسم الحساب","البنك","رقم الحساب","العملة","الرصيد (شيكل)"],
               getRows: () => [...(accounts as any[]).map((a: any) => [a.accountName, a.bankName, a.accountNumber, a.currency, Number(a.balanceILS)]), ["إجمالي الأرصدة", null, null, null, totalBalance]] }}
           />
-          <Button onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة حساب</Button>
+          <PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة حساب</PermissionButton>
         </div>
       </div>
 
@@ -117,8 +123,8 @@ export default function BankAccounts() {
               <p className="text-xl font-bold text-emerald-600 ltr-nums mt-2">{formatAmount(a.balanceILS, "ILS")}</p>
               {a.notes && <p className="text-xs text-muted-foreground mt-1">{a.notes}</p>}
               <div className="flex gap-2 mt-3">
-                <Button size="sm" variant="outline" onClick={() => openEdit(a)} className="flex-1"><Pencil size={14} className="ml-1" />تعديل</Button>
-                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(a.id)}><Trash2 size={14} /></Button>
+                <PermissionButton size="sm" variant="outline" onClick={() => openEdit(a)} className="flex-1"><Pencil size={14} className="ml-1" />تعديل</PermissionButton>
+                <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(a.id)}><Trash2 size={14} /></PermissionButton>
               </div>
             </CardContent>
           </Card>
@@ -126,7 +132,7 @@ export default function BankAccounts() {
         {accounts.length === 0 && <div className="col-span-3 text-center py-12 text-muted-foreground">لا توجد حسابات بنكية</div>}
       </div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل حساب" : "إضافة حساب بنكي"}</DialogTitle></DialogHeader>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
@@ -147,7 +153,7 @@ export default function BankAccounts() {
             <div><Label>ملاحظات</Label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ التنفيذ…" : editing ? "حفظ" : "إضافة"}</Button>
+            <PermissionButton onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ التنفيذ…" : editing ? "حفظ" : "إضافة"}</PermissionButton>
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>

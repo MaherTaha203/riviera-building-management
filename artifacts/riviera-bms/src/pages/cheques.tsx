@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useMemo, useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useListCheques, useCreateCheque, useUpdateCheque, useDeleteCheque, useListTenants, useGetExchangeRates, useListBankAccounts, useListLegacyUnlinkedCheques, useLegacyLinkCheque } from "@workspace/api-client-react";
@@ -37,6 +39,8 @@ const typeLabels: Record<string, string> = { incoming: "وارد", outgoing: "ص
 const emptyForm = { chequeNumber: "", type: "incoming", amount: "", currency: "ILS", exchangeRate: "1", bankName: "", chequeDate: new Date().toISOString().split("T")[0], dueDate: new Date().toISOString().split("T")[0], drawerName: "", tenantId: "", bankAccountId: "", notes: "" };
 
 export default function Cheques() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); setLegacyOpen(false); } }, [canWrite]);
   // Type tab (وارد/صادر) drives the query and persists on its own slot.
   const [typeView, setTypeView] = usePersistedView("cheques", "type", { type: "all" });
   const typeFilter = typeView.type;
@@ -67,6 +71,7 @@ export default function Cheques() {
   const legacyCount = (legacy?.receipts?.length ?? 0) + (legacy?.payments?.length ?? 0);
 
   const handleLegacyLink = async (voucherType: "receipt" | "payment", voucherId: number, fallbackBankAccountId: number | null) => {
+    if (!canWrite) return;
     const key = `${voucherType}-${voucherId}`;
     const chosen = legacyBankAccountId[key] ? Number(legacyBankAccountId[key]) : (fallbackBankAccountId ?? null);
     if (!chosen) {
@@ -97,6 +102,7 @@ export default function Cheques() {
   const amountILS = Number(form.amount) * Number(form.exchangeRate);
 
   const handleSave = async () => {
+    if (!canWrite) return;
     if (!validate({
       chequeNumber: !form.chequeNumber.trim() ? "رقم الشيك مطلوب" : "",
       drawerName: !form.drawerName.trim() ? "اسم المسحوب عليه مطلوب" : "",
@@ -169,6 +175,7 @@ export default function Cheques() {
   };
 
   const handleDelete = async () => {
+    if (!canWrite) return;
     if (deleteId == null) return;
     try {
       await del.mutateAsync({ id: deleteId });
@@ -179,6 +186,7 @@ export default function Cheques() {
   };
 
   const changeStatus = async (id: number, status: string) => {
+    if (!canWrite) return;
     try {
       await update.mutateAsync({ id, data: { status } as any });
       invalidateFinancial(qc);
@@ -214,10 +222,10 @@ export default function Cheques() {
             exportSpec={{ filename: "cheques", headers: ["رقم الشيك","النوع","الساحب","البنك","تاريخ الاستحقاق","المبلغ (شيكل)","الحالة"],
               getRows: () => filtered.map((c: any) => [c.chequeNumber, c.type, c.drawerName, c.bankName, c.dueDate, Number(c.amountILS), c.status]) }}
           />
-          <Button variant="outline" onClick={() => setLegacyOpen(true)} className="flex items-center gap-2">
+          <PermissionButton variant="outline" onClick={() => setLegacyOpen(true)} className="flex items-center gap-2">
             <Link2 size={16} />ربط شيكات قديمة{legacyCount > 0 ? ` (${legacyCount})` : ""}
-          </Button>
-          <Button onClick={() => { setEditing(null); setEditingLinked(false); setForm({ ...emptyForm }); reset(); setOpen(true); }} className="flex items-center gap-2"><Plus size={16} />إضافة شيك</Button>
+          </PermissionButton>
+          <PermissionButton onClick={() => { setEditing(null); setEditingLinked(false); setForm({ ...emptyForm }); reset(); setOpen(true); }} className="flex items-center gap-2"><Plus size={16} />إضافة شيك</PermissionButton>
         </div>
       </div>
 
@@ -274,17 +282,17 @@ export default function Cheques() {
                     <div className="flex items-center gap-1">
                       {c.status === "pending" && (
                         <>
-                          <Button size="sm" variant="ghost" className="text-emerald-600 text-xs" onClick={() => changeStatus(c.id, "cleared")}>محصل</Button>
-                          <Button size="sm" variant="ghost" className="text-rose-600 text-xs" onClick={() => changeStatus(c.id, "bounced")}>مرتجع</Button>
+                          <PermissionButton size="sm" variant="ghost" className="text-emerald-600 text-xs" onClick={() => changeStatus(c.id, "cleared")}>محصل</PermissionButton>
+                          <PermissionButton size="sm" variant="ghost" className="text-rose-600 text-xs" onClick={() => changeStatus(c.id, "bounced")}>مرتجع</PermissionButton>
                         </>
                       )}
-                      <Button size="sm" variant="ghost" title="تعديل" onClick={() => openEdit(c)}><Pencil size={14} /></Button>
-                      <Button
+                      <PermissionButton size="sm" variant="ghost" title="تعديل" onClick={() => openEdit(c)}><Pencil size={14} /></PermissionButton>
+                      <PermissionButton
                         size="sm" variant="ghost" className="text-destructive"
                         title={isLinked ? "لا يمكن حذف شيك مرتبط بسند مباشرة؛ احذف أو عدّل السند الأصلي" : "حذف"}
                         disabled={isLinked}
                         onClick={() => setDeleteId(c.id)}
-                      ><Trash2 size={14} /></Button>
+                      ><Trash2 size={14} /></PermissionButton>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -296,7 +304,7 @@ export default function Cheques() {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing != null ? "تعديل الشيك" : "إضافة شيك جديد"}</DialogTitle></DialogHeader>
           {editingLinked && (
@@ -358,13 +366,13 @@ export default function Cheques() {
             <div><Label>ملاحظات</Label><Input value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ التنفيذ…" : editing != null ? "حفظ التعديلات" : "إضافة"}</Button>
+            <PermissionButton onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ التنفيذ…" : editing != null ? "حفظ التعديلات" : "إضافة"}</PermissionButton>
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={deleteId !== null} onOpenChange={o => { if (!o) setDeleteId(null); }}>
+      <AlertDialog open={canWrite && (deleteId !== null)} onOpenChange={o => { if (!o) setDeleteId(null); }}>
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
@@ -377,7 +385,7 @@ export default function Cheques() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <Dialog open={legacyOpen} onOpenChange={setLegacyOpen}>
+      <Dialog open={canWrite && (legacyOpen)} onOpenChange={setLegacyOpen}>
         <DialogContent className="sm:max-w-2xl flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7">
             <DialogTitle>ربط شيكات قديمة</DialogTitle>
@@ -411,7 +419,7 @@ export default function Cheques() {
                           options={(bankAccounts as any[]).map((b: any) => ({ value: String(b.id), label: `${b.bankName} — ${b.accountName}` }))}
                           placeholder="حساب التسوية"
                         />
-                        <Button size="sm" disabled={legacyLink.isPending} onClick={() => handleLegacyLink("receipt", v.id, null)}>ربط كمحصّل</Button>
+                        <PermissionButton size="sm" disabled={legacyLink.isPending} onClick={() => handleLegacyLink("receipt", v.id, null)}>ربط كمحصّل</PermissionButton>
                       </div>
                     );
                   })}
@@ -437,7 +445,7 @@ export default function Cheques() {
                           options={(bankAccounts as any[]).map((b: any) => ({ value: String(b.id), label: `${b.bankName} — ${b.accountName}` }))}
                           placeholder="حساب التسوية"
                         />
-                        <Button size="sm" disabled={legacyLink.isPending} onClick={() => handleLegacyLink("payment", v.id, null)}>ربط كمصروف</Button>
+                        <PermissionButton size="sm" disabled={legacyLink.isPending} onClick={() => handleLegacyLink("payment", v.id, null)}>ربط كمصروف</PermissionButton>
                       </div>
                     );
                   })}

@@ -1,3 +1,5 @@
+import { useEffect as usePermissionEffect } from "react";
+import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { usePrint, fmtNum } from "@/lib/print";
@@ -19,6 +21,8 @@ const money = (n: number) => <span className="ltr-nums">{formatAmount(Number(n |
 
 /** Arrears & collections dashboard: notices, overdue tenants, late-fee runner. */
 export default function Arrears() {
+  const { canWrite } = usePermissions();
+  usePermissionEffect(() => { if (!canWrite) { setConfirmApply(false); } }, [canWrite]);
   const { data: notices, isLoading: noticesLoading, isFetching: noticesFetching, isError: noticesError } = useGetNotices();
   const { data: settings, isLoading: settingsLoading, isFetching: settingsFetching, isError: settingsError } = useGetSettings();
   const { data: preview, isLoading: previewLoading, isFetching: previewFetching, isError: previewError } = usePreviewLateFees();
@@ -40,6 +44,7 @@ export default function Arrears() {
   const reportBusy = !n || !s || !pv || noticesLoading || noticesFetching || noticesError || settingsLoading || settingsFetching || settingsError || previewLoading || previewFetching || previewError;
 
   const doApply = async () => {
+    if (!canWrite) return;
     try {
       const res: any = await apply.mutateAsync({ data: {} });
       invalidateFinancial(qc);
@@ -79,7 +84,7 @@ export default function Arrears() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <CardTitle className="text-base flex items-center gap-2">رسوم التأخير {lateFeeOn ? <Badge variant="default">مفعّلة</Badge> : <Badge variant="secondary">معطّلة</Badge>}</CardTitle>
-          <Button disabled={!lateFeeOn || (pv?.count ?? 0) === 0 || apply.isPending} onClick={() => setConfirmApply(true)}>تطبيق رسوم التأخير</Button>
+          <PermissionButton disabled={!lateFeeOn || (pv?.count ?? 0) === 0 || apply.isPending} onClick={() => setConfirmApply(true)}>تطبيق رسوم التأخير</PermissionButton>
         </CardHeader>
         <CardContent>
           {!lateFeeOn ? (
@@ -155,7 +160,7 @@ export default function Arrears() {
         </Card>
       </div>
 
-      <AlertDialog open={confirmApply} onOpenChange={setConfirmApply}>
+      <AlertDialog open={canWrite && (confirmApply)} onOpenChange={setConfirmApply}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>تطبيق رسوم التأخير</AlertDialogTitle>

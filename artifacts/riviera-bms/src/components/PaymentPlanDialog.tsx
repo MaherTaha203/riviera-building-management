@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { getUser } from "@/lib/auth";
+import { usePermissions } from "@/lib/permissions";
 import { invalidateFinancial } from "@/lib/invalidate";
 import { Plus, Trash2 } from "lucide-react";
 
@@ -37,7 +37,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
     const amount = cents(r.amount);
     return amount !== null && amount > 0 && r.dueDate >= data.agreement.startDate && r.dueDate <= data.agreement.endDate;
   });
-  const viewer = getUser()?.role === "viewer";
+  const viewer = !usePermissions().canWrite;
   const save = useMutation({
     mutationFn: () => customFetch(path + "/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedRevision: data.latest?.revision ?? 0, rows: rows.map(({dueDate,amount}) => ({dueDate,amount})) }) }),
     onSuccess: async () => { await invalidateFinancial(qc); toast({title:"تم حفظ مسودة جدول الدفعات"}); onClose(); },
@@ -67,13 +67,13 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
       {rows.map((r,i) => <div key={r.key} className="grid grid-cols-[1fr_1fr_32px] gap-2 items-center">
         <Input type="date" dir="ltr" aria-label={"تاريخ الدفعة " + (i+1)} min={data.agreement.startDate} max={data.agreement.endDate} value={r.dueDate} disabled={locked} onChange={e=>setRows(old=>old.map(x=>x.key===r.key?{...x,dueDate:e.target.value}:x))}/>
         <Input inputMode="decimal" dir="ltr" aria-label={"مبلغ الدفعة " + (i+1)} value={r.amount} disabled={locked} onChange={e=>setRows(old=>old.map(x=>x.key===r.key?{...x,amount:e.target.value}:x))}/>
-        <Button variant="ghost" size="icon" aria-label={"حذف الدفعة " + (i+1)} disabled={locked} onClick={()=>setRows(old=>old.filter(x=>x.key!==r.key))}><Trash2 size={14}/></Button>
+        {!viewer && <Button variant="ghost" size="icon" aria-label={"حذف الدفعة " + (i+1)} disabled={locked} onClick={()=>setRows(old=>old.filter(x=>x.key!==r.key))}><Trash2 size={14}/></Button>}
       </div>)}
-      <div className="flex flex-wrap gap-2">
+      {!viewer && <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={locked || rows.length>=600} onClick={add}><Plus size={14}/> إضافة دفعة</Button>
         <Button size="sm" variant="outline" disabled={locked || !rows.length || total===null || total<rows.length} onClick={()=>{if(total===null || !rows.length)return; const share=Math.floor(total/rows.length);setRows(old=>old.map((r,i)=>({...r,amount:((i===old.length-1?total-share*(old.length-1):share)/100).toFixed(2)})));}}>توزيع متساوٍ على الدفعات الحالية</Button>
-      </div>
-      {confirmApproval && <div className="border rounded-md p-3 text-sm space-y-2"><p>سيصبح هذا الجدول أساس توليد الاستحقاقات للعقد. لن يتم تسجيل أي حركة مالية الآن. لا يمكن استبدال استحقاقات سابقة.</p><Button disabled={!canApprove} onClick={()=>approve.mutate()}>تأكيد الاعتماد</Button><Button variant="outline" disabled={approve.isPending} onClick={()=>setConfirmApproval(false)}>رجوع</Button></div>}
+      </div>}
+      {!viewer && confirmApproval && <div className="border rounded-md p-3 text-sm space-y-2"><p>سيصبح هذا الجدول أساس توليد الاستحقاقات للعقد. لن يتم تسجيل أي حركة مالية الآن. لا يمكن استبدال استحقاقات سابقة.</p><Button disabled={!canApprove} onClick={()=>approve.mutate()}>تأكيد الاعتماد</Button><Button variant="outline" disabled={approve.isPending} onClick={()=>setConfirmApproval(false)}>رجوع</Button></div>}
       {!valid && <p role="alert" className="text-xs text-destructive">راجع التواريخ والمبالغ؛ لا يجوز تجاوز كامل قيمة العقد.</p>}
     </div>
     <DialogFooter className="shrink-0 border-t pt-3 gap-2 flex-row-reverse">
