@@ -196,8 +196,10 @@ def main():
                 print("CONTRACT FIXTURE URL:", page.url, "BODY:", page.locator("body").inner_text()[:1800], "ERRORS:", errors, flush=True)
                 raise
             expect(page.locator("[data-print-export]")).to_be_enabled(timeout=30000)
-            page.get_by_role("button", name="جدول الدفعات", exact=True).click(timeout=30000)
-            dialog = page.get_by_role("dialog")
+            page.get_by_role("button", name="CTR-QA-42", exact=True).click()
+            center=page.get_by_test_id("contract-center")
+            center.get_by_role("button", name="جدول الدفعات", exact=True).click(timeout=30000)
+            dialog = page.get_by_role("dialog").filter(has=page.get_by_role("heading",name=re.compile("^جدول الدفعات")))
             expect(dialog).to_contain_text("268,000.00")
             dialog.get_by_role("button", name="إضافة دفعة", exact=True).click()
             dialog.get_by_label("مبلغ الدفعة 1", exact=True).fill("50000")
@@ -209,17 +211,18 @@ def main():
             dialog.get_by_role("button", name="حفظ مسودة", exact=True).click()
             expect(dialog).to_have_count(0, timeout=30000)
             assert draft_requests == [{"expectedRevision": 0, "rows": [{"dueDate": "2026-04-11", "amount": "50000"}, {"dueDate": "2026-04-11", "amount": "218000"}]}]
-            page.get_by_role("button", name="جدول الدفعات", exact=True).click()
-            expect(page.get_by_role("dialog").get_by_label("مبلغ الدفعة 2", exact=True)).to_have_value("218000")
-            page.get_by_role("dialog").get_by_role("button", name="إغلاق جدول الدفعات", exact=True).click()
-            expect(page.get_by_role("dialog")).to_have_count(0, timeout=30000)
+            center.get_by_role("button", name="جدول الدفعات", exact=True).click()
+            expect(dialog.get_by_label("مبلغ الدفعة 2", exact=True)).to_have_value("218000")
+            dialog.get_by_role("button", name="إغلاق جدول الدفعات", exact=True).click()
+            expect(dialog).to_have_count(0, timeout=30000)
+            expect(center).to_be_visible()
             print("PASS: actual contract draft UI, unequal same-date rows, over-total guard, save and reload")
             malformed_documents = True
             page.reload(wait_until="domcontentloaded")
             expect(page.get_by_text("CTR-QA-42", exact=True)).to_be_visible(timeout=30000)
             expect(page.get_by_text("تعذر تحميل مرفقات العقود", exact=True)).to_be_visible(timeout=30000)
             expect(page.locator("[data-print-export]")).to_be_disabled()
-            expect(page.get_by_role("button", name="طباعة", exact=True)).to_be_disabled()
+            expect(center.get_by_role("button", name="طباعة", exact=True)).to_be_disabled()
             print("PASS: malformed document response keeps contracts visible and blocks incomplete print/export")
             assert not writes, f"unexpected writes: {writes}"
             assert not errors, f"browser errors: {errors}"

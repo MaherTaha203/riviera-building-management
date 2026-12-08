@@ -1,8 +1,11 @@
+import { useLocation } from "wouter";
+import { EntityProfile, ProfileFields, ProfileLink } from "@/components/EntityProfile";
+import { entityPath, tenantPath, useEntityContext } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
-import { useListUnits, useCreateUnit, useUpdateUnit, useDeleteUnit } from "@workspace/api-client-react";
+import { useListUnits, useListContracts, useCreateUnit, useUpdateUnit, useDeleteUnit } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { usePersistedView } from "@/lib/usePersistedView";
 import { invalidateFinancial } from "@/lib/invalidate";
-import { Plus, Pencil, Trash2, Building2 } from "lucide-react";
+import { Plus, Building2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePrint, PrintButton } from "@/lib/print";
 import { ReportTable } from "@/lib/print/documents";
@@ -37,10 +40,21 @@ const typeLabels: Record<string, string> = {
 
 const emptyForm = { unitNumber: "", floor: "", type: "office", area: "", status: "vacant", description: "" };
 
+const unitLabels=["رقم الوحدة","الطابق","النوع","المساحة (م²)","الحالة","الوصف"];
+function unitValues(u:any){return [String(u.unitNumber),u.floor,typeLabels[u.type]??u.type,Number(u.area),statusLabels[u.status]?.label??u.status,u.description??""];}
+
 export default function Units() {
   const { canWrite } = usePermissions();
+  const unitId=useEntityContext("unitId");
+  const [,navigate]=useLocation();
+  const closeProfile=()=>navigate("/units");
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[unitId]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: units = [], isLoading, isError, isFetching } = useListUnits();
+  const selected=units.find(u=>u.id===unitId);
+  const ready=!!selected&&!isFetching&&!isError;
+  const contracts=useListContracts({query:{enabled:unitId!==null}} as any);
+  const related=(contracts.data??[]).filter(c=>c.unitId===unitId);
   const createUnit = useCreateUnit();
   const updateUnit = useUpdateUnit();
   const deleteUnit = useDeleteUnit();
@@ -99,6 +113,7 @@ export default function Units() {
       await deleteUnit.mutateAsync({ id: deleteId });
       invalidateFinancial(qc);
       toast({ title: "تم الحذف" });
+      if(deleteId===unitId)closeProfile();
     } catch (e: any) {
       toast({ title: "خطأ", description: e.message, variant: "destructive" });
     } finally {
@@ -115,20 +130,7 @@ export default function Units() {
     (!q || String(u.unitNumber).includes(q) || String(u.floor).includes(q) || (u.description ?? "").includes(q))
   );
 
-  const printList = () => print(
-    <ReportTable
-      columns={[
-        { label: "رقم الوحدة", render: (u: any) => <span className="ltr-nums">{u.unitNumber}</span> },
-        { label: "الطابق", render: (u: any) => <span className="ltr-nums">{u.floor}</span> },
-        { label: "النوع", render: (u: any) => typeLabels[u.type] ?? u.type },
-        { label: "المساحة (م²)", render: (u: any) => <span className="ltr-nums">{u.area}</span> },
-        { label: "الحالة", render: (u: any) => statusLabels[u.status]?.label ?? u.status },
-        { label: "الوصف", render: (u: any) => u.description ?? "" },
-      ]}
-      rows={filtered}
-    />,
-    { title: "قائمة الوحدات" },
-  );
+  const printList=()=>print(<ReportTable columns={unitLabels.map((label,i)=>({label,className:[0,1,3].includes(i)?"ltr-nums":undefined,render:(row:any[])=>row[i]}))} rows={filtered.map(unitValues)}/>,{title:"قائمة الوحدات"});
 
   return (
     <div className="space-y-6">
@@ -140,8 +142,8 @@ export default function Units() {
         <div className="flex items-center gap-2">
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة القائمة", onClick: printList }]}
-            exportSpec={{ filename: "units", headers: ["رقم الوحدة","الطابق","النوع","المساحة","الحالة","الوصف"],
-              getRows: () => filtered.map((u: any) => [String(u.unitNumber), u.floor, typeLabels[u.type] ?? u.type, Number(u.area), statusLabels[u.status]?.label ?? u.status, u.description ?? ""]) }}
+            exportSpec={{ filename: "units", headers: unitLabels.map((l,i)=>i===3?"المساحة":l),
+              getRows: () => filtered.map(unitValues) }}
           />
           <PermissionButton onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إضافة وحدة
@@ -195,7 +197,7 @@ export default function Units() {
                   <div className="flex items-center gap-2">
                     <div className="p-2 bg-primary/10 rounded-md text-primary"><Building2 size={18} /></div>
                     <div>
-                      <CardTitle className="text-base ltr-nums">وحدة {u.unitNumber}</CardTitle>
+                      <CardTitle className="text-base ltr-nums"><ProfileLink onClick={()=>navigate(entityPath("/units","unitId",u.id))}>وحدة {u.unitNumber}</ProfileLink></CardTitle>
                       <p className="text-xs text-muted-foreground">الطابق {u.floor} • {typeLabels[u.type] ?? u.type}</p>
                     </div>
                   </div>
@@ -204,14 +206,6 @@ export default function Units() {
                 <CardContent>
                   <p className="text-sm text-muted-foreground ltr-nums">المساحة: {u.area} م²</p>
                   {u.description && <p className="text-sm mt-1 text-muted-foreground truncate">{u.description}</p>}
-                  <div className="flex gap-2 mt-3">
-                    <PermissionButton size="sm" variant="outline" onClick={() => openEdit(u)} className="flex-1">
-                      <Pencil size={14} className="ml-1" />تعديل
-                    </PermissionButton>
-                    <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(u.id)}>
-                      <Trash2 size={14} />
-                    </PermissionButton>
-                  </div>
                 </CardContent>
               </Card>
             );
@@ -219,6 +213,17 @@ export default function Units() {
         </div>
       )}
 
+      {unitId!==null&&<EntityProfile title={"ملف الوحدة — "+(selected?.unitNumber??"#"+unitId)} description={!canWrite?"للاطلاع فقط":"بيانات الوحدة والعقود المرتبطة"} testId="unit-center" onClose={()=>{if(!open&&!deleteId)closeProfile();}}>
+        {selected?<><ProfileFields fields={unitLabels.map((label,i)=>[label,unitValues(selected)[i]])}/>
+        <div className="flex flex-wrap gap-2">
+          <PermissionButton disabled={!ready} onClick={()=>openEdit(selected)}>تعديل الوحدة</PermissionButton>
+          <PermissionButton variant="destructive" disabled={!ready||contracts.isError||contracts.isFetching||related.length>0} onClick={()=>setDeleteId(selected.id)}>حذف الوحدة</PermissionButton>
+          <Button variant="outline" onClick={()=>navigate(entityPath("/contracts","unitId",selected.id))}>إدارة عقود الوحدة</Button>
+        </div>
+        <h3 className="font-medium border-t pt-2">العقود المرتبطة</h3>
+        {contracts.isError?<p role="alert">تعذر تحميل العقود <Button size="sm" variant="outline" onClick={()=>contracts.refetch()}>إعادة المحاولة</Button></p>:contracts.isLoading?<p>جاري التحميل...</p>:related.length?related.map(c=><div key={c.id} className="border rounded p-2 text-sm flex flex-wrap justify-between gap-2"><ProfileLink onClick={()=>navigate(entityPath("/contracts","contractId",c.id))}>{c.contractNumber}</ProfileLink><ProfileLink onClick={()=>navigate(tenantPath("/tenants",c.tenantId))}>{c.tenantName}</ProfileLink><span>{c.startDate} — {c.endDate}</span></div>):<p>لا توجد عقود مرتبطة.</p>}
+        </>:<p role="status">{isFetching?"جاري التحميل...":"الوحدة غير متاحة"}</p>}
+      </EntityProfile>}
       {/* UX-01 pilot: keep the existing data fields and CRUD contract. */}
       <FormShell open={canWrite && (open)} onOpenChange={closeForm} title={editing !== null ? "تعديل وحدة" : "إضافة وحدة جديدة"}
         description="الحقول المميزة بنجمة (*) مطلوبة" size="small" submitLabel={editing !== null ? "حفظ التعديلات" : "إضافة"}

@@ -1,5 +1,7 @@
+import { useLocation } from "wouter";
+import { EntityProfile, ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
-import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
+import { useTenantContext, useTenantScopeGuard, useEntityContext, entityPath, tenantPath } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
@@ -21,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useFormErrors } from "@/lib/useFormErrors";
 import { FieldError } from "@/components/ui/field-error";
-import { Plus, Pencil, Trash2, FileText, Printer, Paperclip, Eye, Download, CalendarDays } from "lucide-react";
+import { Plus, Trash2, FileText, Paperclip, Eye, Download } from "lucide-react";
 import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
 import { ContractDoc, ReportTable } from "@/lib/print/documents";
 import { contractDisplay, paymentLabel } from "@/lib/contract-display";
@@ -48,14 +50,29 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+const listLabels=["رقم العقد","المستأجر","الوحدة","تاريخ البداية","تاريخ الانتهاء","دورية الدفع","الدفعة (₪)","عدد الدفعات","المعادل السنوي (₪)","إجمالي العقد (₪)","الصافي بعد التعديلات (₪)"];
+function listValues(c:any,printed=false){
+  const d=contractDisplay(c),date=printed?fmtDate:formatDate,format=printed?fmtMoney:formatAmount;
+  const money=(n:number|null)=>n==null?"—":format(n,"ILS");
+  return [c.contractNumber,c.tenantName,c.unitNumber,date(c.startDate),date(c.endDate),d.frequency,paymentLabel(c,n=>money(n)),d.count??"—",money(d.annual),money(d.total),money(c.netContractTotalILS??d.total)];
+}
+
 export default function Contracts() {
   const contextId=useTenantContext();
+  const contractId=useEntityContext("contractId"),unitScope=useEntityContext("unitId");
+  const [,navigate]=useLocation();
+  const listPath=unitScope===null?(contextId===null?"/contracts":tenantPath("/contracts",contextId)):entityPath(contextId===null?"/contracts":tenantPath("/contracts",contextId),"unitId",unitScope);
+  const closeProfile=()=>navigate(listPath);
+  const showProfile=(id:number)=>navigate(entityPath(listPath,"contractId",id));
   const validScope=useTenantScopeGuard(contextId);
-  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setPlanContract(null);setAttachContract(null);},[contextId]);
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setPlanContract(null);setAttachContract(null);},[contextId,unitScope,contractId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: contracts = [], isLoading, isError, isFetching } = useListContracts();
-  const scopedContracts=(contracts as any[]).filter(c=>contextId===null||c.tenantId===contextId);
+  const scopedContracts=(contracts as any[]).filter(c=>(contextId===null||c.tenantId===contextId)&&(unitScope===null||c.unitId===unitScope));
+  const selected=scopedContracts.find(c=>c.id===contractId);
+  const ready=!!selected&&!isError&&!isFetching;
+  const display=selected?listValues(selected):null;
   const { data: tenants = [] } = useListTenants();
   const { data: units = [] } = useListUnits();
   const { data: rates } = useGetExchangeRates();
@@ -179,7 +196,7 @@ export default function Contracts() {
   const perPeriodILS = schedule?.periods?.[0]?.amountILS ?? null;
   const lastPeriodILS = schedule?.periods?.length ? schedule.periods[schedule.periods.length - 1].amountILS : null;
 
-  const openNew = () => { setEditing(null); setForm({ ...empty, tenantId:contextId===null?"":String(contextId) }); reset(); setOpen(true); };
+  const openNew = () => { setEditing(null); setForm({ ...empty, tenantId:contextId===null?"":String(contextId),unitId:unitScope===null?"":String(unitScope) }); reset(); setOpen(true); };
   const openEdit = (c: any) => {
     setEditing(c.id);
     setForm({
@@ -201,6 +218,7 @@ export default function Contracts() {
   const handleSave = async () => {
     if (!canWrite) return;
     if(!validScope(form.tenantId))return;
+    if(unitScope!==null&&form.unitId!==String(unitScope)){toast({title:"تغير سياق الوحدة؛ أعد فتح النموذج",variant:"destructive"});return;}
     if (!validate({
       tenantId: !form.tenantId ? "اختر المستأجر" : "",
       unitId: !form.unitId ? "اختر الوحدة" : "",
@@ -245,6 +263,7 @@ export default function Contracts() {
       await del.mutateAsync({ id: deleteId });
       invalidateFinancial(qc);
       toast({ title: "تم الحذف" });
+      if(deleteId===contractId)closeProfile();
     } catch (e: any) {
       toast({ title: "خطأ", description: e.message, variant: "destructive" });
     } finally {
@@ -265,31 +284,14 @@ export default function Contracts() {
     { title: "جميع عقود الإيجار" },
   );
 
-  const printList = () => print(
-    <ReportTable
-      columns={[
-        { label: "رقم العقد", render: (c: any) => <span className="ltr-nums">{c.contractNumber}</span> },
-        { label: "المستأجر", render: (c: any) => c.tenantName },
-        { label: "الوحدة", render: (c: any) => <span className="ltr-nums">{c.unitNumber}</span> },
-        { label: "البداية", render: (c: any) => <span className="ltr-nums">{fmtDate(c.startDate)}</span> },
-        { label: "الانتهاء", render: (c: any) => <span className="ltr-nums">{fmtDate(c.endDate)}</span> },
-        { label: "دورية الدفع", render: (c: any) => contractDisplay(c).frequency },
-        { label: "الدفعة (₪)", render: (c: any) => paymentLabel(c, n => fmtMoney(n, "ILS")) },
-        { label: "عدد الدفعات", render: (c: any) => contractDisplay(c).count ?? "—" },
-        { label: "المعادل السنوي (₪)", render: (c: any) => contractDisplay(c).annual == null ? "—" : fmtMoney(contractDisplay(c).annual, "ILS") },
-        { label: "إجمالي العقد (₪)", render: (c: any) => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total, "ILS") },
-        { label: "الصافي بعد التعديلات (₪)", render: (c:any)=>c.netContractTotalILS==null?(contractDisplay(c).total==null?"—":fmtMoney(contractDisplay(c).total,"ILS")):fmtMoney(c.netContractTotalILS,"ILS") },
-      ]}
-      rows={scopedContracts}
-    />,
-    { title: "قائمة العقود" },
-  );
+  const printList=()=>print(<ReportTable columns={listLabels.map((label,i)=>({label:i===3?"البداية":i===4?"الانتهاء":label,className:[0,2,3,4].includes(i)?"ltr-nums":undefined,render:(row:any[])=>row[i]}))} rows={scopedContracts.map(c=>listValues(c,true))}/>,{title:"قائمة العقود"});
 
   if (isLoading) return <div className="p-8 text-center text-muted-foreground animate-pulse">جاري التحميل...</div>;
 
   return (
     <div className="space-y-6">
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/contracts"/>}
+      {unitScope!==null&&<div className="rounded border p-2 flex justify-between text-sm"><ProfileLink onClick={()=>navigate(entityPath("/units","unitId",unitScope))}>عقود الوحدة {units.find(u=>u.id===unitScope)?.unitNumber??unitScope}</ProfileLink><Button size="sm" variant="ghost" onClick={()=>navigate("/contracts")}>عرض الكل</Button></div>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h1 className="text-2xl font-extrabold tracking-tight">العقود</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة عقود الإيجار</p></div>
         <div className="flex items-center gap-2">
@@ -299,7 +301,7 @@ export default function Contracts() {
               { label: "طباعة كل العقود", onClick: printAllContracts },
             ]}
             exportSpec={{ filename: "contracts", headers: ["رقم العقد","المستأجر","الوحدة","البداية","الانتهاء","دورية الدفع","الدفعة (شيكل)","الدفعة الأخيرة (شيكل)","عدد الدفعات","المعادل السنوي (شيكل)","إجمالي العقد (شيكل)","الصافي بعد التعديلات (شيكل)","الحالة"],
-              getRows: () => scopedContracts.map((c: any) => [c.contractNumber, c.tenantName, c.unitNumber, c.startDate, c.endDate, contractDisplay(c).frequency, contractDisplay(c).first ?? "", contractDisplay(c).last ?? "", contractDisplay(c).count ?? "", contractDisplay(c).annual ?? "", contractDisplay(c).total ?? "", c.netContractTotalILS ?? contractDisplay(c).total ?? "", c.status]) }}
+              getRows: () => scopedContracts.map((c: any) => {const d=contractDisplay(c);return [c.contractNumber,c.tenantName,c.unitNumber,c.startDate,c.endDate,d.frequency,d.first??"",d.last??"",d.count??"",d.annual??"",d.total??"",c.netContractTotalILS??d.total??"",c.status];}) }}
           />
           <PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة عقد</PermissionButton>
         </div>
@@ -323,18 +325,8 @@ export default function Contracts() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>رقم العقد</TableHead>
-                  <TableHead>المستأجر</TableHead>
-                  <TableHead>الوحدة</TableHead>
-                  <TableHead>تاريخ البداية</TableHead>
-                  <TableHead>تاريخ الانتهاء</TableHead>
-                  <TableHead>دورية الدفع</TableHead>
-                  <TableHead>الدفعة (₪)</TableHead>
-                  <TableHead>عدد الدفعات</TableHead>
-                  <TableHead>المعادل السنوي (₪)</TableHead>
-                  <TableHead>إجمالي العقد (₪)</TableHead>
+                  {listLabels.slice(0,10).map(label=><TableHead key={label}>{label}</TableHead>)}
                   <TableHead>الحالة</TableHead>
-                  <TableHead>إجراءات</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -342,26 +334,9 @@ export default function Contracts() {
                   const st = statusLabels[c.status] ?? { label: c.status, variant: "outline" as const };
                   return (
                     <TableRow key={c.id}>
-                      <TableCell className="font-mono text-sm ltr-nums">{c.contractNumber}</TableCell>
-                      <TableCell>{c.tenantName}</TableCell>
-                      <TableCell className="ltr-nums">{c.unitNumber}</TableCell>
-                      <TableCell className="ltr-nums">{formatDate(c.startDate)}</TableCell>
-                      <TableCell className="ltr-nums">{formatDate(c.endDate)}</TableCell>
-                      <TableCell>{contractDisplay(c).frequency}</TableCell>
-                      <TableCell>{paymentLabel(c, n => formatAmount(n, "ILS"))}</TableCell>
-                      <TableCell className="ltr-nums">{contractDisplay(c).count ?? "—"}</TableCell>
-                      <TableCell className="ltr-nums">{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
-                      <TableCell className="ltr-nums">{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}{c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>
+                      <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
+                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[1,2,3,6,7,8].includes(i)?"ltr-nums":undefined}>{value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>)}
                       <TableCell><Badge variant={st.variant}>{st.label}</Badge></TableCell>
-                      <TableCell>
-                        <div className="flex gap-1">
-                          <Button size="sm" variant="ghost" title="طباعة" disabled={documentOutputBlocked} onClick={() => print(<ContractDoc c={c} attachments={attachmentsByContract[c.id] ?? []} />, { title: `عقد إيجار ${c.contractNumber}`, refNumber: c.contractNumber })}><Printer size={14} /></Button>
-                          <Button size="sm" variant="ghost" title="المرفقات" onClick={() => setAttachContract(c)}><Paperclip size={14} /></Button>
-                          <Button size="sm" variant="ghost" title="جدول الدفعات" aria-label="جدول الدفعات" onClick={() => setPlanContract({id:c.id,contractNumber:c.contractNumber})}><CalendarDays size={14}/></Button>
-                          <PermissionButton size="sm" variant="ghost" onClick={() => openEdit(c)}><Pencil size={14} /></PermissionButton>
-                          <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => setDeleteId(c.id)}><Trash2 size={14} /></PermissionButton>
-                        </div>
-                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -371,6 +346,25 @@ export default function Contracts() {
         </CardContent>
       </Card>
 
+      {contractId!==null&&<EntityProfile title={"ملف العقد — "+(selected?.contractNumber??"#"+contractId)} description={!canWrite?"للاطلاع فقط":"بيانات العقد وإجراءاته"} testId="contract-center" onClose={()=>{if(!open&&!deleteId&&!attachContract&&!planContract)closeProfile();}}>
+        {selected&&display?<><ProfileFields fields={[
+          ["المستأجر",<ProfileLink onClick={()=>navigate(tenantPath("/tenants",selected.tenantId))}>{selected.tenantName}</ProfileLink>],
+          ["الوحدة",<ProfileLink onClick={()=>navigate(entityPath("/units","unitId",selected.unitId))}>{selected.unitNumber}</ProfileLink>],
+          ...listLabels.slice(3).map((label,i)=>[label,display[i+3]] as [string,React.ReactNode]),
+          ["الحالة",statusLabels[selected.status]?.label??selected.status],
+          [selected.rentBasis==="annual"?"إيجار كامل مدة العقد":"إيجار فترة الدفع",formatAmount(selected.rentAmount,selected.currency)],
+          ["مبلغ التأمين",selected.depositAmount==null?"—":formatAmount(selected.depositAmount,selected.currency)],
+          ["طريقة الدفع",payMethodLabels[selected.paymentMethod]??selected.paymentMethod],
+          ["ملاحظات",selected.notes],["شروط إضافية",selected.additionalTerms]
+        ]}/>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={!ready||documentOutputBlocked} onClick={()=>print(<ContractDoc c={selected} attachments={attachmentsByContract[selected.id]??[]}/>,{title:"عقد إيجار "+selected.contractNumber,refNumber:selected.contractNumber})}>طباعة</Button>
+          <Button variant="outline" disabled={!ready} onClick={()=>setAttachContract(selected)}>المرفقات</Button>
+          <Button variant="outline" disabled={!ready} onClick={()=>setPlanContract({id:selected.id,contractNumber:selected.contractNumber})}>جدول الدفعات</Button>
+          <PermissionButton disabled={!ready} onClick={()=>openEdit(selected)}>تعديل العقد</PermissionButton>
+          <PermissionButton variant="destructive" disabled={!ready} onClick={()=>setDeleteId(selected.id)}>حذف العقد</PermissionButton>
+        </div></>:<p role="status">{isFetching?"جاري التحميل...":"العقد غير متاح في هذا السياق"}</p>}
+      </EntityProfile>}
       <PaymentPlanDialog contract={planContract} onClose={() => setPlanContract(null)} />
 
       {/* Form Dialog */}
@@ -386,7 +380,7 @@ export default function Contracts() {
                   id="tenantId"
                   className="mt-1"
                   invalid={!!errors.tenantId}
-                  disabled={contextId!==null}
+                  disabled={contextId!==null||editing!==null}
                   value={form.tenantId}
                   onChange={v => { setForm(f => ({ ...f, tenantId: v })); clear("tenantId"); }}
                   options={(tenants as any[]).map((t: any) => ({ value: String(t.id), label: t.name }))}
@@ -401,6 +395,7 @@ export default function Contracts() {
                   id="unitId"
                   className="mt-1"
                   invalid={!!errors.unitId}
+                  disabled={unitScope!==null||editing!==null}
                   value={form.unitId}
                   onChange={v => { setForm(f => ({ ...f, unitId: v })); clear("unitId"); }}
                   options={(units as any[]).map((u: any) => ({ value: String(u.id), label: `وحدة ${u.unitNumber}${u.status === "occupied" ? " (مؤجرة حالياً)" : u.status === "maintenance" ? " (صيانة)" : ""}` }))}
@@ -509,7 +504,7 @@ export default function Contracts() {
         <AlertDialogContent dir="rtl">
           <AlertDialogHeader>
             <AlertDialogTitle>تأكيد الحذف</AlertDialogTitle>
-            <AlertDialogDescription>هل أنت متأكد من حذف هذا العقد؟ لا يمكن التراجع عن هذا الإجراء.</AlertDialogDescription>
+            <AlertDialogDescription>سيُحذف العقد إن سمحت ارتباطاته بذلك، وتُحدّث حالة الوحدة. لا يمكن التراجع عن الحذف.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
             <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
@@ -567,7 +562,7 @@ export default function Contracts() {
             </div>
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse">
-            <Button variant="outline" onClick={() => setAttachContract(null)}>إغلاق</Button>
+            <Button variant="outline" aria-label="إغلاق مرفقات العقد" onClick={() => setAttachContract(null)}>إغلاق</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
