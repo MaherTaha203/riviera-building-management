@@ -217,7 +217,7 @@
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
   direction: ltr;
-  display: inline-block;
+  unicode-bidi: isolate;
 }
 
 /* ===========================================================================
@@ -264,6 +264,21 @@
 
 /* ── App-shell tables (Riviera design): airy rows, calm indigo hover ──
    Scoped to #root so the print document (#print-root) keeps its own system. */
+#root [data-rv-table] th, #root [data-rv-table] td {
+  display: table-cell;
+  vertical-align: middle;
+}
+/* Preserve column geometry: direction belongs to numeric content, not the
+   table cell itself. Explicit numeric/date alignment is semantic. */
+#root [data-rv-table] :is(th, td).ltr-nums {
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  text-align: center;
+}
+#root [data-rv-table] :is(th, td).rv-money { text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#root [data-rv-table] tfoot td { padding: .65rem .5rem; }
+#root [data-rv-table] :is(th, td).rv-center { text-align: center; white-space: nowrap; }
 #root thead th {
   background: hsl(var(--muted));
   font-size: 11px;
@@ -293,3 +308,10 @@
 @media (prefers-reduced-motion: reduce) {
   .rv-indeterminate-bar { animation: none; }
 }
+
+/* VIS-03: page typography applies only to the application content, never the login or print. */
+.rv-page h1 { display: flex; align-items: center; gap: .5rem; font-size: clamp(1.25rem, 2vw, 1.5rem); font-weight: 800; line-height: 1.4; overflow-wrap: anywhere; }
+.rv-page h1 > svg { width: 24px; height: 24px; flex-shrink: 0; }
+.rv-page [data-rv-table-scroll] { max-width: 100%; min-width: 0; }
+.rv-page [data-rv-table] td { overflow-wrap: anywhere; }
+.rv-page [data-rv-table] td.rv-money, .rv-page [data-rv-table] td.rv-center { overflow-wrap: normal; }

@@ -1,3 +1,4 @@
+import { Files as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, FinancialProfile, SourceLink, ils, chequeStatusColors as statusColors, chequeLabels as statusLabels, FinancialConfirm } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -228,7 +229,7 @@ export default function Cheques() {
     <div className="space-y-6">
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/cheques"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div><h1 className="text-2xl font-extrabold tracking-tight">الشيكات</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الشيكات الواردة والصادرة</p></div>
+        <div><h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />الشيكات</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الشيكات الواردة والصادرة</p></div>
         <div className="flex items-center gap-2">
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة القائمة", onClick: printList }]}
@@ -267,14 +268,14 @@ export default function Cheques() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>رقم الشيك</TableHead>
-                <TableHead>النوع</TableHead>
+                <TableHead className="rv-center">رقم الشيك</TableHead>
+                <TableHead className="rv-center">النوع</TableHead>
                 <TableHead>المسحوب عليه/المستفيد</TableHead>
                 <TableHead>البنك</TableHead>
-                <TableHead>السند المرتبط</TableHead>
-                <TableHead>تاريخ الاستحقاق</TableHead>
-                <TableHead>المبلغ</TableHead>
-                <TableHead>الحالة</TableHead>
+                <TableHead className="rv-center">السند المرتبط</TableHead>
+                <TableHead className="rv-center">تاريخ الاستحقاق</TableHead>
+                <TableHead className="rv-money">المبلغ</TableHead>
+                <TableHead className="rv-center">الحالة</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -282,13 +283,13 @@ export default function Cheques() {
                 return (
                 <TableRow key={c.id}>
                   <TableCell className="font-mono ltr-nums text-sm"><ProfileLink onClick={()=>profile.show(c.id)}>{c.chequeNumber}</ProfileLink></TableCell>
-                  <TableCell><Badge variant={c.type === "incoming" ? "default" : "outline"}>{typeLabels[c.type]}</Badge></TableCell>
+                  <TableCell className="rv-center"><Badge variant={c.type === "incoming" ? "default" : "outline"}>{typeLabels[c.type]}</Badge></TableCell>
                   <TableCell>{c.drawerName}{c.tenantName ? ` (${c.tenantName})` : ""}</TableCell>
                   <TableCell>{c.bankName}</TableCell>
                   <TableCell className="font-mono ltr-nums text-xs text-muted-foreground">{c.voucherNumber ?? "—"}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(c.dueDate)}</TableCell>
-                  <TableCell className="font-semibold ltr-nums">{formatAmount(c.amountILS, "ILS")}</TableCell>
-                  <TableCell><Badge variant={statusColors[c.status] ?? "outline"}>{statusLabels[c.status] ?? c.status}</Badge></TableCell>
+                  <TableCell className="font-semibold rv-money"><span className="ltr-nums">{formatAmount(c.amountILS, "ILS")}</span></TableCell>
+                  <TableCell className="rv-center"><Badge variant={statusColors[c.status] ?? "outline"}>{statusLabels[c.status] ?? c.status}</Badge></TableCell>
                 </TableRow>
                 );
               })}

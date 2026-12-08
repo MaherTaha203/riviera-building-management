@@ -1,3 +1,4 @@
+import { CreditCard as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, VoucherProfile, payMethodLabels, chequeStatusColors, paymentChequeLabels as chequeStatusLabels, FinancialConfirm, useVoucherRegister } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
@@ -214,7 +215,7 @@ export default function PaymentVouchers() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">سندات الصرف</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />سندات الصرف</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">تسجيل المصروفات والمدفوعات</p>
         </div>
         <div className="flex items-center gap-2">
@@ -248,12 +249,12 @@ export default function PaymentVouchers() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>رقم السند</TableHead>
-                <TableHead>التاريخ</TableHead>
+                <TableHead className="rv-center">رقم السند</TableHead>
+                <TableHead className="rv-center">التاريخ</TableHead>
                 <TableHead>المستفيد</TableHead>
                 <TableHead>البند</TableHead>
-                <TableHead>طريقة الدفع</TableHead>
-                <TableHead>المبلغ</TableHead>
+                <TableHead className="rv-center">طريقة الدفع</TableHead>
+                <TableHead className="rv-money">المبلغ</TableHead>
                 <TableHead>ملاحظات</TableHead>
               </TableRow>
             </TableHeader>
@@ -265,15 +266,15 @@ export default function PaymentVouchers() {
                   <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                   <TableCell>{v.beneficiaryName}</TableCell>
                   <TableCell><Badge variant="outline">{v.category}</Badge></TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
+                  <TableCell className="rv-center">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                       <span>{payMethodLabels[v.paymentMethod] ?? v.paymentMethod}</span>
                       {v.chequeStatus != null && (
                         <Badge variant={chequeStatusColors[v.chequeStatus] ?? "outline"}>{chequeStatusLabels[v.chequeStatus] ?? v.chequeStatus}</Badge>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="ltr-nums font-semibold text-rose-600">{formatAmount(v.amountILS, "ILS")}</TableCell>
+                  <TableCell className="font-semibold text-rose-600 rv-money"><span className="ltr-nums">{formatAmount(v.amountILS, "ILS")}</span></TableCell>
                   <TableCell className="text-muted-foreground text-sm">{v.notes ?? "—"}</TableCell>
                 </TableRow>
                 );

@@ -1,3 +1,4 @@
+import { LayoutDashboard as PageIcon } from "lucide-react";
 import { useGetDashboardSummary, useGetDashboardRecentActivity, useGetDashboardLatestReceipts } from "@workspace/api-client-react";
 import { useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
@@ -78,7 +79,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">لوحة التحكم</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />لوحة التحكم</h1>
         <p className="text-muted-foreground mt-1 text-[12.5px]">خط السيولة أولاً — ثم ما يتطلب انتباهك</p>
       </div>
 
@@ -244,11 +245,11 @@ export default function Dashboard() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>رقم السند</TableHead>
-                    <TableHead>التاريخ</TableHead>
+                    <TableHead className="rv-center">رقم السند</TableHead>
+                    <TableHead className="rv-center">التاريخ</TableHead>
                     <TableHead>الدافع</TableHead>
-                    <TableHead className="text-left">المبلغ</TableHead>
-                    <TableHead>طريقة الدفع</TableHead>
+                    <TableHead className="rv-money">المبلغ</TableHead>
+                    <TableHead className="rv-center">طريقة الدفع</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -258,7 +259,7 @@ export default function Dashboard() {
                         <TableCell><Sk className="h-4 w-24" /></TableCell>
                         <TableCell><Sk className="h-4 w-20" /></TableCell>
                         <TableCell><Sk className="h-4 w-28" /></TableCell>
-                        <TableCell className="text-left"><Sk className="h-4 w-16" /></TableCell>
+                        <TableCell className="rv-money"><Sk className="h-4 w-16" /></TableCell>
                         <TableCell><Sk className="h-4 w-14" /></TableCell>
                       </TableRow>
                     ))
@@ -281,9 +282,9 @@ export default function Dashboard() {
                       <TableCell className="font-mono text-sm ltr-nums"><button className="text-primary hover:underline" onClick={e=>{e.stopPropagation();navigate("/receipt-vouchers?voucherId="+v.id);}}>{v.voucherNumber}</button></TableCell>
                       <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                       <TableCell>{v.payerName}</TableCell>
-                      <TableCell className="text-left font-medium ltr-nums">{formatAmount(Number(v.amountILS), "ILS")}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1">
+                      <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(Number(v.amountILS), "ILS")}</span></TableCell>
+                      <TableCell className="rv-center">
+                        <div className="flex flex-wrap items-center justify-center gap-1">
                           <Badge variant="outline">{methodLabels[v.paymentMethod] ?? v.paymentMethod}</Badge>
                           {v.chequeStatus != null && (
                             <Badge variant={chequeStatusColors[v.chequeStatus] ?? "outline"}>{chequeStatusLabels[v.chequeStatus] ?? v.chequeStatus}</Badge>

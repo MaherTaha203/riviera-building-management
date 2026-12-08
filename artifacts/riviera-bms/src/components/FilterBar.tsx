@@ -48,7 +48,7 @@ export function FilterBar({
   return (
     <Card>
       <CardContent className="pt-4">
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 items-end [&>div]:min-w-0">
           {onSearch && (
             <div>
               <Label className="text-xs">{searchLabel}</Label>

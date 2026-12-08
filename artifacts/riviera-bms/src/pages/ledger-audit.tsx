@@ -45,8 +45,8 @@ function TrailTab() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>#</TableHead><TableHead>التاريخ</TableHead><TableHead>الحساب</TableHead><TableHead>المصدر</TableHead>
-                <TableHead className="text-end">مدين</TableHead><TableHead className="text-end">دائن</TableHead><TableHead>الحالة</TableHead>
+                <TableHead className="rv-center">#</TableHead><TableHead className="rv-center">التاريخ</TableHead><TableHead>الحساب</TableHead><TableHead>المصدر</TableHead>
+                <TableHead className="rv-money">مدين</TableHead><TableHead className="rv-money">دائن</TableHead><TableHead className="rv-center">الحالة</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -60,9 +60,9 @@ function TrailTab() {
                   <TableCell className="ltr-nums">{formatDate(m.txnDate)}</TableCell>
                   <TableCell>{m.code ? <span className="ltr-nums text-muted-foreground">{m.code} </span> : null}<SourceLink path="/financial-reports" idKey="accountId" id={m.accountId}>{m.accountName ?? `#${m.accountId}`}</SourceLink></TableCell>
                   <TableCell><span className="text-xs"><MovementSource type={m.sourceType} id={m.sourceId}>{SOURCE_AR[m.sourceType] ?? m.sourceType}{m.sourceId ? ` #${m.sourceId}` : ""}</MovementSource></span></TableCell>
-                  <TableCell className="text-end">{m.direction === "credit" ? money(m.amountILS) : "—"}</TableCell>
-                  <TableCell className="text-end">{m.direction === "debit" ? money(m.amountILS) : "—"}</TableCell>
-                  <TableCell>{m.reversesId ? <Badge variant="secondary">عكس #{m.reversesId}</Badge> : <Badge variant="outline">مُرحَّل</Badge>}</TableCell>
+                  <TableCell className="rv-money"><span className="ltr-nums">{m.direction === "credit" ? money(m.amountILS) : "—"}</span></TableCell>
+                  <TableCell className="rv-money"><span className="ltr-nums">{m.direction === "debit" ? money(m.amountILS) : "—"}</span></TableCell>
+                  <TableCell className="rv-center">{m.reversesId ? <Badge variant="secondary">عكس #{m.reversesId}</Badge> : <Badge variant="outline">مُرحَّل</Badge>}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -84,8 +84,8 @@ function CorrectionsTab() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>العكس #</TableHead><TableHead>الأصل #</TableHead><TableHead>التاريخ</TableHead><TableHead>الحساب</TableHead>
-                <TableHead className="text-end">المبلغ</TableHead><TableHead>السبب</TableHead>
+                <TableHead className="rv-center">العكس #</TableHead><TableHead className="rv-center">الأصل #</TableHead><TableHead className="rv-center">التاريخ</TableHead><TableHead>الحساب</TableHead>
+                <TableHead className="rv-money">المبلغ</TableHead><TableHead>السبب</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -99,7 +99,7 @@ function CorrectionsTab() {
                   <TableCell className="ltr-nums text-muted-foreground">{c.originalId}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(c.txnDate)}</TableCell>
                   <TableCell><SourceLink path="/financial-reports" idKey="accountId" id={c.accountId}>{c.accountName ?? `#${c.accountId}`}</SourceLink></TableCell>
-                  <TableCell className="text-end">{money(c.amountILS)}</TableCell>
+                  <TableCell className="rv-money"><span className="ltr-nums">{money(c.amountILS)}</span></TableCell>
                   <TableCell className="text-xs text-muted-foreground">{c.reason ?? "—"}</TableCell>
                 </TableRow>
               ))}

@@ -1,3 +1,4 @@
+import { FileBox as PageIcon } from "lucide-react";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
@@ -147,7 +148,7 @@ export default function Documents() {
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/documents"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">المستندات</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />المستندات</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الملفات والوثائق</p>
         </div>
         <PrintExportButton
@@ -197,10 +198,10 @@ export default function Documents() {
                 <TableHead>الاسم</TableHead>
                 <TableHead>النوع</TableHead>
                 <TableHead>المرتبط بـ</TableHead>
-                <TableHead>نوع الملف</TableHead>
-                <TableHead>التاريخ</TableHead>
+                <TableHead className="rv-center">نوع الملف</TableHead>
+                <TableHead className="rv-center">التاريخ</TableHead>
                 <TableHead>ملاحظات</TableHead>
-                <TableHead>إجراءات</TableHead>
+                <TableHead className="rv-center">إجراءات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -213,17 +214,17 @@ export default function Documents() {
                   </TableCell>
                   <TableCell><Badge variant="outline">{entityTypeLabels[d.entityType] ?? d.entityType}</Badge></TableCell>
                   <TableCell className="text-sm text-muted-foreground">{d.entityName ?? "-"}</TableCell>
-                  <TableCell className="uppercase text-xs font-mono">{d.fileType}</TableCell>
+                  <TableCell className="uppercase text-xs font-mono rv-center">{d.fileType}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(d.createdAt)}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{d.notes ?? "-"}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
+                  <TableCell className="rv-center">
+                    <div className="flex items-center justify-center gap-1">
                       {d.fileUrl && (
-                        <Button size="sm" variant="ghost" onClick={() => handleView(d)} title="عرض الملف">
+                        <Button size="icon" variant="ghost" onClick={() => handleView(d)} title="عرض الملف" aria-label="عرض الملف">
                           <Eye size={14} />
                         </Button>
                       )}
-                      <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(d.id)}>
+                      <PermissionButton size="icon" variant="ghost" className="text-destructive" title="حذف المستند" aria-label="حذف المستند" onClick={() => handleDelete(d.id)}>
                         <Trash2 size={14} />
                       </PermissionButton>
                     </div>

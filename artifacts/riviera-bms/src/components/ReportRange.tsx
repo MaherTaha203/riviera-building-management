@@ -8,10 +8,10 @@ export function ReportRange({prefix,from,to,onFrom,onTo,onApply,onReset,children
   const [error,setError]=useState(false),[version,setVersion]=useState(0);
   const invalid=!!(from&&to&&from>to);
   return <div ref={ref}>
-    <div className="flex flex-wrap items-end gap-2" key={version}>
+    <div className="flex flex-wrap items-end gap-2 [&>div]:min-w-0" key={version}>
       {children}
-      <div className="w-36"><Label htmlFor={prefix+"-from"}>من تاريخ</Label><SmartDateInput id={prefix+"-from"} value={from} onChange={onFrom} className="mt-1"/></div>
-      <div className="w-36"><Label htmlFor={prefix+"-to"}>إلى تاريخ</Label><SmartDateInput id={prefix+"-to"} value={to} onChange={onTo} className="mt-1"/></div>
+      <div className="flex-1 basis-32 sm:flex-none sm:w-36"><Label htmlFor={prefix+"-from"}>من تاريخ</Label><SmartDateInput id={prefix+"-from"} value={from} onChange={onFrom} className="mt-1"/></div>
+      <div className="flex-1 basis-32 sm:flex-none sm:w-36"><Label htmlFor={prefix+"-to"}>إلى تاريخ</Label><SmartDateInput id={prefix+"-to"} value={to} onChange={onTo} className="mt-1"/></div>
       <Button disabled={invalid} onClick={()=>{if(invalid||ref.current?.querySelector('[aria-invalid="true"]')){setError(true);return;}setError(false);onApply();}}>{applyLabel}</Button>
       <Button variant="outline" onClick={()=>{setError(false);setVersion(v=>v+1);onReset();}}>إعادة تعيين</Button>
     </div>

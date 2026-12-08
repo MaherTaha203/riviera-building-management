@@ -1,3 +1,4 @@
+import { Users as PageIcon } from "lucide-react";
 import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { TenantCenter } from "@/components/TenantCenter";
@@ -79,7 +80,7 @@ export default function Tenants() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">المستأجرون</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />المستأجرون</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">إدارة بيانات المستأجرين</p>
         </div>
         <div className="flex items-center gap-2">
@@ -131,9 +132,9 @@ export default function Tenants() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-1.5">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground"><Phone size={13} /><span className="ltr-nums">{t.phone}</span></div>
-                {t.email && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Mail size={13} /><span>{t.email}</span></div>}
-                <div className="flex items-center gap-2 text-sm"><CreditCard size={13} />
+                <div className="flex items-center gap-2 text-sm text-muted-foreground"><Phone size={14} /><span className="ltr-nums">{t.phone}</span></div>
+                {t.email && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Mail size={14} /><span>{t.email}</span></div>}
+                <div className="flex items-center gap-2 text-sm"><CreditCard size={14} />
                   <span className="text-muted-foreground">إجمالي المقبوضات:</span>
                   <span className="font-medium ltr-nums">
                     {formatAmount(Number(t.balance), "ILS")}
@@ -141,7 +142,7 @@ export default function Tenants() {
                 </div>
                 {Number(t.amountDueILS ?? 0) > 0 && (
                   <div className="flex items-center gap-2 text-sm">
-                    <Coins size={13} />
+                    <Coins size={14} />
                     <span className="text-muted-foreground">مستحق عليه:</span>
                     <span className="font-medium ltr-nums text-rose-600">{formatAmount(Number(t.amountDueILS), "ILS")}</span>
                   </div>

@@ -160,10 +160,10 @@ export default function Settings() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>اسم المستخدم</TableHead>
+                <TableHead className="rv-center">اسم المستخدم</TableHead>
                 <TableHead>الاسم</TableHead>
-                <TableHead>الدور</TableHead>
-                <TableHead>إجراءات</TableHead>
+                <TableHead className="rv-center">الدور</TableHead>
+                <TableHead className="rv-center">إجراءات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -171,11 +171,11 @@ export default function Settings() {
                 <TableRow key={u.id}>
                   <TableCell className="font-mono ltr-nums">{u.username}</TableCell>
                   <TableCell>{u.name}</TableCell>
-                  <TableCell><Badge variant={u.role === "admin" ? "default" : u.role === "manager" ? "secondary" : "outline"}>{roleLabels[u.role] ?? u.role}</Badge></TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <PermissionButton permission="users" size="sm" variant="ghost" onClick={() => openEditUser(u)}><Pencil size={14} /></PermissionButton>
-                      <PermissionButton permission="users" disabled={u.id===user?.id} size="sm" variant="ghost" className="text-destructive" onClick={() => deleteUserHandler(u.id)}><Trash2 size={14} /></PermissionButton>
+                  <TableCell className="rv-center"><Badge variant={u.role === "admin" ? "default" : u.role === "manager" ? "secondary" : "outline"}>{roleLabels[u.role] ?? u.role}</Badge></TableCell>
+                  <TableCell className="rv-center">
+                    <div className="flex justify-center gap-1">
+                      <PermissionButton permission="users" size="icon" variant="ghost" aria-label="تعديل المستخدم" title="تعديل المستخدم" onClick={() => openEditUser(u)}><Pencil size={16} aria-hidden="true" /></PermissionButton>
+                      <PermissionButton permission="users" disabled={u.id===user?.id} size="icon" variant="ghost" className="text-destructive" aria-label="حذف المستخدم" title="حذف المستخدم" onClick={() => deleteUserHandler(u.id)}><Trash2 size={16} aria-hidden="true" /></PermissionButton>
                     </div>
                   </TableCell>
                 </TableRow>

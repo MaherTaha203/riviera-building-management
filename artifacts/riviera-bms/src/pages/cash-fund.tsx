@@ -1,3 +1,4 @@
+import { Wallet as PageIcon } from "lucide-react";
 import { MovementSource } from "@/components/FinancialProfile";
 import { useGetCashFund, useListCashTransactions } from "@workspace/api-client-react";
 import { PrintExportButton } from "@/components/PrintExportButton";
@@ -28,7 +29,7 @@ export default function CashFund() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">الصندوق النقدي</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />الصندوق النقدي</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">كشف حساب الصندوق</p>
         </div>
         {!txLoading && <PrintExportButton disabled={isError || isFetching || txError || txFetching || !fund}
@@ -85,12 +86,12 @@ export default function CashFund() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>#</TableHead>
-                  <TableHead>التاريخ</TableHead>
+                  <TableHead className="rv-center">#</TableHead>
+                  <TableHead className="rv-center">التاريخ</TableHead>
                   <TableHead>البيان</TableHead>
-                  <TableHead className="text-emerald-600">داخل إلى الصندوق</TableHead>
-                  <TableHead className="text-rose-600">خارج من الصندوق</TableHead>
-                  <TableHead>الرصيد</TableHead>
+                  <TableHead className="rv-money text-emerald-600">داخل إلى الصندوق</TableHead>
+                  <TableHead className="rv-money text-rose-600">خارج من الصندوق</TableHead>
+                  <TableHead className="rv-money">الرصيد</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -99,9 +100,9 @@ export default function CashFund() {
                     <TableCell className="text-muted-foreground ltr-nums">{t.id}</TableCell>
                     <TableCell className="ltr-nums">{formatDate(t.date)}</TableCell>
                     <TableCell><MovementSource type={t.referenceType} id={t.referenceId}>{t.description}</MovementSource></TableCell>
-                    <TableCell className="text-emerald-600 font-medium ltr-nums">{t.credit > 0 ? formatAmount(t.credit, "ILS") : "-"}</TableCell>
-                    <TableCell className="text-rose-600 font-medium ltr-nums">{t.debit > 0 ? formatAmount(t.debit, "ILS") : "-"}</TableCell>
-                    <TableCell className={`font-bold ltr-nums ${t.balance >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatAmount(t.balance, "ILS")}</TableCell>
+                    <TableCell className="text-emerald-600 font-medium rv-money"><span className="ltr-nums">{t.credit > 0 ? formatAmount(t.credit, "ILS") : "-"}</span></TableCell>
+                    <TableCell className="text-rose-600 font-medium rv-money"><span className="ltr-nums">{t.debit > 0 ? formatAmount(t.debit, "ILS") : "-"}</span></TableCell>
+                    <TableCell className={`font-bold rv-money ${t.balance >= 0 ? "text-emerald-600" : "text-rose-600"}`}><span className="ltr-nums">{formatAmount(t.balance, "ILS")}</span></TableCell>
                   </TableRow>
                 ))}
                 {txList.length === 0 && <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">لا توجد حركات</TableCell></TableRow>}

@@ -1,3 +1,4 @@
+import { FileText as PageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { EntityProfile, ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -293,7 +294,7 @@ export default function Contracts() {
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/contracts"/>}
       {unitScope!==null&&<div className="rounded border p-2 flex justify-between text-sm"><ProfileLink onClick={()=>navigate(entityPath("/units","unitId",unitScope))}>عقود الوحدة {units.find(u=>u.id===unitScope)?.unitNumber??unitScope}</ProfileLink><Button size="sm" variant="ghost" onClick={()=>navigate("/contracts")}>عرض الكل</Button></div>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div><h1 className="text-2xl font-extrabold tracking-tight">العقود</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة عقود الإيجار</p></div>
+        <div><h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />العقود</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة عقود الإيجار</p></div>
         <div className="flex items-center gap-2">
           <PrintExportButton disabled={isLoading || isFetching || isError || documentOutputBlocked}
             prints={[
@@ -325,8 +326,8 @@ export default function Contracts() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {listLabels.slice(0,10).map(label=><TableHead key={label}>{label}</TableHead>)}
-                  <TableHead>الحالة</TableHead>
+                  {listLabels.slice(0,10).map((label,i)=><TableHead key={label} className={[6,8,9].includes(i)?"rv-money":[0,2,3,4,7].includes(i)?"rv-center":undefined}>{label}</TableHead>)}
+                  <TableHead className="rv-center">الحالة</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -335,8 +336,8 @@ export default function Contracts() {
                   return (
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
-                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[1,2,3,6,7,8].includes(i)?"ltr-nums":undefined}>{value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>)}
-                      <TableCell><Badge variant={st.variant}>{st.label}</Badge></TableCell>
+                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{[5,7,8].includes(i)?<span className="ltr-nums">{value}</span>:value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{formatAmount(c.netContractTotalILS,"ILS")}</span></div>}</TableCell>)}
+                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>
                     </TableRow>
                   );
                 })}
@@ -551,9 +552,9 @@ export default function Contracts() {
                         <Badge variant="outline" className="uppercase text-[10px]">{d.fileType}</Badge>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        {d.fileUrl && <Button size="sm" variant="ghost" title="عرض" onClick={() => viewAttachment(d)}><Eye size={14} /></Button>}
-                        {d.fileUrl && <Button size="sm" variant="ghost" title="تنزيل" onClick={() => downloadAttachment(d)}><Download size={14} /></Button>}
-                        <PermissionButton size="sm" variant="ghost" className="text-destructive" title="حذف" onClick={() => handleAttachDelete(d.id)}><Trash2 size={14} /></PermissionButton>
+                        {d.fileUrl && <Button size="icon" variant="ghost" title="عرض" aria-label="عرض المرفق" onClick={() => viewAttachment(d)}><Eye size={14} /></Button>}
+                        {d.fileUrl && <Button size="icon" variant="ghost" title="تنزيل" aria-label="تنزيل المرفق" onClick={() => downloadAttachment(d)}><Download size={14} /></Button>}
+                        <PermissionButton size="icon" variant="ghost" className="text-destructive" title="حذف" aria-label="حذف المرفق" onClick={() => handleAttachDelete(d.id)}><Trash2 size={14} /></PermissionButton>
                       </div>
                     </li>
                   ))}

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { ScrollText } from "lucide-react";
 import { formatAmount, formatDate } from "@/lib/format";
@@ -128,12 +128,12 @@ export default function AccountStatements() {
         <CardHeader><CardTitle className="text-base">العقود — بيانات تعاقدية</CardTitle></CardHeader>
         <CardContent className="p-0">
           {contractsLoading || contractsError ? <p className="p-4 text-muted-foreground">{contractsError ? "تعذر تحميل العقود" : "جاري تحميل العقود..."}</p> :
-          <Table><TableHeader><TableRow>{["العقد","الوحدة","الدورية","الدفعة (₪)","العدد","المعادل السنوي (₪)","إجمالي العقد (₪)"].map(h => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
+          <Table><TableHeader><TableRow>{["العقد","الوحدة","الدورية","الدفعة (₪)","العدد","المعادل السنوي (₪)","إجمالي العقد (₪)"].map(h => <TableHead key={h} className={["الدفعة (₪)","المعادل السنوي (₪)","إجمالي العقد (₪)"].includes(h)?"rv-money":h==="العقد"||h==="الوحدة"||h==="العدد"?"rv-center":undefined}>{h}</TableHead>)}</TableRow></TableHeader>
           <TableBody>{tenantContracts.map(c => <TableRow key={c.id}>
-            <TableCell><SourceLink path="/contracts" idKey="contractId" id={c.id}>{c.contractNumber}</SourceLink></TableCell><TableCell><SourceLink path="/units" idKey="unitId" id={c.unitId}>{c.unitNumber}</SourceLink></TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
-            <TableCell>{paymentLabel(c, n => formatAmount(n, "ILS"))}</TableCell><TableCell>{contractDisplay(c).count ?? "—"}</TableCell>
-            <TableCell>{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
-            <TableCell>{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}{c.netContractTotalILS!=null&&<div className="text-xs">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>
+            <TableCell className="rv-center"><SourceLink path="/contracts" idKey="contractId" id={c.id}>{c.contractNumber}</SourceLink></TableCell><TableCell className="rv-center"><SourceLink path="/units" idKey="unitId" id={c.unitId}>{c.unitNumber}</SourceLink></TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
+            <TableCell className="rv-money"><span className="ltr-nums">{paymentLabel(c, n => formatAmount(n, "ILS"))}</span></TableCell><TableCell className="rv-center">{contractDisplay(c).count ?? "—"}</TableCell>
+            <TableCell className="rv-money"><span className="ltr-nums">{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</span></TableCell>
+            <TableCell className="rv-money"><span className="ltr-nums">{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}</span>{c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{formatAmount(c.netContractTotalILS,"ILS")}</span></div>}</TableCell>
           </TableRow>)}{tenantContracts.length === 0 && <TableRow><TableCell colSpan={7} className="text-center p-4">لا توجد عقود في الفترة</TableCell></TableRow>}</TableBody></Table>}
         </CardContent>
       </Card>}
@@ -145,12 +145,12 @@ export default function AccountStatements() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>#</TableHead>
-                    <TableHead>التاريخ</TableHead>
+                    <TableHead className="rv-center">#</TableHead>
+                    <TableHead className="rv-center">التاريخ</TableHead>
                     <TableHead>البيان</TableHead>
-                    <TableHead>{isReceivable ? "مدين (استحقاق)" : "مدين"}</TableHead>
-                    <TableHead>{isReceivable ? "دائن (سداد أو خصم)" : "دائن"}</TableHead>
-                    <TableHead>{isReceivable ? "الرصيد المستحق" : "الرصيد"}</TableHead>
+                    <TableHead className="rv-money">{isReceivable ? "مدين (استحقاق)" : "مدين"}</TableHead>
+                    <TableHead className="rv-money">{isReceivable ? "دائن (سداد أو خصم)" : "دائن"}</TableHead>
+                    <TableHead className="rv-money">{isReceivable ? "الرصيد المستحق" : "الرصيد"}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -159,7 +159,7 @@ export default function AccountStatements() {
                       <TableCell className="ltr-nums text-muted-foreground">{e.id}</TableCell>
                       <TableCell className="ltr-nums">{formatDate(e.date)}</TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <StatementSource entry={e}>{e.description}</StatementSource>
                           {e.chequeStatus != null && (() => {
                             const b = chequeStatusBadge(e.chequeStatus, e.referenceType);
@@ -167,13 +167,19 @@ export default function AccountStatements() {
                           })()}
                         </div>
                       </TableCell>
-                      <TableCell className="text-rose-600 ltr-nums">{e.debit > 0 ? formatAmount(e.debit, "ILS") : "-"}</TableCell>
-                      <TableCell className="text-emerald-600 ltr-nums">{e.credit > 0 ? formatAmount(e.credit, "ILS") : "-"}</TableCell>
-                      <TableCell className={`font-bold ltr-nums ${balanceTone(e.balance)}`}>{formatAmount(e.balance, "ILS")}</TableCell>
+                      <TableCell className="text-rose-600 rv-money"><span className="ltr-nums">{e.debit > 0 ? formatAmount(e.debit, "ILS") : "—"}</span></TableCell>
+                      <TableCell className="text-emerald-600 rv-money"><span className="ltr-nums">{e.credit > 0 ? formatAmount(e.credit, "ILS") : "—"}</span></TableCell>
+                      <TableCell className={`font-bold rv-money ${balanceTone(e.balance)}`}><span className="ltr-nums">{formatAmount(e.balance, "ILS")}</span></TableCell>
                     </TableRow>
                   ))}
                   {entries.length === 0 && <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">لا توجد حركات</TableCell></TableRow>}
                 </TableBody>
+                <TableFooter><TableRow>
+                  <TableCell colSpan={3}>الإجماليات والرصيد الختامي</TableCell>
+                  <TableCell className="rv-money text-rose-600"><span className="ltr-nums">{formatAmount(Number(statement.totalDebit), "ILS")}</span></TableCell>
+                  <TableCell className="rv-money text-emerald-600"><span className="ltr-nums">{formatAmount(Number(statement.totalCredit), "ILS")}</span></TableCell>
+                  <TableCell className={`rv-money font-bold ${balanceTone(Number(statement.closingBalance))}`}><span className="ltr-nums">{formatAmount(Number(statement.closingBalance), "ILS")}</span></TableCell>
+                </TableRow></TableFooter>
               </Table>
             )}
           </CardContent>

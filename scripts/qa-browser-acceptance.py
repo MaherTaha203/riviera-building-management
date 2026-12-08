@@ -137,6 +137,113 @@ def seed_from_browser(page):
     print("PASS: UI unit/tenant creation, annual contract, manual 2-month generation, FIFO receipt and balanced ledger")
     return tenant, receipt
 
+
+def inspect_table_geometry(page, route, selector="[data-rv-table]", require_tables=False):
+    # Measure rendered geometry, not merely the presence of text in a row.
+    # Tables may scroll horizontally within their own wrapper, never lose cells.
+    result=page.evaluate("""(selector) => {
+      const failures=[];
+      let tables=0, cells=0, rows=0;
+      for(const table of document.querySelectorAll(selector)){
+        if(!table.getClientRects().length || table.getBoundingClientRect().width===0) continue;
+        tables++;
+        const heads=table.tHead?.rows[table.tHead.rows.length-1]?.cells;
+        const simple=heads && [...heads].every(h=>h.colSpan===1 && h.rowSpan===1);
+        const rects=simple?[...heads].map(h=>h.getBoundingClientRect()):[];
+        for(const row of table.rows){
+          if(!row.getClientRects().length) continue;
+          rows++;
+          let col=0;
+          for(const cell of row.cells){
+            cells++;
+            const style=getComputedStyle(cell);
+            if(style.display!=="table-cell") failures.push("display "+style.display+" for "+cell.textContent?.slice(0,35));
+            if(simple && !table.tHead.contains(row)){
+              const span=cell.colSpan, group=rects.slice(col,col+span);
+              if(group.length!==span) failures.push("extra column "+col);
+              else{
+                const actual=cell.getBoundingClientRect();
+                const left=Math.min(...group.map(r=>r.left)), right=Math.max(...group.map(r=>r.right));
+                if(Math.abs(actual.left-left)>3 || Math.abs(actual.right-right)>3) failures.push("column "+col+" geometry "+cell.textContent?.slice(0,35));
+                if(span===1 && cell.textContent?.trim() && heads[col].matches(".rv-money,.rv-center")){
+                  const expected=heads[col].classList.contains("rv-money")?"left":"center";
+                  if(style.textAlign!==expected) failures.push("column "+col+" alignment "+style.textAlign+" != "+expected+" "+cell.textContent.slice(0,35));
+                }
+              }
+            }
+            col+=cell.colSpan;
+          }
+          if(simple && !table.tHead.contains(row) && col!==heads.length) failures.push("column count "+col+" / "+heads.length);
+        }
+      }
+      return {tables,cells,rows,failures};
+    }""", selector)
+    assert not result["failures"], f"{route}: {result}"
+    if require_tables:
+        assert result["tables"]>0 and result["cells"]>0, f"{route}: no rendered data tables"
+    return result["cells"]
+
+
+def inspect_visual_layout(page, route, widths):
+    viewport=page.viewport_size
+    checked=0
+    for width in widths:
+        page.set_viewport_size({"width":width,"height":viewport["height"]})
+        page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+        icon=page.locator("main h1 > svg")
+        expect(icon).to_have_count(1)
+        size=icon.bounding_box()
+        assert size and abs(size["width"]-24)<1 and abs(size["height"]-24)<1, (route,width,size)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), (route,width,"viewport overflow")
+        checked+=inspect_table_geometry(page,f"{route}@{width}")
+    page.set_viewport_size(viewport)
+    return checked
+
+
+def inspect_statement_outputs(page, tenant):
+    statement=api(page,"GET","/account-statements?tenantId="+str(tenant["id"]))
+    table=page.locator("main [data-rv-table]").filter(has=page.get_by_role("columnheader",name="مدين (استحقاق)",exact=True))
+    expect(table).to_have_count(1)
+    expect(table.locator("tbody tr")).to_have_count(len(statement["entries"]))
+    def money_text(value):
+        return f"{float(value):,.2f}"
+    for i, entry in enumerate(statement["entries"]):
+        cells=table.locator("tbody tr").nth(i).locator("td")
+        expect(cells).to_have_count(6)
+        expect(cells.nth(2)).to_contain_text(entry["description"])
+        for j,key in [(3,"debit"),(4,"credit"),(5,"balance")]:
+            expect(cells.nth(j)).to_contain_text(money_text(entry[key]) if key=="balance" or entry[key]>0 else "—")
+            assert cells.nth(j).evaluate("(el)=>getComputedStyle(el).textAlign")=="left"
+    footer=table.locator("tfoot td")
+    expect(footer).to_have_count(4)
+    for i,key in [(1,"totalDebit"),(2,"totalCredit"),(3,"closingBalance")]:
+        expect(footer.nth(i)).to_contain_text(money_text(statement[key]))
+    inspect_table_geometry(page,"tenant statement",require_tables=True)
+    assert table.evaluate("(el)=>getComputedStyle(el.parentElement.parentElement).paddingInlineStart")== "0px", "table card must remain flush on desktop"
+    # Intercept the browser print dialog only, then inspect the real React
+    # print portal with print media styles and compare its accounting totals.
+    page.evaluate("window.__visPrints=0; window.print=()=>{window.__visPrints++}")
+    page.locator("[data-print-export]").click()
+    page.get_by_role("menuitem",name="طباعة الكشف",exact=True).click()
+    page.wait_for_function("window.__visPrints === 1",timeout=15000)
+    printed=page.get_by_test_id("printed-account-statement")
+    expect(printed).to_have_count(1)
+    expect(printed.locator("thead th")).to_have_count(7)
+    expect(printed.locator("thead th").nth(4)).to_have_text("مدين (استحقاق)")
+    page.emulate_media(media="print")
+    try:
+        expect(printed).to_be_visible(timeout=15000)
+        expect(printed.locator("tbody tr")).to_have_count(len(statement["entries"]))
+        totals=printed.locator("tfoot td")
+        for i,key in [(1,"totalDebit"),(2,"totalCredit"),(3,"closingBalance")]:
+            expect(totals.nth(i)).to_contain_text(money_text(statement[key]))
+        inspect_table_geometry(page,"print statement","#print-root .print-table",require_tables=True)
+    finally:
+        page.emulate_media(media="screen")
+        page.evaluate("window.dispatchEvent(new Event('afterprint'))")
+    print("PASS VIS-05: actual statement rows, header geometry, screen and print footer totals match API")
+
+
 def export_statement(page, tenant):
     page.goto(FRONT + "/account-statements")
     page.get_by_role("combobox").first.click()
@@ -159,6 +266,7 @@ def export_statement(page, tenant):
             assert totals[2:5] == (2000, 300, 1700), totals
         finally:
             book.close()
+    inspect_statement_outputs(page,tenant)
     print("PASS: real tenant statement XLSX totals equal server ledger/statement")
 
 def exercise_adjustment(page, tenant):
@@ -614,7 +722,8 @@ def exercise_contextual_reports(page, tenant):
 
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
-def inspect_routes(page, role="admin"):
+def inspect_routes(page, role="admin", visual=False):
+    visual_cells=0
     for route, heading in ROUTES.items():
         page.goto(FRONT + "/" + route, wait_until="domcontentloaded")
         expect(page.locator("main h1")).to_have_text(heading, timeout=30000)
@@ -630,11 +739,22 @@ def inspect_routes(page, role="admin"):
         elif route=="settings":
             expect(page.locator("[data-permission=users]").first).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), route + " overflows viewport"
+        if visual:
+            visual_cells+=inspect_visual_layout(page,route,[360,390,768,1024,1280,1920])
+        else:
+            inspect_table_geometry(page,route)
     page.goto(FRONT + "/financial-reports")
     for label in ["ميزان المراجعة", "قائمة الدخل", "الميزانية العمومية", "أعمار الذمم", "كشف حساب"]:
         page.get_by_role("tab", name=label, exact=True).click()
         expect(page.get_by_role("tab", name=label, exact=True)).to_have_attribute("aria-selected","true")
         page.wait_for_load_state("networkidle", timeout=20000)
+        if visual:
+            visual_cells+=inspect_visual_layout(page,"financial-reports/"+label,[360,390,768,1024,1280,1920])
+        else:
+            inspect_table_geometry(page,"financial-reports/"+label)
+    if visual:
+        assert visual_cells>0
+        print(f"PASS VIS-06: {len(ROUTES)} real routes + 5 reports, 6 viewport widths, {visual_cells} rendered cells checked")
     print(f"PASS: {role}: {len(ROUTES)} real routes, mutation visibility and 5 financial report tabs")
 
 def exercise_roles(admin, browser, viewport):
@@ -762,7 +882,7 @@ def main():
                     exercise_contextual_reports(page,tenant)
                     exercise_standalone_cheque(page,tenant)
                     exercise_financial_periods(page)
-                inspect_routes(page)
+                inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)
                 assert not errors, f"{engine.name} browser/API errors: {errors}"

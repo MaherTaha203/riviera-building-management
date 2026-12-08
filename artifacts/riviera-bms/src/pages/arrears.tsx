@@ -106,14 +106,14 @@ export default function Arrears() {
           ) : (
             <div className="overflow-x-auto">
               <Table>
-                <TableHeader><TableRow><TableHead>الاستحقاق</TableHead><TableHead>الفترة</TableHead><TableHead className="text-end">المتبقّي</TableHead><TableHead className="text-end">الرسم</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead className="rv-center">الاستحقاق</TableHead><TableHead className="rv-center">الفترة</TableHead><TableHead className="rv-money">المتبقّي</TableHead><TableHead className="rv-money">الرسم</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {(pv.candidates as any[]).map((c) => (
                     <TableRow key={c.sourceChargeId}>
                       <TableCell className="ltr-nums"><SourceLink path="/receivables" idKey="chargeId" id={c.sourceChargeId}>#{c.sourceChargeId}</SourceLink></TableCell>
                       <TableCell className="ltr-nums">{formatDate(c.periodStart)}</TableCell>
-                      <TableCell className="text-end">{money(c.outstandingILS)}</TableCell>
-                      <TableCell className="text-end font-medium">{money(c.feeILS)}</TableCell>
+                      <TableCell className="rv-money"><span className="ltr-nums">{money(c.outstandingILS)}</span></TableCell>
+                      <TableCell className="font-medium rv-money"><span className="ltr-nums">{money(c.feeILS)}</span></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -130,15 +130,15 @@ export default function Arrears() {
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <Table>
-                <TableHeader><TableRow><TableHead>المستأجر</TableHead><TableHead className="text-end">المتأخّر</TableHead><TableHead className="text-end">إجمالي المستحق</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>المستأجر</TableHead><TableHead className="rv-money">المتأخّر</TableHead><TableHead className="rv-money">إجمالي المستحق</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {overdue.length === 0 ? (
                     <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground py-6">لا متأخرات</TableCell></TableRow>
                   ) : (overdue as any[]).map((t) => (
                     <TableRow key={t.tenantId}>
                       <TableCell className="font-medium"><SourceLink path="/tenants" idKey="tenantId" id={t.tenantId}>{t.tenantName ?? `#${t.tenantId}`}</SourceLink></TableCell>
-                      <TableCell className="text-end text-rose-600 font-medium">{money(t.overdueILS)}</TableCell>
-                      <TableCell className="text-end">{money(t.totalDueILS)}</TableCell>
+                      <TableCell className="text-rose-600 font-medium rv-money"><span className="ltr-nums">{money(t.overdueILS)}</span></TableCell>
+                      <TableCell className="rv-money"><span className="ltr-nums">{money(t.totalDueILS)}</span></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -153,7 +153,7 @@ export default function Arrears() {
           <CardContent className="p-0">
             <div className="overflow-x-auto">
               <Table>
-                <TableHeader><TableRow><TableHead>العقد</TableHead><TableHead>المستأجر</TableHead><TableHead>الوحدة</TableHead><TableHead className="text-end">ينتهي</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead className="rv-center">العقد</TableHead><TableHead>المستأجر</TableHead><TableHead className="rv-center">الوحدة</TableHead><TableHead className="text-end">ينتهي</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {expiring.length === 0 ? (
                     <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-6">لا عقود تنتهي قريباً</TableCell></TableRow>

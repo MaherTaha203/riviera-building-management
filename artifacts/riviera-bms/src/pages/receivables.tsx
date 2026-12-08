@@ -1,3 +1,4 @@
+import { Coins as PageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
@@ -53,7 +54,7 @@ export default function Receivables() {
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/receivables"/>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">الذمم والاستحقاقات</h1>
+          <h1 className="text-2xl font-bold"><PageIcon size={24} aria-hidden="true" />الذمم والاستحقاقات</h1>
           <p className="text-muted-foreground text-sm">استحقاقات الإيجار وما هو مستحق على المستأجرين</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="الذمم والاستحقاقات" filename="receivables" context={contractId!==null?"العقد #"+contractId:tenantIdNum ? ((tenants as any[]).find(t=>t.id===tenantIdNum)?.name ?? "#"+tenantIdNum) : "كل المستأجرين"} headers={["المستأجر","الفترة","الاستحقاق","المبلغ (₪)","المسدَّد (₪)","المتبقّي (₪)","الحالة"]} rows={[...rows.map(c => [c.tenantName ?? "#"+c.tenantId,formatDate(c.periodStart)+" — "+formatDate(c.periodEnd),formatDate(c.dueDate),Number(c.amountILS),Number(c.allocatedILS),c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS),statusLabel[c.status]??c.status]),["إجمالي المستحق",null,null,null,null,amountDue,null]]} />}
@@ -91,12 +92,12 @@ export default function Receivables() {
               <TableHeader>
                 <TableRow>
                   <TableHead>المستأجر</TableHead>
-                  <TableHead>الفترة</TableHead>
-                  <TableHead>الاستحقاق</TableHead>
-                  <TableHead>المبلغ</TableHead>
-                  <TableHead>المسدَّد</TableHead>
-                  <TableHead>المتبقّي</TableHead>
-                  <TableHead>الحالة</TableHead>
+                  <TableHead className="rv-center">الفترة</TableHead>
+                  <TableHead className="rv-center">الاستحقاق</TableHead>
+                  <TableHead className="rv-money">المبلغ</TableHead>
+                  <TableHead className="rv-money">المسدَّد</TableHead>
+                  <TableHead className="rv-money">المتبقّي</TableHead>
+                  <TableHead className="rv-center">الحالة</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -109,12 +110,12 @@ export default function Receivables() {
                   return (
                     <TableRow key={c.id}>
                       <TableCell><button type="button" className="text-primary hover:underline text-start" onClick={()=>setCenter({tenantId:c.tenantId,chargeId:c.id})}>{c.tenantName ?? `#${c.tenantId}`}</button></TableCell>
-                      <TableCell>{formatDate(c.periodStart)} — {formatDate(c.periodEnd)}</TableCell>
-                      <TableCell>{formatDate(c.dueDate)}</TableCell>
-                      <TableCell>{formatAmount(Number(c.amountILS))}</TableCell>
-                      <TableCell>{formatAmount(Number(c.allocatedILS))}</TableCell>
-                      <TableCell className="font-medium">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</TableCell>
-                      <TableCell><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
+                      <TableCell className="rv-center">{formatDate(c.periodStart)} — {formatDate(c.periodEnd)}</TableCell>
+                      <TableCell className="rv-center">{formatDate(c.dueDate)}</TableCell>
+                      <TableCell className="rv-money"><span className="ltr-nums">{formatAmount(Number(c.amountILS))}</span></TableCell>
+                      <TableCell className="rv-money"><span className="ltr-nums">{formatAmount(Number(c.allocatedILS))}</span></TableCell>
+                      <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</span></TableCell>
+                      <TableCell className="rv-center"><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
 
                     </TableRow>
                   );

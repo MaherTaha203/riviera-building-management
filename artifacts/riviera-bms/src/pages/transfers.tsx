@@ -1,3 +1,4 @@
+import { ArrowLeftRight as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, FinancialProfile, SourceLink, ils, FinancialConfirm } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
@@ -78,7 +79,7 @@ export default function Transfers() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">التحويلات بين الحسابات</h1>
+          <h1 className="text-2xl font-bold"><PageIcon size={24} aria-hidden="true" />التحويلات بين الحسابات</h1>
           <p className="text-muted-foreground text-sm">نقل الأموال بين الصندوق والحسابات البنكية</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="التحويلات بين الحسابات" filename="transfers" context={"كل التحويلات"} headers={["التاريخ","من","إلى","المبلغ (₪)","مرجع"]} rows={rows.map(t=>[formatDate(t.txnDate),t.fromAccountName??"#"+t.fromAccountId,t.toAccountName??"#"+t.toAccountId,Number(t.amountILS),t.reference??""])} />}
@@ -91,10 +92,10 @@ export default function Transfers() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>التاريخ</TableHead>
+                  <TableHead className="rv-center">التاريخ</TableHead>
                   <TableHead>من</TableHead>
                   <TableHead>إلى</TableHead>
-                  <TableHead>المبلغ</TableHead>
+                  <TableHead className="rv-money">المبلغ</TableHead>
                   <TableHead>مرجع</TableHead>
                 </TableRow>
               </TableHeader>
@@ -105,10 +106,10 @@ export default function Transfers() {
                   <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">لا تحويلات بعد</TableCell></TableRow>
                 ) : rows.map((t) => (
                   <TableRow key={t.id}>
-                    <TableCell><ProfileLink onClick={()=>profile.show(t.id)}>{formatDate(t.txnDate)} · #{t.id}</ProfileLink></TableCell>
+                    <TableCell className="rv-center"><ProfileLink onClick={()=>profile.show(t.id)}>{formatDate(t.txnDate)} · #{t.id}</ProfileLink></TableCell>
                     <TableCell>{t.fromAccountName ?? `#${t.fromAccountId}`}</TableCell>
-                    <TableCell className="flex items-center gap-1"><ArrowLeftRight className="h-3 w-3 text-muted-foreground" />{t.toAccountName ?? `#${t.toAccountId}`}</TableCell>
-                    <TableCell className="font-medium ltr-nums">{formatAmount(Number(t.amountILS))}</TableCell>
+                    <TableCell><span className="flex items-center gap-1"><ArrowLeftRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{t.toAccountName ?? `#${t.toAccountId}`}</span></TableCell>
+                    <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(Number(t.amountILS))}</span></TableCell>
                     <TableCell className="text-muted-foreground">{t.reference ?? ""}</TableCell>
                   </TableRow>
                 ))}

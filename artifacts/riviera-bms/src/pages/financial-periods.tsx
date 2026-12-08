@@ -1,3 +1,4 @@
+import { CalendarClock as PageIcon } from "lucide-react";
 import { FinancialConfirm } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
@@ -91,7 +92,7 @@ export default function FinancialPeriods() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">الفترات المالية</h1>
+          <h1 className="text-2xl font-bold"><PageIcon size={24} aria-hidden="true" />الفترات المالية</h1>
           <p className="text-muted-foreground text-sm">الإقفال تراكمي حتى نهاية الفترة؛ إعادة الفتح من الأحدث إلى الأقدم</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="الفترات المالية" filename="financial-periods" context={"كل الفترات"} headers={["الفترة","من","إلى","الحالة"]} rows={rows.map(p=>[p.label,formatDate(p.startDate),formatDate(p.endDate),p.status==="closed"?"مقفلة":"مفتوحة"])} />}
@@ -105,9 +106,9 @@ export default function FinancialPeriods() {
               <TableHeader>
                 <TableRow>
                   <TableHead>الفترة</TableHead>
-                  <TableHead>من</TableHead>
-                  <TableHead>إلى</TableHead>
-                  <TableHead>الحالة</TableHead>
+                  <TableHead className="rv-center">من</TableHead>
+                  <TableHead className="rv-center">إلى</TableHead>
+                  <TableHead className="rv-center">الحالة</TableHead>
                   <TableHead className="text-end">إجراءات</TableHead>
                 </TableRow>
               </TableHeader>
@@ -119,9 +120,9 @@ export default function FinancialPeriods() {
                 ) : rows.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell className="font-medium">{p.label}</TableCell>
-                    <TableCell>{formatDate(p.startDate)}</TableCell>
-                    <TableCell>{formatDate(p.endDate)}</TableCell>
-                    <TableCell>
+                    <TableCell className="rv-center">{formatDate(p.startDate)}</TableCell>
+                    <TableCell className="rv-center">{formatDate(p.endDate)}</TableCell>
+                    <TableCell className="rv-center">
                       <Badge variant={p.status === "closed" ? "destructive" : "default"}>{p.status === "closed" ? "مقفلة" : "مفتوحة"}</Badge>
                     </TableCell>
                     <TableCell className="text-end">

@@ -1,3 +1,4 @@
+import { Receipt as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, VoucherProfile, payMethodLabels, chequeStatusColors, receiptChequeLabels as chequeStatusLabels, FinancialConfirm, useVoucherRegister } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -235,7 +236,7 @@ export default function ReceiptVouchers() {
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/receipt-vouchers"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">سندات القبض</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />سندات القبض</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">تسجيل المبالغ المقبوضة</p>
         </div>
         <div className="flex items-center gap-2">
@@ -269,11 +270,11 @@ export default function ReceiptVouchers() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>رقم السند</TableHead>
-                <TableHead>التاريخ</TableHead>
+                <TableHead className="rv-center">رقم السند</TableHead>
+                <TableHead className="rv-center">التاريخ</TableHead>
                 <TableHead>الدافع</TableHead>
-                <TableHead>طريقة الدفع</TableHead>
-                <TableHead>المبلغ</TableHead>
+                <TableHead className="rv-center">طريقة الدفع</TableHead>
+                <TableHead className="rv-money">المبلغ</TableHead>
                 <TableHead>ملاحظات</TableHead>
               </TableRow>
             </TableHeader>
@@ -287,15 +288,15 @@ export default function ReceiptVouchers() {
                   <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>profile.show(v.id)}>{v.voucherNumber}</ProfileLink></TableCell>
                   <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                   <TableCell>{v.payerName}{v.tenantName ? ` (${v.tenantName})` : ""}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
+                  <TableCell className="rv-center">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                       <Badge variant="outline">{payMethodLabels[v.paymentMethod] ?? v.paymentMethod}</Badge>
                       {v.chequeStatus != null && (
                         <Badge variant={chequeStatusColors[v.chequeStatus] ?? "outline"}>{chequeStatusLabels[v.chequeStatus] ?? v.chequeStatus}</Badge>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="ltr-nums font-semibold text-emerald-600">{formatAmount(v.amountILS, "ILS")}</TableCell>
+                  <TableCell className="font-semibold text-emerald-600 rv-money"><span className="ltr-nums">{formatAmount(v.amountILS, "ILS")}</span></TableCell>
                   <TableCell className="text-muted-foreground text-sm">{v.notes ?? "—"}</TableCell>
                 </TableRow>
                 );
