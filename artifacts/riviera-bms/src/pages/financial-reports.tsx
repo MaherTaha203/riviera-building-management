@@ -1,4 +1,6 @@
-import { ReportRange } from "@/components/ReportRange";
+import { useSearch } from "wouter";
+import { parseStrictDate } from "@/lib/smartDate";
+import { ReportRange, useReportPeriod } from "@/components/ReportRange";
 import { useEntityContext } from "@/lib/tenant-context";
 import { MovementSource, SourceLink } from "@/components/FinancialProfile";
 import { TableReportOutput } from "@/components/TableReportOutput";
@@ -23,7 +25,9 @@ const money = (n: number) => <span className="ltr-nums">{formatAmount(Number(n |
 
 /** Financial statements built on the double-entry ledger (Phase 2). */
 export default function FinancialReports() {
-  const accountId=useEntityContext("accountId");
+  const accountId=useEntityContext("accountId"),query=useSearch();
+  const search=new URLSearchParams(query);
+  const from=parseStrictDate(search.get("from")??"")??undefined,to=parseStrictDate(search.get("to")??"")??undefined;
   return (
     <div className="space-y-6">
       <div>
@@ -31,7 +35,7 @@ export default function FinancialReports() {
         <p className="text-muted-foreground mt-1 text-[12.5px]">تقارير محاسبية مشتقّة من دفتر الأستاذ (القيد المزدوج)</p>
       </div>
 
-      <Tabs key={accountId??"general"} defaultValue={accountId===null?"trial-balance":"ledger"}>
+      <Tabs key={query||"general"} defaultValue={accountId===null?"trial-balance":"ledger"}>
         <TabsList className="flex flex-wrap h-auto">
           <TabsTrigger value="trial-balance"><Scale className="ms-1 h-4 w-4" /> ميزان المراجعة</TabsTrigger>
           <TabsTrigger value="income"><TrendingUp className="ms-1 h-4 w-4" /> قائمة الدخل</TabsTrigger>
@@ -44,13 +48,15 @@ export default function FinancialReports() {
         <TabsContent value="income" className="mt-4"><IncomeStatementTab /></TabsContent>
         <TabsContent value="balance-sheet" className="mt-4"><BalanceSheetTab /></TabsContent>
         <TabsContent value="aging" className="mt-4"><AgingTab /></TabsContent>
-        <TabsContent value="ledger" className="mt-4"><AccountLedgerTab initialAccountId={accountId}/></TabsContent>
+        <TabsContent value="ledger" className="mt-4"><AccountLedgerTab initialAccountId={accountId} initialPeriod={{from,to}}/></TabsContent>
       </Tabs>
     </div>
   );
 }
 
 // Same API snapshot and displayed totals for both output formats.
+const periodPath=(period:{from?:string;to?:string})=>{const q=new URLSearchParams();if(period.from)q.set("from",period.from);if(period.to)q.set("to",period.to);return "/financial-reports"+(q.size?"?"+q:"");};
+const periodLabel=(p:{from?:string;to?:string})=>`من ${p.from ? fmtDate(p.from) : "البداية"} إلى ${p.to ? fmtDate(p.to) : "النهاية"}`;
 const cutoffLabel = (asOf: string) => asOf ? "حتى " + fmtDate(asOf) : "حتى اليوم";
 const sectionRows = (name: string, lines: any[], total: number, totalLabel: string): ExportCell[][] =>
   [...lines.map(l => [name, l.name, Number(l.amount)]), [name, totalLabel, Number(total)]];
@@ -93,7 +99,7 @@ function TrialBalanceTab() {
               ) : (tb.lines as any[]).map((l) => (
                 <TableRow key={l.accountId}>
                   <TableCell className="ltr-nums text-muted-foreground">{l.code ?? "—"}</TableCell>
-                  <TableCell className="font-medium"><SourceLink path="/financial-reports" idKey="accountId" id={l.accountId}>{l.name}</SourceLink></TableCell>
+                  <TableCell className="font-medium"><SourceLink path={periodPath({to:asOf})} idKey="accountId" id={l.accountId}>{l.name}</SourceLink></TableCell>
                   <TableCell className="text-end">{l.debit ? money(l.debit) : "—"}</TableCell>
                   <TableCell className="text-end">{l.credit ? money(l.credit) : "—"}</TableCell>
                 </TableRow>
@@ -113,7 +119,7 @@ function TrialBalanceTab() {
   );
 }
 
-function StatementSection({ title, lines, total, totalLabel }: { title: string; lines: any[]; total: number; totalLabel: string }) {
+function StatementSection({ title, lines, total, totalLabel, period }: { title: string; lines: any[]; total: number; totalLabel: string; period:{from?:string;to?:string} }) {
   return (
     <div>
       <h3 className="font-bold text-sm mb-2">{title}</h3>
@@ -123,7 +129,7 @@ function StatementSection({ title, lines, total, totalLabel }: { title: string; 
             <TableRow><TableCell className="text-muted-foreground text-sm py-3">لا بنود</TableCell><TableCell /></TableRow>
           ) : lines.map((l) => (
             <TableRow key={l.accountId}>
-              <TableCell><SourceLink path="/financial-reports" idKey="accountId" id={l.accountId}>{l.name}</SourceLink></TableCell>
+              <TableCell><SourceLink path={periodPath(period)} idKey="accountId" id={l.accountId}>{l.name}</SourceLink></TableCell>
               <TableCell className="text-end">{money(l.amount)}</TableCell>
             </TableRow>
           ))}
@@ -135,21 +141,19 @@ function StatementSection({ title, lines, total, totalLabel }: { title: string; 
 }
 
 function IncomeStatementTab() {
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [params,setParams]=useState<{from?:string;to?:string}>({});
+  const {params,fields}=useReportPeriod();
   const { data, isError, isFetching } = useGetIncomeStatement(Object.keys(params).length ? params : undefined);
   const is = data as any;
   return (
     <Card>
       <CardHeader className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <CardTitle className="text-base">قائمة الدخل</CardTitle>
-        <ReportRange prefix="financial" from={from} to={to} onFrom={setFrom} onTo={setTo} onApply={()=>setParams({...(from?{from}:{}),...(to?{to}:{})})} onReset={()=>{setFrom("");setTo("");setParams({});}}/>
-        {!isError && !isFetching && is && <TableReportOutput title="قائمة الدخل" filename="income-statement" context={`من ${params.from ? fmtDate(params.from) : "البداية"} إلى ${params.to ? fmtDate(params.to) : "النهاية"}`} headers={["القسم","الحساب","المبلغ (شيكل)"]} rows={[...sectionRows("الإيرادات",is.revenue ?? [],is.totalRevenue ?? 0,"إجمالي الإيرادات"),...sectionRows("المصروفات",is.expenses ?? [],is.totalExpenses ?? 0,"إجمالي المصروفات"),["","صافي الدخل",Number(is.netIncome ?? 0)]]}/>}
+        <ReportRange prefix="financial" {...fields}/>
+        {!isError && !isFetching && is && <TableReportOutput title="قائمة الدخل" filename="income-statement" context={periodLabel(params)} headers={["القسم","الحساب","المبلغ (شيكل)"]} rows={[...sectionRows("الإيرادات",is.revenue ?? [],is.totalRevenue ?? 0,"إجمالي الإيرادات"),...sectionRows("المصروفات",is.expenses ?? [],is.totalExpenses ?? 0,"إجمالي المصروفات"),["","صافي الدخل",Number(is.netIncome ?? 0)]]}/>}
       </CardHeader>
       {isError || !is ? <CardContent role="status">{isError ? "تعذّر تحميل قائمة الدخل. تحقق من الفترة." : "جارٍ التحميل…"}</CardContent> : <CardContent className="space-y-5">
-        <StatementSection title="الإيرادات" lines={is?.revenue ?? []} total={is?.totalRevenue ?? 0} totalLabel="إجمالي الإيرادات" />
-        <StatementSection title="المصروفات" lines={is?.expenses ?? []} total={is?.totalExpenses ?? 0} totalLabel="إجمالي المصروفات" />
+        <StatementSection period={params} title="الإيرادات" lines={is?.revenue ?? []} total={is?.totalRevenue ?? 0} totalLabel="إجمالي الإيرادات" />
+        <StatementSection period={params} title="المصروفات" lines={is?.expenses ?? []} total={is?.totalExpenses ?? 0} totalLabel="إجمالي المصروفات" />
         <div className="flex justify-between items-center border-t-2 pt-3 font-extrabold text-lg">
           <span>صافي الدخل</span>
           <span className={Number(is?.netIncome ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"}>{money(is?.netIncome ?? 0)}</span>
@@ -172,10 +176,10 @@ function BalanceSheetTab() {
       </CardHeader>
       {isError || !bs ? <CardContent role="status">{isError ? "تعذّر تحميل الميزانية العمومية." : "جارٍ التحميل…"}</CardContent> : <CardContent className="grid gap-6 md:grid-cols-2">
         {bs.receivableNote && <p className="md:col-span-2 text-sm" role="note">{bs.receivableNote}</p>}
-        <StatementSection title="الأصول" lines={bs?.assets ?? []} total={bs?.totalAssets ?? 0} totalLabel="إجمالي الأصول" />
+        <StatementSection period={{to:asOf}} title="الأصول" lines={bs?.assets ?? []} total={bs?.totalAssets ?? 0} totalLabel="إجمالي الأصول" />
         <div className="space-y-5">
-          <StatementSection title="الخصوم" lines={bs?.liabilities ?? []} total={bs?.totalLiabilities ?? 0} totalLabel="إجمالي الخصوم" />
-          <StatementSection title="حقوق الملكية" lines={equityLines} total={(bs?.totalEquity ?? 0) + (bs?.netIncome ?? 0)} totalLabel="إجمالي حقوق الملكية" />
+          <StatementSection period={{to:asOf}} title="الخصوم" lines={bs?.liabilities ?? []} total={bs?.totalLiabilities ?? 0} totalLabel="إجمالي الخصوم" />
+          <StatementSection period={{to:asOf}} title="حقوق الملكية" lines={equityLines} total={(bs?.totalEquity ?? 0) + (bs?.netIncome ?? 0)} totalLabel="إجمالي حقوق الملكية" />
           <div className="flex justify-between items-center border-t-2 pt-2 font-bold">
             <span>إجمالي الخصوم وحقوق الملكية</span>{money(bs?.totalLiabilitiesAndEquity ?? 0)}
           </div>
@@ -230,10 +234,11 @@ function AgingTab() {
   );
 }
 
-function AccountLedgerTab({initialAccountId}:{initialAccountId:number|null}) {
+function AccountLedgerTab({initialAccountId,initialPeriod}:{initialAccountId:number|null;initialPeriod:{from?:string;to?:string}}) {
+  const {params,fields}=useReportPeriod(initialPeriod);
   const { data: accounts = [] } = useListLedgerAccounts();
   const [accountId, setAccountId] = useState(initialAccountId===null?"":String(initialAccountId));
-  const { data, isError, isFetching } = useGetAccountLedger({ accountId: Number(accountId) }, { query: { enabled: !!accountId } } as any);
+  const { data, isError, isFetching } = useGetAccountLedger({ accountId: Number(accountId), ...params }, { query: { enabled: !!accountId } } as any);
   const led = data as any;
   const options = (accounts as any[]).map((a) => ({ value: String(a.id), label: `${a.code ? a.code + " — " : ""}${a.name}` }));
   return (
@@ -241,7 +246,8 @@ function AccountLedgerTab({initialAccountId}:{initialAccountId:number|null}) {
       <CardHeader className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <CardTitle className="text-base">كشف حساب</CardTitle>
         <div className="w-full sm:w-72"><Label htmlFor="financial-account">الحساب</Label><SearchableSelect id="financial-account" value={accountId} onChange={setAccountId} options={options} placeholder="اختر حساباً" className="mt-1" /></div>
-        {accountId && !isError && !isFetching && led && <TableReportOutput title="كشف حساب دفتر الأستاذ" filename="account-ledger" context={options.find(a => a.value === accountId)?.label ?? accountId} headers={["التاريخ","المرجع","مدين (شيكل)","دائن (شيكل)","الرصيد (شيكل)"]} rows={[[null,"الرصيد الافتتاحي",null,null,Number(led.openingBalance ?? 0)],...(led.entries ?? []).map((e: any) => [fmtDate(e.txnDate),(e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType === "receipt" ? "سند قبض" : e.sourceType === "payment" ? "سند صرف" : e.sourceType)+(e.sourceId ? " #"+e.sourceId : ""),Number(e.debit),Number(e.credit),Number(e.balance)]),[null,"الرصيد الختامي",null,null,Number(led.closingBalance ?? 0)]]}/>}
+        <ReportRange prefix="ledger" {...fields}/>
+        {accountId && !isError && !isFetching && led && <TableReportOutput title="كشف حساب دفتر الأستاذ" filename="account-ledger" context={(options.find(a => a.value === accountId)?.label ?? accountId)+" — "+periodLabel(params)} headers={["التاريخ","المرجع","مدين (شيكل)","دائن (شيكل)","الرصيد (شيكل)"]} rows={[[null,"الرصيد الافتتاحي",null,null,Number(led.openingBalance ?? 0)],...(led.entries ?? []).map((e: any) => [fmtDate(e.txnDate),(e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType === "receipt" ? "سند قبض" : e.sourceType === "payment" ? "سند صرف" : e.sourceType)+(e.sourceId ? " #"+e.sourceId : ""),Number(e.debit),Number(e.credit),Number(e.balance)]),[null,"الرصيد الختامي",null,null,Number(led.closingBalance ?? 0)]]}/>}
       </CardHeader>
       <CardContent className="p-0">
         {!accountId ? (

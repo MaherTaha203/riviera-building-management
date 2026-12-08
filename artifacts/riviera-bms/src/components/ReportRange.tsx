@@ -18,3 +18,9 @@ export function ReportRange({prefix,from,to,onFrom,onTo,onApply,onReset,children
     {(error||invalid)&&<p role="alert" className="text-sm text-destructive mt-1">تحقق من صحة التواريخ وترتيب الفترة.</p>}
   </div>;
 }
+
+export function useReportPeriod(initial:{from?:string;to?:string}={}){
+  const [from,onFrom]=useState(initial.from??""),[to,onTo]=useState(initial.to??"");
+  const [params,setParams]=useState(initial);
+  return {params,fields:{from,to,onFrom,onTo,onApply:()=>setParams({...(from?{from}:{}),...(to?{to}:{})}),onReset:()=>{onFrom("");onTo("");setParams({});}}};
+}
