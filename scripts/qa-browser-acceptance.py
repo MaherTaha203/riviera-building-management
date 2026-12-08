@@ -448,12 +448,17 @@ def exercise_standalone_cheque(page, tenant):
 
 def exercise_financial_periods(page):
     before=api(page,"GET","/reports/trial-balance?asOf=2026-04-30")
+    audit=lambda:api(page,"GET","/reports/audit-trail?from=2026-04-01&to=2026-04-30&limit=1000")
+    existing=audit()
+    assert existing and all(m["periodId"] is None for m in existing)
     p=api(page,"POST","/financial-periods",{"label":"QA REL-F02 April","startDate":"2026-04-01","endDate":"2026-04-30"},201)
     path="/financial-periods/"+str(p["id"])
     assert api(page,"GET","/reports/trial-balance?asOf=2026-04-30")==before
+    assert audit()==[{**m,"periodId":p["id"]} for m in existing], "Only period metadata may change"
     api(page,"POST","/financial-periods",{"label":"Overlap","startDate":"2026-04-20","endDate":"2026-05-02"},409)
     old=api(page,"GET",path+"/closing-preview")
     payment=api(page,"POST","/payment-vouchers",{"date":"2026-04-10","beneficiaryName":"QA REL-F02","category":"صيانة","amount":7,"currency":"ILS","exchangeRate":1,"amountILS":7,"paymentMethod":"cash"},201)
+    assert all(m["periodId"]==p["id"] for m in audit())
     new=api(page,"GET",path+"/closing-preview")
     assert old["reviewToken"]!=new["reviewToken"]
     api(page,"POST",path+"/close",{"reviewToken":old["reviewToken"]},409)
@@ -480,7 +485,8 @@ def exercise_financial_periods(page):
     expect(row).to_contain_text("مفتوحة")
     api(page,"DELETE","/payment-vouchers/"+str(payment["id"]),status=204)
     end=api(page,"GET","/reports/trial-balance?asOf=2026-04-30")
-    assert end["totalDebit"]==before["totalDebit"] and end["totalCredit"]==before["totalCredit"]
+    assert end==before
+    assert all(m["periodId"]==p["id"] for m in audit())
     print("PASS REL-F02: period creation preserves balances, stale closing rejected, chronological reopening and protected reversal")
 
 def exercise_contextual_reports(page, tenant):

@@ -3392,6 +3392,7 @@ components:
       properties:
         id: { type: integer }
         txnDate: { type: string }
+        periodId: { type: ["integer", "null"] }
         accountId: { type: integer }
         accountName: { type: ["string", "null"] }
         code: { type: ["string", "null"] }

@@ -510,6 +510,7 @@ export async function agingReport(exec: Exec = db, asOf?: string): Promise<Aging
 export interface AuditMovement {
   id: number;
   txnDate: string;
+  periodId: number | null;
   accountId: number;
   accountName: string | null;
   code: string | null;
@@ -545,6 +546,7 @@ export async function auditMovements(
     .select({
       id: financialMovementsTable.id,
       txnDate: financialMovementsTable.txnDate,
+      periodId: financialMovementsTable.periodId,
       accountId: financialMovementsTable.accountId,
       accountName: accountsTable.name,
       code: accountsTable.code,

@@ -1498,6 +1498,7 @@ export const GetAuditTrailQueryParams = zod.object({
 export const GetAuditTrailResponseItem = zod.object({
   "id": zod.number(),
   "txnDate": zod.string(),
+  "periodId": zod.number().nullish(),
   "accountId": zod.number(),
   "accountName": zod.string().nullish(),
   "code": zod.string().nullish(),

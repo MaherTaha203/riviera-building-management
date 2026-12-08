@@ -1774,6 +1774,7 @@ export interface ClosingPreview {
 export interface AuditMovement {
   id: number;
   txnDate: string;
+  periodId?: number | null;
   accountId: number;
   /** @nullable */
   accountName?: string | null;
