@@ -158,7 +158,7 @@ export interface Notice {
   tone: "warn" | "danger";
 }
 
-export function useNotices(): { notices: Notice[]; failed: boolean } {
+export function useNotices() {
   // Server-computed (one small request) instead of pulling three full lists on
   // every page. The item shape is minimal data; the icon/path/text are mapped
   // here so the display is identical to before.
@@ -167,7 +167,7 @@ export function useNotices(): { notices: Notice[]; failed: boolean } {
   // request are not the same thing: callers used to render "no alerts" (and a
   // zero badge) for both, which quietly reports an all-clear for a building
   // whose overdue tenants and bounced cheques simply could not be fetched.
-  const { data: items = [], isError: failed } = useGetDashboardNotices();
+  const { data: items = [], isError: failed, isLoading: loading, refetch: refresh } = useGetDashboardNotices();
 
   const notices = useMemo(() => {
     const out: Notice[] = [];
@@ -202,7 +202,7 @@ export function useNotices(): { notices: Notice[]; failed: boolean } {
     return out;
   }, [items]);
 
-  return { notices, failed };
+  return { notices, failed, loading, refresh };
 }
 
 function NotificationsBell() {

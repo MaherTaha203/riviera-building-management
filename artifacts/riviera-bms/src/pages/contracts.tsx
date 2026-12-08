@@ -1,3 +1,4 @@
+import { useOpenNewSignal } from "@/lib/shortcuts";
 import { FileText as PageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { EntityProfile, ProfileFields, ProfileLink } from "@/components/EntityProfile";
@@ -198,6 +199,7 @@ export default function Contracts() {
   const lastPeriodILS = schedule?.periods?.length ? schedule.periods[schedule.periods.length - 1].amountILS : null;
 
   const openNew = () => { setEditing(null); setForm({ ...empty, tenantId:contextId===null?"":String(contextId),unitId:unitScope===null?"":String(unitScope) }); reset(); setOpen(true); };
+  useOpenNewSignal("/contracts",openNew);
   const openEdit = (c: any) => {
     setEditing(c.id);
     setForm({
