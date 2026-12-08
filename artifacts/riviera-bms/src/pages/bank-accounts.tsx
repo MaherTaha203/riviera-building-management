@@ -136,7 +136,7 @@ export default function BankAccounts() {
         {accounts.length === 0 && <div className="col-span-3 text-center py-12 text-muted-foreground">لا توجد حسابات بنكية</div>}
       </div>
 
-      <FinancialProfile id={profile.id} title={"ملف الحساب البنكي — "+(selected?.bankName??"#"+profile.id)} testId="bank-center" record={selected} busy={isLoading||isFetching} blocked={isError} onClose={()=>{if(!open&&!deleteId)profile.close();}} fields={selected?[["البنك",selected.bankName],["رقم الحساب",selected.accountNumber],["اسم الحساب",selected.accountName],["العملة",selected.currency],["الرصيد بالشيكل",ils(selected.balanceILS)],["ملاحظات",selected.notes]]:[]}>
+      <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} title={"ملف الحساب البنكي — "+(selected?.bankName??"#"+profile.id)} testId="bank-center" fields={selected?[["البنك",selected.bankName],["رقم الحساب",selected.accountNumber],["اسم الحساب",selected.accountName],["العملة",selected.currency],["الرصيد بالشيكل",ils(selected.balanceILS)],["ملاحظات",selected.notes]]:[]}>
         {selected?.ledgerAccountId&&<SourceLink path="/financial-reports" idKey="accountId" id={selected.ledgerAccountId}>كشف حساب دفتر الأستاذ</SourceLink>}
         <PermissionButton disabled={isFetching} onClick={()=>openEdit(selected)}>تعديل الحساب</PermissionButton>
         <PermissionButton variant="destructive" disabled={isFetching||del.isPending} onClick={()=>setDeleteId(selected.id)}>حذف الحساب</PermissionButton>

@@ -119,7 +119,7 @@ export default function Transfers() {
         </CardContent>
       </Card>
 
-      <FinancialProfile id={profile.id} title={"ملف التحويل #"+profile.id} testId="transfer-center" record={selected} busy={isLoading||isFetching} blocked={isError} onClose={()=>{if(!open&&!deleteId)profile.close();}} fields={selected?[["التاريخ",formatDate(selected.txnDate)],["من",<SourceLink path="/financial-reports" idKey="accountId" id={selected.fromAccountId}>{selected.fromAccountName}</SourceLink>],["إلى",<SourceLink path="/financial-reports" idKey="accountId" id={selected.toAccountId}>{selected.toAccountName}</SourceLink>],["المبلغ",ils(selected.amountILS)],["المرجع",selected.reference],["ملاحظات",selected.notes]]:[]}>
+      <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} title={"ملف التحويل #"+profile.id} testId="transfer-center" fields={selected?[["التاريخ",formatDate(selected.txnDate)],["من",<SourceLink path="/financial-reports" idKey="accountId" id={selected.fromAccountId}>{selected.fromAccountName}</SourceLink>],["إلى",<SourceLink path="/financial-reports" idKey="accountId" id={selected.toAccountId}>{selected.toAccountName}</SourceLink>],["المبلغ",ils(selected.amountILS)],["المرجع",selected.reference],["ملاحظات",selected.notes]]:[]}>
         <PermissionButton variant="destructive" disabled={isFetching||del.isPending} onClick={()=>setDeleteId(selected.id)}>إلغاء التحويل</PermissionButton>
       </FinancialProfile>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>

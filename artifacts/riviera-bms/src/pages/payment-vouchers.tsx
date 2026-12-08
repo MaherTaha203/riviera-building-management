@@ -1,5 +1,5 @@
 import { ProfileLink } from "@/components/EntityProfile";
-import { useFinancialProfile, VoucherProfile } from "@/components/FinancialProfile";
+import { useFinancialProfile, VoucherProfile, payMethodLabels, chequeStatusColors, paymentChequeLabels as chequeStatusLabels } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useMemo, useState } from "react";
@@ -45,19 +45,11 @@ const emptyForm = {
   notes: "",
 };
 
-const payMethodLabels: Record<string, string> = {
-  cash: "نقداً",
-  bank_transfer: "حوالة بنكية",
-  cheque: "شيك",
-  other: "أخرى",
-};
 
 const categories = ["رواتب", "صيانة", "خدمات", "ضرائب", "تأمين", "كهرباء", "ماء", "نظافة", "أخرى"];
 
 // Settle-on-clear redesign: a cheque payment's bank-balance effect posts only
 // once its auto-created cheque actually clears — mirrored here as a badge.
-const chequeStatusLabels: Record<string, string> = { pending: "قيد الصرف", deposited: "قيد الصرف", cleared: "مصروف", bounced: "مرتجع", cancelled: "ملغى" };
-const chequeStatusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = { pending: "secondary", deposited: "secondary", cleared: "default", bounced: "destructive", cancelled: "outline" };
 
 export default function PaymentVouchers() {
   const { canWrite } = usePermissions();
@@ -318,7 +310,7 @@ export default function PaymentVouchers() {
       </Card>
 
       {/* Form Dialog */}
-      <VoucherProfile id={profile.id} record={selected} receipt={false} method={payMethodLabels} status={chequeStatusLabels} busy={isLoading||isFetching} blocked={isError} onClose={()=>{if(!open&&!deleteId)profile.close();}} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<PaymentVoucherDoc v={selected}/>,{title:`سند صرف ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>
+      <VoucherProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} receipt={false} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<PaymentVoucherDoc v={selected}/>,{title:`سند صرف ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7">

@@ -1,5 +1,5 @@
 import { ProfileLink } from "@/components/EntityProfile";
-import { useFinancialProfile, FinancialProfile, SourceLink, ils } from "@/components/FinancialProfile";
+import { useFinancialProfile, FinancialProfile, SourceLink, ils, chequeStatusColors as statusColors, chequeLabels as statusLabels } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
@@ -30,14 +30,6 @@ import { ReportTable } from "@/lib/print/documents";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 
-const statusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
-  pending: "secondary",
-  deposited: "secondary",
-  cleared: "default",
-  bounced: "destructive",
-  cancelled: "outline",
-};
-const statusLabels: Record<string, string> = { pending: "معلق", deposited: "مودع", cleared: "محصل", bounced: "مرتجع", cancelled: "ملغى" };
 const typeLabels: Record<string, string> = { incoming: "وارد", outgoing: "صادر" };
 
 const emptyForm = { chequeNumber: "", type: "incoming", amount: "", currency: "ILS", exchangeRate: "1", bankName: "", chequeDate: new Date().toISOString().split("T")[0], dueDate: new Date().toISOString().split("T")[0], drawerName: "", tenantId: "", bankAccountId: "", notes: "" };
@@ -304,7 +296,7 @@ export default function Cheques() {
         </CardContent>
       </Card>
 
-      <FinancialProfile id={profile.id} title={"ملف الشيك — "+(selected?.chequeNumber??"#"+profile.id)} testId="cheque-center" record={selected} busy={busy} blocked={isError} onClose={()=>{if(!open&&!deleteId&&!nextStatus)profile.close();}} fields={selected?[
+      <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId||nextStatus)} title={"ملف الشيك — "+(selected?.chequeNumber??"#"+profile.id)} testId="cheque-center" fields={selected?[
         ["النوع",typeLabels[selected.type]],["الحالة",statusLabels[selected.status]],["المبلغ",formatAmount(selected.amount,selected.currency)],["المبلغ بالشيكل",ils(selected.amountILS)],["تاريخ الشيك",formatDate(selected.chequeDate)],["تاريخ الاستحقاق",formatDate(selected.dueDate)],["الطرف",selected.drawerName],["المستأجر",<SourceLink path="/tenants" idKey="tenantId" id={selected.tenantId}>{selected.tenantName??"—"}</SourceLink>],["البنك",selected.bankName],["الحساب البنكي",<SourceLink path="/bank-accounts" idKey="bankId" id={selected.bankAccountId}>{selected.bankAccountId?"#"+selected.bankAccountId:"—"}</SourceLink>],["السند المرتبط",<SourceLink path={selected.receiptVoucherId?"/receipt-vouchers":"/payment-vouchers"} idKey="voucherId" id={selected.receiptVoucherId??selected.paymentVoucherId}>{selected.voucherNumber??"—"}</SourceLink>],["ملاحظات",selected.notes]
       ]:[]}>
         {selected?.status==="pending"&&<><PermissionButton disabled={busy||update.isPending} onClick={()=>setNextStatus("cleared")}>محصل</PermissionButton><PermissionButton disabled={busy||update.isPending} variant="destructive" onClick={()=>setNextStatus("bounced")}>مرتجع</PermissionButton></>}
