@@ -248,12 +248,12 @@ export default function PaymentVouchers() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>رقم السند</TableHead>
-                <TableHead>التاريخ</TableHead>
+                <TableHead className="rv-center">رقم السند</TableHead>
+                <TableHead className="rv-center">التاريخ</TableHead>
                 <TableHead>المستفيد</TableHead>
                 <TableHead>البند</TableHead>
-                <TableHead>طريقة الدفع</TableHead>
-                <TableHead>المبلغ</TableHead>
+                <TableHead className="rv-center">طريقة الدفع</TableHead>
+                <TableHead className="rv-money">المبلغ</TableHead>
                 <TableHead>ملاحظات</TableHead>
               </TableRow>
             </TableHeader>
@@ -273,7 +273,7 @@ export default function PaymentVouchers() {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="ltr-nums font-semibold text-rose-600">{formatAmount(v.amountILS, "ILS")}</TableCell>
+                  <TableCell className="font-semibold text-rose-600 rv-money"><span className="ltr-nums">{formatAmount(v.amountILS, "ILS")}</span></TableCell>
                   <TableCell className="text-muted-foreground text-sm">{v.notes ?? "—"}</TableCell>
                 </TableRow>
                 );

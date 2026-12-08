@@ -91,12 +91,12 @@ export default function Receivables() {
               <TableHeader>
                 <TableRow>
                   <TableHead>المستأجر</TableHead>
-                  <TableHead>الفترة</TableHead>
-                  <TableHead>الاستحقاق</TableHead>
-                  <TableHead>المبلغ</TableHead>
-                  <TableHead>المسدَّد</TableHead>
-                  <TableHead>المتبقّي</TableHead>
-                  <TableHead>الحالة</TableHead>
+                  <TableHead className="rv-center">الفترة</TableHead>
+                  <TableHead className="rv-center">الاستحقاق</TableHead>
+                  <TableHead className="rv-money">المبلغ</TableHead>
+                  <TableHead className="rv-money">المسدَّد</TableHead>
+                  <TableHead className="rv-money">المتبقّي</TableHead>
+                  <TableHead className="rv-center">الحالة</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -109,12 +109,12 @@ export default function Receivables() {
                   return (
                     <TableRow key={c.id}>
                       <TableCell><button type="button" className="text-primary hover:underline text-start" onClick={()=>setCenter({tenantId:c.tenantId,chargeId:c.id})}>{c.tenantName ?? `#${c.tenantId}`}</button></TableCell>
-                      <TableCell>{formatDate(c.periodStart)} — {formatDate(c.periodEnd)}</TableCell>
-                      <TableCell>{formatDate(c.dueDate)}</TableCell>
-                      <TableCell>{formatAmount(Number(c.amountILS))}</TableCell>
-                      <TableCell>{formatAmount(Number(c.allocatedILS))}</TableCell>
-                      <TableCell className="font-medium">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</TableCell>
-                      <TableCell><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
+                      <TableCell className="rv-center">{formatDate(c.periodStart)} — {formatDate(c.periodEnd)}</TableCell>
+                      <TableCell className="rv-center">{formatDate(c.dueDate)}</TableCell>
+                      <TableCell className="rv-money"><span className="ltr-nums">{formatAmount(Number(c.amountILS))}</span></TableCell>
+                      <TableCell className="rv-money"><span className="ltr-nums">{formatAmount(Number(c.allocatedILS))}</span></TableCell>
+                      <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</span></TableCell>
+                      <TableCell className="rv-center"><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
 
                     </TableRow>
                   );

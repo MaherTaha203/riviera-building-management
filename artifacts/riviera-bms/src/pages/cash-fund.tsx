@@ -85,12 +85,12 @@ export default function CashFund() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>#</TableHead>
-                  <TableHead>التاريخ</TableHead>
+                  <TableHead className="rv-center">#</TableHead>
+                  <TableHead className="rv-center">التاريخ</TableHead>
                   <TableHead>البيان</TableHead>
-                  <TableHead className="text-emerald-600">داخل إلى الصندوق</TableHead>
-                  <TableHead className="text-rose-600">خارج من الصندوق</TableHead>
-                  <TableHead>الرصيد</TableHead>
+                  <TableHead className="rv-money text-emerald-600">داخل إلى الصندوق</TableHead>
+                  <TableHead className="rv-money text-rose-600">خارج من الصندوق</TableHead>
+                  <TableHead className="rv-money">الرصيد</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -99,9 +99,9 @@ export default function CashFund() {
                     <TableCell className="text-muted-foreground ltr-nums">{t.id}</TableCell>
                     <TableCell className="ltr-nums">{formatDate(t.date)}</TableCell>
                     <TableCell><MovementSource type={t.referenceType} id={t.referenceId}>{t.description}</MovementSource></TableCell>
-                    <TableCell className="text-emerald-600 font-medium ltr-nums">{t.credit > 0 ? formatAmount(t.credit, "ILS") : "-"}</TableCell>
-                    <TableCell className="text-rose-600 font-medium ltr-nums">{t.debit > 0 ? formatAmount(t.debit, "ILS") : "-"}</TableCell>
-                    <TableCell className={`font-bold ltr-nums ${t.balance >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatAmount(t.balance, "ILS")}</TableCell>
+                    <TableCell className="text-emerald-600 font-medium rv-money"><span className="ltr-nums">{t.credit > 0 ? formatAmount(t.credit, "ILS") : "-"}</span></TableCell>
+                    <TableCell className="text-rose-600 font-medium rv-money"><span className="ltr-nums">{t.debit > 0 ? formatAmount(t.debit, "ILS") : "-"}</span></TableCell>
+                    <TableCell className={`font-bold rv-money ${t.balance >= 0 ? "text-emerald-600" : "text-rose-600"}`}><span className="ltr-nums">{formatAmount(t.balance, "ILS")}</span></TableCell>
                   </TableRow>
                 ))}
                 {txList.length === 0 && <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">لا توجد حركات</TableCell></TableRow>}

@@ -105,9 +105,9 @@ export default function FinancialPeriods() {
               <TableHeader>
                 <TableRow>
                   <TableHead>الفترة</TableHead>
-                  <TableHead>من</TableHead>
-                  <TableHead>إلى</TableHead>
-                  <TableHead>الحالة</TableHead>
+                  <TableHead className="rv-center">من</TableHead>
+                  <TableHead className="rv-center">إلى</TableHead>
+                  <TableHead className="rv-center">الحالة</TableHead>
                   <TableHead className="text-end">إجراءات</TableHead>
                 </TableRow>
               </TableHeader>
@@ -119,9 +119,9 @@ export default function FinancialPeriods() {
                 ) : rows.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell className="font-medium">{p.label}</TableCell>
-                    <TableCell>{formatDate(p.startDate)}</TableCell>
-                    <TableCell>{formatDate(p.endDate)}</TableCell>
-                    <TableCell>
+                    <TableCell className="rv-center">{formatDate(p.startDate)}</TableCell>
+                    <TableCell className="rv-center">{formatDate(p.endDate)}</TableCell>
+                    <TableCell className="rv-center">
                       <Badge variant={p.status === "closed" ? "destructive" : "default"}>{p.status === "closed" ? "مقفلة" : "مفتوحة"}</Badge>
                     </TableCell>
                     <TableCell className="text-end">

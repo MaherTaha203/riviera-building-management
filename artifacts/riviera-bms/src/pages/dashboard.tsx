@@ -244,11 +244,11 @@ export default function Dashboard() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>رقم السند</TableHead>
-                    <TableHead>التاريخ</TableHead>
+                    <TableHead className="rv-center">رقم السند</TableHead>
+                    <TableHead className="rv-center">التاريخ</TableHead>
                     <TableHead>الدافع</TableHead>
-                    <TableHead className="text-left">المبلغ</TableHead>
-                    <TableHead>طريقة الدفع</TableHead>
+                    <TableHead className="rv-money">المبلغ</TableHead>
+                    <TableHead className="rv-center">طريقة الدفع</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -258,7 +258,7 @@ export default function Dashboard() {
                         <TableCell><Sk className="h-4 w-24" /></TableCell>
                         <TableCell><Sk className="h-4 w-20" /></TableCell>
                         <TableCell><Sk className="h-4 w-28" /></TableCell>
-                        <TableCell className="text-left"><Sk className="h-4 w-16" /></TableCell>
+                        <TableCell className="rv-money"><Sk className="h-4 w-16" /></TableCell>
                         <TableCell><Sk className="h-4 w-14" /></TableCell>
                       </TableRow>
                     ))
@@ -281,7 +281,7 @@ export default function Dashboard() {
                       <TableCell className="font-mono text-sm ltr-nums"><button className="text-primary hover:underline" onClick={e=>{e.stopPropagation();navigate("/receipt-vouchers?voucherId="+v.id);}}>{v.voucherNumber}</button></TableCell>
                       <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                       <TableCell>{v.payerName}</TableCell>
-                      <TableCell className="text-left font-medium ltr-nums">{formatAmount(Number(v.amountILS), "ILS")}</TableCell>
+                      <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(Number(v.amountILS), "ILS")}</span></TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1">
                           <Badge variant="outline">{methodLabels[v.paymentMethod] ?? v.paymentMethod}</Badge>

@@ -267,14 +267,14 @@ export default function Cheques() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>رقم الشيك</TableHead>
-                <TableHead>النوع</TableHead>
+                <TableHead className="rv-center">رقم الشيك</TableHead>
+                <TableHead className="rv-center">النوع</TableHead>
                 <TableHead>المسحوب عليه/المستفيد</TableHead>
                 <TableHead>البنك</TableHead>
-                <TableHead>السند المرتبط</TableHead>
-                <TableHead>تاريخ الاستحقاق</TableHead>
-                <TableHead>المبلغ</TableHead>
-                <TableHead>الحالة</TableHead>
+                <TableHead className="rv-center">السند المرتبط</TableHead>
+                <TableHead className="rv-center">تاريخ الاستحقاق</TableHead>
+                <TableHead className="rv-money">المبلغ</TableHead>
+                <TableHead className="rv-center">الحالة</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -282,13 +282,13 @@ export default function Cheques() {
                 return (
                 <TableRow key={c.id}>
                   <TableCell className="font-mono ltr-nums text-sm"><ProfileLink onClick={()=>profile.show(c.id)}>{c.chequeNumber}</ProfileLink></TableCell>
-                  <TableCell><Badge variant={c.type === "incoming" ? "default" : "outline"}>{typeLabels[c.type]}</Badge></TableCell>
+                  <TableCell className="rv-center"><Badge variant={c.type === "incoming" ? "default" : "outline"}>{typeLabels[c.type]}</Badge></TableCell>
                   <TableCell>{c.drawerName}{c.tenantName ? ` (${c.tenantName})` : ""}</TableCell>
                   <TableCell>{c.bankName}</TableCell>
                   <TableCell className="font-mono ltr-nums text-xs text-muted-foreground">{c.voucherNumber ?? "—"}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(c.dueDate)}</TableCell>
-                  <TableCell className="font-semibold ltr-nums">{formatAmount(c.amountILS, "ILS")}</TableCell>
-                  <TableCell><Badge variant={statusColors[c.status] ?? "outline"}>{statusLabels[c.status] ?? c.status}</Badge></TableCell>
+                  <TableCell className="font-semibold rv-money"><span className="ltr-nums">{formatAmount(c.amountILS, "ILS")}</span></TableCell>
+                  <TableCell className="rv-center"><Badge variant={statusColors[c.status] ?? "outline"}>{statusLabels[c.status] ?? c.status}</Badge></TableCell>
                 </TableRow>
                 );
               })}

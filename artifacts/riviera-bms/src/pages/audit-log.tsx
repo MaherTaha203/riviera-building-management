@@ -51,11 +51,11 @@ export default function AuditLog() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>التاريخ والوقت</TableHead>
+                  <TableHead className="rv-center">التاريخ والوقت</TableHead>
                   <TableHead>المستخدم</TableHead>
-                  <TableHead>الإجراء</TableHead>
+                  <TableHead className="rv-center">الإجراء</TableHead>
                   <TableHead>الكيان</TableHead>
-                  <TableHead>الرقم</TableHead>
+                  <TableHead className="rv-center">الرقم</TableHead>
                   <TableHead>التفاصيل</TableHead>
                 </TableRow>
               </TableHeader>
@@ -64,7 +64,7 @@ export default function AuditLog() {
                   <TableRow key={e.id}>
                     <TableCell className="ltr-nums text-sm text-muted-foreground">{formatDate(e.createdAt)} {new Date(e.createdAt).toLocaleTimeString("en-US", { hour12: false })}</TableCell>
                     <TableCell className="font-medium">{e.userName}</TableCell>
-                    <TableCell><Badge variant={actionColors[e.action] ?? "outline"}>{actionLabels[e.action] ?? e.action}</Badge></TableCell>
+                    <TableCell className="rv-center"><Badge variant={actionColors[e.action] ?? "outline"}>{actionLabels[e.action] ?? e.action}</Badge></TableCell>
                     <TableCell>{entityLabels[e.entityType] ?? e.entityType}</TableCell>
                     <TableCell className="ltr-nums text-muted-foreground">{e.entityId ?? "-"}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{e.details ?? "-"}</TableCell>
