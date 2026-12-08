@@ -72,3 +72,8 @@ export function useVoucherRegister(rows:any[],receipt:boolean){
     {label:"المبلغ (شيكل)",render:(v:any)=><span className="ltr-nums">{fmtMoney(v.amountILS,"ILS")}</span>}
   ]} rows={rows} footer={<tr><td colSpan={receipt?3:4}>الإجمالي</td><td className="ltr-nums">{fmtMoney(rows.reduce((s,v)=>s+Number(v.amountILS),0),"ILS")}</td></tr>}/>,{title:"سجل سندات "+(receipt?"القبض":"الصرف")});
 }
+
+export function StatementSource({entry,children}:{entry:{referenceType:string;referenceId:number;chargeId?:number|null};children:ReactNode}){
+  if(entry.referenceType==="rent_charge"||entry.referenceType==="charge_adjustment")return <SourceLink path="/receivables" idKey="chargeId" id={entry.referenceType==="rent_charge"?entry.referenceId:entry.chargeId}>{children}</SourceLink>;
+  return <MovementSource type={entry.referenceType} id={entry.referenceId}>{children}</MovementSource>;
+}

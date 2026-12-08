@@ -1,3 +1,4 @@
+import { SourceLink, MovementSource } from "@/components/FinancialProfile";
 import { useGetAuditTrail, useGetCorrections } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -57,8 +58,8 @@ function TrailTab() {
                 <TableRow key={m.id} className={m.reversesId ? "opacity-70" : ""}>
                   <TableCell className="ltr-nums text-muted-foreground">{m.id}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(m.txnDate)}</TableCell>
-                  <TableCell>{m.code ? <span className="ltr-nums text-muted-foreground">{m.code} </span> : null}{m.accountName ?? `#${m.accountId}`}</TableCell>
-                  <TableCell><span className="text-xs">{SOURCE_AR[m.sourceType] ?? m.sourceType}{m.sourceId ? ` #${m.sourceId}` : ""}</span></TableCell>
+                  <TableCell>{m.code ? <span className="ltr-nums text-muted-foreground">{m.code} </span> : null}<SourceLink path="/financial-reports" idKey="accountId" id={m.accountId}>{m.accountName ?? `#${m.accountId}`}</SourceLink></TableCell>
+                  <TableCell><span className="text-xs"><MovementSource type={m.sourceType} id={m.sourceId}>{SOURCE_AR[m.sourceType] ?? m.sourceType}{m.sourceId ? ` #${m.sourceId}` : ""}</MovementSource></span></TableCell>
                   <TableCell className="text-end">{m.direction === "credit" ? money(m.amountILS) : "—"}</TableCell>
                   <TableCell className="text-end">{m.direction === "debit" ? money(m.amountILS) : "—"}</TableCell>
                   <TableCell>{m.reversesId ? <Badge variant="secondary">عكس #{m.reversesId}</Badge> : <Badge variant="outline">مُرحَّل</Badge>}</TableCell>
@@ -97,7 +98,7 @@ function CorrectionsTab() {
                   <TableCell className="ltr-nums">{c.reversalId}</TableCell>
                   <TableCell className="ltr-nums text-muted-foreground">{c.originalId}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(c.txnDate)}</TableCell>
-                  <TableCell>{c.accountName ?? `#${c.accountId}`}</TableCell>
+                  <TableCell><SourceLink path="/financial-reports" idKey="accountId" id={c.accountId}>{c.accountName ?? `#${c.accountId}`}</SourceLink></TableCell>
                   <TableCell className="text-end">{money(c.amountILS)}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{c.reason ?? "—"}</TableCell>
                 </TableRow>

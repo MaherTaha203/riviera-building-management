@@ -409,6 +409,75 @@ def exercise_financial_centers(page, tenant):
     assert abs(float(api(page,"GET","/reports/trial-balance")["totalDebit"])-float(api(page,"GET","/reports/trial-balance")["totalCredit"]))<.005
     print("PASS UX-04: source navigation, cash receipt/payment reversal, linked cheque clearing exactly once, transfer reversal, bank ledger and balance parity")
 
+def exercise_contextual_reports(page, tenant):
+    tenant_id=tenant["id"]
+    contract=next(c for c in api(page,"GET","/contracts") if c["tenantId"]==tenant_id)
+    other=next(t for t in api(page,"GET","/tenants") if t["id"]!=tenant_id)
+    before=api(page,"GET","/account-statements?tenantId="+str(tenant_id))
+    adjusted=next(e for e in before["entries"] if e["referenceType"]=="charge_adjustment")
+    assert adjusted["chargeId"] in [c["id"] for c in api(page,"GET","/rent-charges?tenantId="+str(tenant_id))]
+    page.goto(FRONT+"/account-statements?tenantId="+str(tenant_id))
+    page.get_by_role("button",name=adjusted["description"],exact=True).click()
+    center=page.get_by_test_id("tenant-center")
+    expect(center.get_by_test_id("tenant-charge-"+str(adjusted["chargeId"]))).to_have_attribute("aria-pressed","true")
+    expect(center).to_contain_text(tenant["name"])
+    page.goto(FRONT+"/account-statements?tenantId="+str(tenant_id))
+    page.locator("#account-statements-from").fill("01/02/2026")
+    page.locator("#account-statements-to").fill("28/02/2026")
+    page.get_by_role("button",name="بحث",exact=True).click()
+    expect(page.get_by_text("الفترة المعروضة: 2026-02-01 — 2026-02-28",exact=True)).to_be_visible()
+    expected=api(page,"GET",f"/account-statements?tenantId={tenant_id}&from=2026-02-01&to=2026-02-28")
+    button=page.locator("[data-print-export]")
+    expect(button).to_be_enabled(timeout=30000)
+    button.click()
+    with page.expect_download() as download:
+        page.get_by_role("menuitem",name="Excel (.xlsx)",exact=True).click()
+    with tempfile.TemporaryDirectory() as folder:
+        dest=Path(folder)/"ux05-period.xlsx"
+        download.value.save_as(dest)
+        book=load_workbook(dest)
+        try:
+            rows=list(book.active.values)
+            totals=next(row for row in rows if row[1]=="الإجماليات والرصيد الختامي")
+            assert totals[2:5]==(expected["totalDebit"],expected["totalCredit"],expected["closingBalance"]),totals
+            opening=next(row for row in rows if row[1]=="الرصيد الافتتاحي")
+            assert opening[4]==expected["openingBalance"]
+        finally:
+            book.close()
+    page.locator("#account-statements-from").fill("01/03/2026")
+    page.locator("#account-statements-from").blur()
+    expect(page.get_by_role("button",name="بحث",exact=True)).to_be_disabled()
+    expect(page.get_by_role("alert")).to_contain_text("ترتيب الفترة")
+    page.get_by_role("button",name="إعادة تعيين",exact=True).click()
+    expect(page.get_by_text("الفترة المعروضة: البداية — النهاية",exact=True)).to_be_visible()
+    page.goto(FRONT+"/receivables?contractId="+str(contract["id"]))
+    expect(page.locator("main tbody")).to_contain_text(tenant["name"])
+    expect(page.locator("main tbody")).not_to_contain_text(other["name"])
+    page.goto(FRONT+"/receivables?tenantId="+str(other["id"])+"&chargeId="+str(adjusted["chargeId"]))
+    expect(page.get_by_text("الاستحقاق غير متاح في هذا السياق.",exact=True)).to_be_visible()
+    expect(page.get_by_test_id("tenant-center")).to_have_count(0)
+    page.goto(FRONT+"/arrears?tenantId="+str(tenant_id))
+    expect(page.get_by_test_id("tenant-context-banner")).to_contain_text(tenant["name"])
+    page.get_by_role("textbox",name="بحث في المستأجرين والعقود").fill("NOT-A-REAL-TENANT")
+    expect(page.get_by_text("0 نتيجة",exact=True)).to_be_visible()
+    expect(page.get_by_role("button",name="تطبيق رسوم التأخير",exact=True)).to_be_disabled()
+    page.goto(FRONT+"/financial-reports")
+    page.locator("#financial-asof").fill("28/02/2026")
+    page.locator("#financial-asof").blur()
+    tb=api(page,"GET","/reports/trial-balance?asOf=2026-02-28")
+    line=next(l for l in tb["lines"] if l["debit"] or l["credit"])
+    page.locator("main").get_by_role("button",name=line["name"],exact=True).first.click()
+    expect(page).to_have_url(FRONT+"/financial-reports?to=2026-02-28&accountId="+str(line["accountId"]))
+    expect(page.locator("#ledger-to")).to_have_value("28/02/2026")
+    expect(page.get_by_role("tab",name="كشف حساب",exact=True)).to_have_attribute("aria-selected","true")
+    page.goto(FRONT+"/dashboard")
+    search=page.locator("[data-global-search]")
+    search.fill(contract["contractNumber"])
+    search.locator("..").get_by_role("button").filter(has_text=contract["contractNumber"]).first.click()
+    expect(page.get_by_test_id("contract-center")).to_contain_text(contract["contractNumber"])
+    assert api(page,"GET","/account-statements?tenantId="+str(tenant_id))==before
+    print("PASS UX-05: exact adjustment/charge navigation, date validation, scoped filters, XLSX opening/closing parity, notices and search-to-profile")
+
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin"):
@@ -556,6 +625,7 @@ def main():
                     exercise_tenant_center(page,tenant)
                     exercise_entity_centers(page,tenant)
                     exercise_financial_centers(page,tenant)
+                    exercise_contextual_reports(page,tenant)
                 inspect_routes(page)
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

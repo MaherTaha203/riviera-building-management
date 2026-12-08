@@ -1,3 +1,5 @@
+import { ReportRange } from "@/components/ReportRange";
+import { SourceLink, StatementSource } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext } from "@/lib/tenant-context";
 import { useState } from "react";
@@ -6,7 +8,6 @@ import { useListAccountStatements, useListTenants, useListContracts } from "@wor
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SmartDateInput } from "@/components/ui/smart-date-input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -46,6 +47,7 @@ export default function AccountStatements() {
     setQueryParams(params);
   };
 
+  const resetSearch=()=>{setTenantId("");setFrom("");setTo("");setQueryParams({});};
   const entries = (statement as any)?.entries ?? [];
   const { data: contracts = [], isLoading: contractsLoading, isError: contractsError, isFetching: contractsFetching } = useListContracts({ query: { enabled: !!queryParams.tenantId } } as any);
   const tenantContracts = (contracts as any[]).filter(c => c.tenantId === queryParams.tenantId &&
@@ -88,18 +90,15 @@ export default function AccountStatements() {
       <Card>
         <CardHeader><CardTitle className="text-base">فلاتر البحث</CardTitle></CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
-            <div>
+          <ReportRange prefix="account-statements" from={from} to={to} onFrom={setFrom} onTo={setTo} onApply={handleSearch} onReset={resetSearch} applyLabel="بحث">            <div>
               <Label>المستأجر</Label>
               <Select disabled={contextId!==null} value={contextId!==null?String(contextId):tenantId || "__none__"} onValueChange={v => setTenantId(v === "__none__" ? "" : v)}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="الكل" /></SelectTrigger>
                 <SelectContent><SelectItem value="__none__">الكل</SelectItem>{(tenants as any[]).map((t: any) => <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div><Label htmlFor="account-statements-from">من تاريخ</Label><SmartDateInput id="account-statements-from" value={from} onChange={setFrom} className="mt-1" /></div>
-            <div><Label htmlFor="account-statements-to">إلى تاريخ</Label><SmartDateInput id="account-statements-to" value={to} onChange={setTo} className="mt-1" /></div>
-            <Button onClick={handleSearch} className="w-full">بحث</Button>
-          </div>
+</ReportRange>
+          <p className="text-xs text-muted-foreground mt-2">الفترة المعروضة: {queryParams.from||"البداية"} — {queryParams.to||"النهاية"}</p>
         </CardContent>
       </Card>
 
@@ -131,7 +130,7 @@ export default function AccountStatements() {
           {contractsLoading || contractsError ? <p className="p-4 text-muted-foreground">{contractsError ? "تعذر تحميل العقود" : "جاري تحميل العقود..."}</p> :
           <Table><TableHeader><TableRow>{["العقد","الوحدة","الدورية","الدفعة (₪)","العدد","المعادل السنوي (₪)","إجمالي العقد (₪)"].map(h => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
           <TableBody>{tenantContracts.map(c => <TableRow key={c.id}>
-            <TableCell>{c.contractNumber}</TableCell><TableCell>{c.unitNumber}</TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
+            <TableCell><SourceLink path="/contracts" idKey="contractId" id={c.id}>{c.contractNumber}</SourceLink></TableCell><TableCell><SourceLink path="/units" idKey="unitId" id={c.unitId}>{c.unitNumber}</SourceLink></TableCell><TableCell>{contractDisplay(c).frequency}</TableCell>
             <TableCell>{paymentLabel(c, n => formatAmount(n, "ILS"))}</TableCell><TableCell>{contractDisplay(c).count ?? "—"}</TableCell>
             <TableCell>{contractDisplay(c).annual == null ? "—" : formatAmount(contractDisplay(c).annual!, "ILS")}</TableCell>
             <TableCell>{contractDisplay(c).total == null ? "—" : formatAmount(contractDisplay(c).total!, "ILS")}{c.netContractTotalILS!=null&&<div className="text-xs">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>
@@ -161,7 +160,7 @@ export default function AccountStatements() {
                       <TableCell className="ltr-nums">{formatDate(e.date)}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <span>{e.description}</span>
+                          <StatementSource entry={e}>{e.description}</StatementSource>
                           {e.chequeStatus != null && (() => {
                             const b = chequeStatusBadge(e.chequeStatus, e.referenceType);
                             return <Badge variant={b.variant}>{b.label}</Badge>;

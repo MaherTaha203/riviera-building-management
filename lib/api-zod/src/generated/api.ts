@@ -932,6 +932,7 @@ export const ListAccountStatementsResponse = zod.object({
   "balance": zod.number(),
   "referenceType": zod.string(),
   "referenceId": zod.number(),
+  "chargeId": zod.number().optional(),
   "chequeStatus": zod.union([zod.literal('pending'),zod.literal('deposited'),zod.literal('cleared'),zod.literal('bounced'),zod.literal('cancelled'),zod.literal(null)]).nullish().describe('Set only for a cheque-method voucher: its linked cheque\'s status. While not \"cleared\" this entry\'s debit\/credit is zeroed (shown pending — \"قيد التحصيل\" \/ \"قيد الصرف\" — the balance stays open).')
 })),
   "openingBalance": zod.number(),

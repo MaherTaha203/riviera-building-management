@@ -1,3 +1,4 @@
+import { StatementSource } from "@/components/FinancialProfile";
 import { ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -127,7 +128,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
           {tab==="contracts"&&<RelatedPanel tab={tab} query={contracts} go={go} rows={contractRows.map(c=>({id:c.id,title:<ProfileLink onClick={()=>{onClose();navigate(entityPath(tenantPath("/contracts",tenantId),"contractId",c.id));}}>{c.contractNumber} · {c.unitNumber}</ProfileLink>,detail:formatDate(c.startDate)+" — "+formatDate(c.endDate),right:<Button size="sm" variant="outline" onClick={()=>setPlan({id:c.id,contractNumber:c.contractNumber})}>جدول الدفعات</Button>}))}/>}
           {tab==="receipts"&&<RelatedPanel tab={tab} query={receipts} go={go} rows={receiptRows.map(v=>({id:v.id,title:<ProfileLink onClick={()=>{onClose();navigate(entityPath(tenantPath("/receipt-vouchers",tenantId),"voucherId",v.id));}}>{v.voucherNumber} · {formatDate(v.date)}</ProfileLink>,right:money(v.amountILS)}))}/>}
           {tab==="cheques"&&<RelatedPanel tab={tab} query={cheques} go={go} rows={chequeRows.map(c=>({id:c.id,title:<ProfileLink onClick={()=>{onClose();navigate(entityPath(tenantPath("/cheques",tenantId),"chequeId",c.id));}}>{c.chequeNumber} · {c.bankName}</ProfileLink>,detail:money(c.amountILS)+" · "+formatDate(c.dueDate),right:<Badge variant="outline">{status[c.status]??c.status}</Badge>}))}/>}
-          {tab==="statement"&&<RelatedPanel tab={tab} query={statement} go={go} rows={(statement.data?.entries??[]).map(e=>({id:e.id,title:formatDate(e.date)+" · "+e.description,detail:<span className="grid grid-cols-3 gap-1"><span>مدين {money(e.debit)}</span><span>دائن {money(e.credit)}</span><span>الرصيد {money(e.balance)}</span></span>}))}/>}
+          {tab==="statement"&&<RelatedPanel tab={tab} query={statement} go={go} rows={(statement.data?.entries??[]).map(e=>({id:e.id,title:<StatementSource entry={e}>{formatDate(e.date)} · {e.description}</StatementSource>,detail:<span className="grid grid-cols-3 gap-1"><span>مدين {money(e.debit)}</span><span>دائن {money(e.credit)}</span><span>الرصيد {money(e.balance)}</span></span>}))}/>}
           {tab==="documents"&&<RelatedPanel tab={tab} query={docs} go={go} rows={documentRows.map(d=>({id:d.id,title:d.name+" · "+d.fileType}))}/>}
         </div>
       </DialogContent>

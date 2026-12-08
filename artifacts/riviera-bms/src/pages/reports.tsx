@@ -1,17 +1,25 @@
+import { Link } from "wouter";
+import { ReportRange } from "@/components/ReportRange";
+import { SourceLink } from "@/components/FinancialProfile";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useGetDashboardSummary, useListReceiptVouchers, useListPaymentVouchers, useListContracts } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SmartDateInput } from "@/components/ui/smart-date-input";
-import { Label } from "@/components/ui/label";
 import { formatAmount } from "@/lib/format";
 import { contractDisplay } from "@/lib/contract-display";
 import type { ExportCell } from "@/lib/export";
 import { BarChart3, TrendingUp, TrendingDown, Building2, FileText, Wallet } from "lucide-react";
-import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
-import { ReportTable, FinancialSummaryDoc } from "@/lib/print/documents";
+import { usePrint, fmtMoney, fmtDate, fmtNum } from "@/lib/print";
+import { ReportTable } from "@/lib/print/documents";
+
+function Breakdown({title,entries,total,green=false}:{title:string;entries:Record<string,number>;total:number;green?:boolean}) {
+  return <Card><CardHeader><CardTitle>{title}</CardTitle></CardHeader><CardContent><div className="space-y-3">
+    {Object.entries(entries).sort((a,b)=>b[1]-a[1]).map(([label,amount])=><div key={label}><div className="flex justify-between text-sm mb-1"><span>{label}</span><span className="font-medium ltr-nums">{formatAmount(amount,"ILS")}</span></div><div className="h-2 bg-muted rounded-full overflow-hidden"><div className={"h-full rounded-full "+(green?"bg-emerald-500":"bg-primary")} style={{width:(total>0?Math.round(amount/total*100):0)+"%"}}/></div></div>)}
+    {!Object.keys(entries).length&&<p className="text-sm text-muted-foreground text-center py-4">لا توجد بيانات</p>}
+  </div></CardContent></Card>;
+}
 
 export default function Reports() {
   const { data: summary, isLoading: summaryLoading, isFetching: summaryFetching, isError: summaryError } = useGetDashboardSummary();
@@ -96,28 +104,18 @@ export default function Reports() {
   const occupancyPct = (summary?.totalUnits ?? 0) > 0 ? Math.round((periodOccupiedUnitIds.size / (summary?.totalUnits ?? 1)) * 100) : 0;
   const summaryRows: ExportCell[][] = [
     ["الملخص المالي", "فترة التقرير", periodLabel],
-    ["الملخص المالي", "إجمالي المقبوضات (شيكل)", totalReceipts],
-    ["الملخص المالي", "إجمالي المصروفات (شيكل)", totalPayments],
-    ["الملخص المالي", "صافي الحركة (شيكل)", totalReceipts - totalPayments],
+    ["ملاحظة", "إجماليات السندات المسجلة تشمل الشيكات غير المسوّاة، وليست صافي النقد الفعلي. رصيد الصندوق هو الرصيد الحالي."],
+    ["الملخص المالي", "إجمالي سندات القبض (شيكل)", totalReceipts],
+    ["الملخص المالي", "إجمالي سندات الصرف (شيكل)", totalPayments],
+    ["الملخص المالي", "فرق السندات (شيكل)", totalReceipts - totalPayments],
     ["الملخص المالي", "مجموع المعادل الشهري للعقود (شيكل)", totalMonthlyRent],
     ["الملخص المالي", "نسبة الإشغال (%)", occupancyPct],
     ["الملخص المالي", "رصيد الصندوق الحالي (شيكل)", Number(summary?.cashBalanceILS ?? 0)],
-    ...Object.entries(paymentsByCategory).sort((a,b) => b[1]-a[1]).map(([label, amount]) => ["المصروفات حسب البند", label, amount]),
-    ...Object.entries(receiptsByMethod).sort((a,b) => b[1]-a[1]).map(([label, amount]) => ["المقبوضات حسب طريقة الدفع", label, amount]),
+    ...Object.entries(paymentsByCategory).sort((a,b) => b[1]-a[1]).map(([label, amount]) => ["سندات الصرف حسب البند", label, amount]),
+    ...Object.entries(receiptsByMethod).sort((a,b) => b[1]-a[1]).map(([label, amount]) => ["سندات القبض حسب طريقة الدفع", label, amount]),
   ];
-  const printSummary = () => print(
-    <FinancialSummaryDoc
-      periodLabel={periodLabel}
-      totalReceipts={totalReceipts}
-      totalPayments={totalPayments}
-      totalMonthlyRent={totalMonthlyRent}
-      occupancyPct={occupancyPct}
-      cashBalance={Number(summary?.cashBalanceILS ?? 0)}
-      paymentsByCategory={Object.entries(paymentsByCategory).sort((a, b) => b[1] - a[1])}
-      receiptsByMethod={Object.entries(receiptsByMethod).sort((a, b) => b[1] - a[1])}
-    />,
-    { title: "الملخص المالي" },
-  );
+  const summaryHeaders=["القسم","البيان","القيمة"];
+  const printSummary=()=>print(<ReportTable rows={summaryRows} columns={summaryHeaders.map((label,i)=>({label,render:(row:ExportCell[])=>typeof row[i]==="number"?fmtNum(row[i]):row[i]??""}))}/>,{title:"الملخص المالي"});
   const printExpiring = () => print(
     <ReportTable
       columns={[
@@ -147,7 +145,7 @@ export default function Reports() {
               { label: "العقود المنتهية", onClick: printExpiring },
             ]}
             exportSpecs={[
-              { label: "الملخص", filename: "financial-summary", headers: ["القسم", "البيان", "القيمة"], getRows: () => summaryRows },
+              { label: "الملخص", filename: "financial-summary", headers: summaryHeaders, getRows: () => summaryRows },
               { label: "العقود المنتهية", filename: "expiring-contracts", headers: ["رقم العقد","المستأجر","الوحدة","تاريخ الانتهاء","قيمة الإيجار المسجلة (شيكل)"], getRows: () => [...expiring.map(c => [c.contractNumber,c.tenantName,c.unitNumber,c.endDate,Number(c.rentAmountILS)]), ["النطاق: العقود النشطة التي تنتهي خلال 60 يوماً"]] },
             ]}
           />
@@ -158,12 +156,7 @@ export default function Reports() {
       <Card>
         <CardHeader><CardTitle className="text-base">فترة التقرير</CardTitle></CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
-            <div><Label htmlFor="reports-from">من تاريخ</Label><SmartDateInput id="reports-from" value={from} onChange={setFrom} className="mt-1" /></div>
-            <div><Label htmlFor="reports-to">إلى تاريخ</Label><SmartDateInput id="reports-to" value={to} onChange={setTo} className="mt-1" /></div>
-            <Button onClick={handleApply} className="w-full">تطبيق</Button>
-            <Button onClick={handleReset} variant="outline" className="w-full">إعادة تعيين</Button>
-          </div>
+          <ReportRange prefix="reports" from={from} to={to} onFrom={setFrom} onTo={setTo} onApply={handleApply} onReset={handleReset}/>
           {isFiltered && (
             <p className="text-xs text-muted-foreground mt-2">
               تقرير الفترة: {appliedFrom || "البداية"} — {appliedTo || "النهاية"}
@@ -172,11 +165,12 @@ export default function Reports() {
         </CardContent>
       </Card>
 
+      <p className="text-sm text-muted-foreground">إجماليات السندات المسجلة تشمل الشيكات غير المسوّاة، وليست صافي النقد الفعلي. رصيد الصندوق هو الرصيد الحالي.</p>
       {/* Overview KPIs */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <Card>
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm font-medium">إجمالي المقبوضات</CardTitle>
+            <CardTitle className="text-sm font-medium">إجمالي سندات القبض</CardTitle>
             <TrendingUp className="h-4 w-4 text-emerald-600" />
           </CardHeader>
           <CardContent>
@@ -186,7 +180,7 @@ export default function Reports() {
         </Card>
         <Card>
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm font-medium">إجمالي المصروفات</CardTitle>
+            <CardTitle className="text-sm font-medium">إجمالي سندات الصرف</CardTitle>
             <TrendingDown className="h-4 w-4 text-rose-600" />
           </CardHeader>
           <CardContent>
@@ -196,7 +190,7 @@ export default function Reports() {
         </Card>
         <Card>
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm font-medium">صافي الحركة</CardTitle>
+            <CardTitle className="text-sm font-medium">فرق السندات</CardTitle>
             <Wallet className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
@@ -229,7 +223,7 @@ export default function Reports() {
         </Card>
         <Card>
           <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm font-medium">رصيد الصندوق</CardTitle>
+            <CardTitle className="text-sm font-medium"><Link href="/cash-fund">رصيد الصندوق الحالي</Link></CardTitle>
             <Wallet className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
@@ -241,42 +235,13 @@ export default function Reports() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader><CardTitle>المصروفات حسب البند</CardTitle></CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {Object.entries(paymentsByCategory).sort((a, b) => b[1] - a[1]).map(([cat, amount]) => {
-                const pct = totalPayments > 0 ? Math.round((amount / totalPayments) * 100) : 0;
-                return (
-                  <div key={cat}>
-                    <div className="flex justify-between text-sm mb-1"><span>{cat}</span><span className="font-medium ltr-nums">{formatAmount(amount, "ILS")}</span></div>
-                    <div className="h-2 bg-muted rounded-full overflow-hidden"><div className="h-full bg-primary rounded-full" style={{ width: `${pct}%` }} /></div>
-                  </div>
-                );
-              })}
-              {Object.keys(paymentsByCategory).length === 0 && <p className="text-sm text-muted-foreground text-center py-4">لا توجد بيانات</p>}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader><CardTitle>المقبوضات حسب طريقة الدفع</CardTitle></CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {Object.entries(receiptsByMethod).sort((a, b) => b[1] - a[1]).map(([method, amount]) => {
-                const pct = totalReceipts > 0 ? Math.round((amount / totalReceipts) * 100) : 0;
-                return (
-                  <div key={method}>
-                    <div className="flex justify-between text-sm mb-1"><span>{method}</span><span className="font-medium ltr-nums">{formatAmount(amount, "ILS")}</span></div>
-                    <div className="h-2 bg-muted rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${pct}%` }} /></div>
-                  </div>
-                );
-              })}
-              {Object.keys(receiptsByMethod).length === 0 && <p className="text-sm text-muted-foreground text-center py-4">لا توجد بيانات</p>}
-            </div>
-          </CardContent>
-        </Card>
+        <Breakdown title="سندات الصرف حسب البند" entries={paymentsByCategory} total={totalPayments}/>
+        <Breakdown title="سندات القبض حسب طريقة الدفع" entries={receiptsByMethod} total={totalReceipts} green/>
       </div>
+      <Card><CardHeader><CardTitle>العقود التي تنتهي خلال 60 يوماً</CardTitle></CardHeader><CardContent className="space-y-2">
+        {expiring.map(c=><div key={c.id} className="flex flex-wrap justify-between gap-2 text-sm border-b pb-2"><SourceLink path="/contracts" idKey="contractId" id={c.id}>{c.contractNumber}</SourceLink><SourceLink path="/tenants" idKey="tenantId" id={c.tenantId}>{c.tenantName}</SourceLink><span>{fmtDate(c.endDate)}</span></div>)}
+        {!expiring.length&&<p>لا توجد عقود تنتهي خلال 60 يوماً</p>}
+      </CardContent></Card>
     </div>
   );
 }
