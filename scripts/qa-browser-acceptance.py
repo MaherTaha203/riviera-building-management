@@ -409,6 +409,43 @@ def exercise_financial_centers(page, tenant):
     assert abs(float(api(page,"GET","/reports/trial-balance")["totalDebit"])-float(api(page,"GET","/reports/trial-balance")["totalCredit"]))<.005
     print("PASS UX-04: source navigation, cash receipt/payment reversal, linked cheque clearing exactly once, transfer reversal, bank ledger and balance parity")
 
+def exercise_standalone_cheque(page, tenant):
+    bank=next(b for b in api(page,"GET","/bank-accounts") if b["accountNumber"]=="QA04001")
+    tid=tenant["id"]
+    stmt=lambda:api(page,"GET","/account-statements?tenantId="+str(tid))["closingBalance"]
+    balance=lambda:api(page,"GET","/bank-accounts/"+str(bank["id"]))["balanceILS"]
+    before=stmt()
+    bank_before=balance()
+    initial_receipts=len(api(page,"GET","/receipt-vouchers"))
+    c=api(page,"POST","/cheques",{"chequeNumber":"QA-REL-F01","type":"incoming","amount":15,"currency":"ILS","exchangeRate":1,"amountILS":15,"bankName":bank["bankName"],"chequeDate":"2026-04-03","dueDate":"2026-04-04","drawerName":tenant["name"],"tenantId":tid,"bankAccountId":bank["id"]},201)
+    path="/cheques/"+str(c["id"])
+    api(page,"PATCH",path,{"status":"cleared"},409)
+    assert stmt()==before and balance()==bank_before and api(page,"GET",path)["status"]=="pending"
+    api(page,"POST","/receipt-vouchers",{"date":"2026-04-03","payerName":tenant["name"],"tenantId":tid,"amount":15,"currency":"ILS","exchangeRate":1,"amountILS":15,"paymentMethod":"cheque","bankAccountId":bank["id"],"chequeNumber":c["chequeNumber"],"bankName":bank["bankName"],"chequeDate":c["chequeDate"],"dueDate":c["dueDate"]},409)
+    page.goto(FRONT+"/cheques?chequeId="+str(c["id"]))
+    center=page.get_by_test_id("cheque-center")
+    expect(center.get_by_role("button",name="محصل",exact=True)).to_have_count(0)
+    center.get_by_role("button",name="إنشاء سند قبض",exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button",name="تأكيد",exact=True).click()
+    expect(center.get_by_role("button",name="محصل",exact=True)).to_be_enabled(timeout=30000)
+    linked=api(page,"GET",path)
+    receipt_id=linked["receiptVoucherId"]
+    assert linked["status"]=="pending" and receipt_id
+    assert api(page,"POST",path+"/receipt",{"date":"2026-04-03"},200)["receiptVoucherId"]==receipt_id
+    assert len(api(page,"GET","/receipt-vouchers"))==initial_receipts+1
+    assert api(page,"GET","/receipt-vouchers/"+str(receipt_id))["chequeId"]==c["id"]
+    assert stmt()==before and balance()==bank_before
+    api(page,"PATCH",path,{"status":"cleared"})
+    api(page,"PATCH",path,{"status":"cleared"})
+    assert stmt()==before-15 and balance()==bank_before+15
+    api(page,"PATCH",path,{"status":"bounced"})
+    assert stmt()==before and balance()==bank_before
+    api(page,"PATCH",path,{"status":"cleared"})
+    assert stmt()==before-15 and balance()==bank_before+15
+    api(page,"PATCH",path,{"status":"bounced"})
+    assert stmt()==before and balance()==bank_before
+    print("PASS REL-F01: standalone guard, duplicate receipt refusal, existing cheque link, idempotent clear and bounce parity")
+
 def exercise_contextual_reports(page, tenant):
     tenant_id=tenant["id"]
     contract=next(c for c in api(page,"GET","/contracts") if c["tenantId"]==tenant_id)
@@ -626,6 +663,7 @@ def main():
                     exercise_entity_centers(page,tenant)
                     exercise_financial_centers(page,tenant)
                     exercise_contextual_reports(page,tenant)
+                    exercise_standalone_cheque(page,tenant)
                 inspect_routes(page)
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

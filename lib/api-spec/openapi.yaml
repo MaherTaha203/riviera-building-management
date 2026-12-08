@@ -790,6 +790,56 @@ paths:
         "409":
           description: Voucher already linked to a cheque
 
+  /cheques/{id}/receipt:
+    post:
+      operationId: documentExistingCheque
+      tags: [cheques]
+      description: Create one pending receipt for an existing pending incoming tenant cheque; no settlement. Repeating returns the same receipt.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date:
+                  type: string
+                  format: date
+      responses:
+        "201":
+          description: Receipt created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [receiptVoucherId]
+                properties:
+                  receiptVoucherId:
+                    type: integer
+        "200":
+          description: Receipt already linked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [receiptVoucherId]
+                properties:
+                  receiptVoucherId:
+                    type: integer
+        "400":
+          description: Invalid input
+        "404":
+          description: Cheque not found
+        "409":
+          description: Ineligible cheque or duplicate requiring review
+
   /cheques/{id}:
     get:
       operationId: getCheque

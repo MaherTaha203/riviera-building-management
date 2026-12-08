@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { generateReceiptVoucherNumber } from "../lib/vouchers";
@@ -73,6 +73,10 @@ router.post("/receipt-vouchers", authMiddleware, validateBody(CreateReceiptVouch
   // pg_advisory_xact_lock inside generateReceiptVoucherNumber serializes concurrent callers.
   const voucher = await db.transaction(async (tx) => {
     const voucherNumber = await generateReceiptVoucherNumber(tx);
+    if(isCheque&&tenantId){
+      const [prior]=await tx.select({id:chequesTable.id}).from(chequesTable).where(and(eq(chequesTable.tenantId,Number(tenantId)),eq(chequesTable.type,"incoming"),sql`lower(trim(${chequesTable.chequeNumber}))=lower(trim(${chequeNumber!}))`,sql`lower(trim(${chequesTable.bankName}))=lower(trim(${bankName!}))`)).limit(1);
+      if(prior)return null;
+    }
     if (tenantId) await lockTenantReceivables(tx, Number(tenantId));
     let previousBalance: number | null = null;
     let newBalance: number | null = null;
@@ -142,6 +146,7 @@ router.post("/receipt-vouchers", authMiddleware, validateBody(CreateReceiptVouch
     await logAction(user, "CREATE", "receipt_voucher", inserted.id, undefined, tx);
     return inserted;
   });
+  if(!voucher){res.status(409).json({error:"الشيك مسجل مسبقاً؛ افتح الشيك الموجود لتجنب التكرار"});return;}
   res.status(201).json({ ...voucher, amount: Number(voucher.amount), exchangeRate: Number(voucher.exchangeRate), amountILS: Number(voucher.amountILS), previousBalance: toNum(voucher.previousBalance), newBalance: toNum(voucher.newBalance) });
 });
 

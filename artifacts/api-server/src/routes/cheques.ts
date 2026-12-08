@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable } from "@workspace/db";
+import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable, financialMovementsTable } from "@workspace/db";
 import { eq, isNull, and, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -7,6 +7,9 @@ import { applyBankDelta, chequeBankContribution } from "../lib/bank";
 import { syncChequeLedger, clearChequeLedger } from "../lib/chequeLedger";
 import { allocateReceiptFIFO, deallocateReceipt, lockTenantReceivables } from "../lib/receivables";
 import { validateBody } from "../lib/validate";
+import { generateReceiptVoucherNumber } from "../lib/vouchers";
+import { validVoucherAmounts } from "../lib/voucherValidation";
+import { validDate } from "../lib/reportRead";
 import { CreateChequeBody, UpdateChequeBody, LegacyLinkChequeBody } from "@workspace/api-zod";
 
 const router = Router();
@@ -212,6 +215,48 @@ router.get("/cheques/:id", authMiddleware, async (req, res): Promise<void> => {
   res.json(shapeCheque(c, tenantName, voucherNumber));
 });
 
+// Explicitly document an already registered, pending incoming tenant cheque.
+ // Preserve its identity and defer every monetary effect to the existing clear path.
+router.post("/cheques/:id/receipt", authMiddleware, async (req,res): Promise<void> => {
+  const user=(req as typeof req & {user:JwtPayload}).user;
+  const id=Number(req.params.id), date=req.body?.date;
+  if(!Number.isSafeInteger(id)||id<=0||!validDate(date)){
+    res.status(400).json({error:"معرف الشيك أو تاريخ السند غير صحيح"});return;
+  }
+  const result=await db.transaction(async tx=>{
+    // Same sequence lock as regular receipt creation; serialize duplicate checks.
+    const voucherNumber=await generateReceiptVoucherNumber(tx);
+    const [c]=await tx.select().from(chequesTable).where(eq(chequesTable.id,id)).for("update");
+    if(!c)return {kind:"missing" as const};
+    if(c.receiptVoucherId!=null)return {kind:"existing" as const,receiptVoucherId:c.receiptVoucherId};
+    if(c.type!=="incoming"||c.status!=="pending"||c.tenantId==null||c.paymentVoucherId!=null)
+      return {kind:"ineligible" as const};
+    if(!validVoucherAmounts(c.amount,c.exchangeRate,c.amountILS))return {kind:"invalid" as const};
+    await lockTenantReceivables(tx,c.tenantId);
+    const [tenant]=await tx.select().from(tenantsTable).where(eq(tenantsTable.id,c.tenantId));
+    if(!tenant)return {kind:"invalid" as const};
+    // Any historical posting requires manual reconciliation rather than rewriting history.
+    const [posted]=await tx.select({id:financialMovementsTable.id}).from(financialMovementsTable).where(and(eq(financialMovementsTable.sourceType,"cheque"),eq(financialMovementsTable.sourceId,c.id))).limit(1);
+    const [duplicate]=await tx.select({id:receiptVouchersTable.id}).from(receiptVouchersTable).where(and(eq(receiptVouchersTable.tenantId,c.tenantId),eq(receiptVouchersTable.paymentMethod,"cheque"),sql`lower(trim(${receiptVouchersTable.chequeNumber}))=lower(trim(${c.chequeNumber}))`,sql`lower(trim(${receiptVouchersTable.bankName}))=lower(trim(${c.bankName}))`)).limit(1);
+    if(posted||duplicate)return {kind:"review" as const};
+    const [v]=await tx.insert(receiptVouchersTable).values({
+      voucherNumber,date,payerName:tenant.name,tenantId:c.tenantId,contractId:null,
+      amount:c.amount,currency:c.currency,exchangeRate:c.exchangeRate,amountILS:c.amountILS,
+      paymentMethod:"cheque",bankAccountId:c.bankAccountId,chequeNumber:c.chequeNumber,bankName:c.bankName,
+      chequeDate:c.chequeDate,dueDate:c.dueDate,accountHolderName:c.drawerName,
+      previousBalance:null,newBalance:null,notes:"سند مرتبط بالشيك المسجل #"+c.id
+    }).returning();
+    await tx.update(chequesTable).set({receiptVoucherId:v.id}).where(eq(chequesTable.id,c.id));
+    await logAction(user,"CREATE","receipt_voucher",v.id,"ربط شيك معلق قائم #"+c.id,tx);
+    await logAction(user,"UPDATE","cheque",c.id,"ربط بسند قبض #"+v.id,tx);
+    return {kind:"created" as const,receiptVoucherId:v.id};
+  });
+  if(result.kind==="missing"){res.status(404).json({error:"الشيك غير موجود"});return;}
+  if(result.kind==="invalid"){res.status(400).json({error:"راجع بيانات المستأجر والمبالغ"});return;}
+  if(result.kind==="ineligible"||result.kind==="review"){res.status(409).json({error:"يتطلب الشيك مراجعة الارتباط والحركات السابقة قبل إنشاء سند"});return;}
+  if(result.kind==="created"||result.kind==="existing")res.status(result.kind==="created"?201:200).json({receiptVoucherId:result.receiptVoucherId});
+});
+
 router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
@@ -250,6 +295,8 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
 
     const newType = type != null ? type : existing.type;
     const newStatus = status != null ? status : existing.status;
+    const newTenantId=tenantId===undefined?existing.tenantId:tenantId==null?null:Number(tenantId);
+    if(newType==="incoming"&&newStatus==="cleared"&&existing.receiptVoucherId==null&&(existing.tenantId!=null||newTenantId!=null))return {kind:"needsReceipt" as const};
     const newAmountILS = amountILSBody != null ? Number(amountILSBody) : Number(existing.amountILS);
     const newBankAccountId = bankAccountId !== undefined
       ? (bankAccountId != null ? Number(bankAccountId) : null)
@@ -334,6 +381,7 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
 
   if (c.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
   if (c.kind === "linked") { res.status(409).json({ error: "هذا الشيك مرتبط بسند؛ عدّل المبلغ أو العملة أو النوع أو المستأجر من السند نفسه" }); return; }
+  if (c.kind === "needsReceipt") { res.status(409).json({error:"اربط شيك المستأجر بسند قبض قبل التحصيل"});return; }
   if (c.kind === "noAccount") { res.status(400).json({ error: "اختر حساب التسوية (البنكي) قبل تحصيل الشيك أو صرفه" }); return; }
   // The settlement reversal/allocation is the financially significant part of
   // this edit (per the user's explicit requirement that a bounce-after-clear
