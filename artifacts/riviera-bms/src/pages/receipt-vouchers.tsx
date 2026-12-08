@@ -288,8 +288,8 @@ export default function ReceiptVouchers() {
                   <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>profile.show(v.id)}>{v.voucherNumber}</ProfileLink></TableCell>
                   <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                   <TableCell>{v.payerName}{v.tenantName ? ` (${v.tenantName})` : ""}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
+                  <TableCell className="rv-center">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                       <Badge variant="outline">{payMethodLabels[v.paymentMethod] ?? v.paymentMethod}</Badge>
                       {v.chequeStatus != null && (
                         <Badge variant={chequeStatusColors[v.chequeStatus] ?? "outline"}>{chequeStatusLabels[v.chequeStatus] ?? v.chequeStatus}</Badge>

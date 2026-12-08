@@ -223,7 +223,7 @@ function AgingTab() {
               {ag?.rows?.length > 0 && (
                 <TableRow className="font-bold border-t-2">
                   <TableCell>الإجمالي</TableCell>
-                  {(["current", "d1_30", "d31_60", "d61_90", "d90_plus", "total"] as const).map((k) => <TableCell key={k} className="text-end">{money(ag.totals[k])}</TableCell>)}
+                  {(["current", "d1_30", "d31_60", "d61_90", "d90_plus", "total"] as const).map((k) => <TableCell key={k} className="rv-money">{money(ag.totals[k])}</TableCell>)}
                 </TableRow>
               )}
             </TableBody>

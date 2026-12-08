@@ -336,7 +336,7 @@ export default function Contracts() {
                   return (
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
-                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: {formatAmount(c.netContractTotalILS,"ILS")}</div>}</TableCell>)}
+                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{[5,7,8].includes(i)?<span className="ltr-nums">{value}</span>:value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{formatAmount(c.netContractTotalILS,"ILS")}</span></div>}</TableCell>)}
                       <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>
                     </TableRow>
                   );

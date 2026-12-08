@@ -172,8 +172,8 @@ export default function Settings() {
                   <TableCell className="font-mono ltr-nums">{u.username}</TableCell>
                   <TableCell>{u.name}</TableCell>
                   <TableCell className="rv-center"><Badge variant={u.role === "admin" ? "default" : u.role === "manager" ? "secondary" : "outline"}>{roleLabels[u.role] ?? u.role}</Badge></TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
+                  <TableCell className="rv-center">
+                    <div className="flex justify-center gap-1">
                       <PermissionButton permission="users" size="icon" variant="ghost" aria-label="تعديل المستخدم" title="تعديل المستخدم" onClick={() => openEditUser(u)}><Pencil size={16} aria-hidden="true" /></PermissionButton>
                       <PermissionButton permission="users" disabled={u.id===user?.id} size="icon" variant="ghost" className="text-destructive" aria-label="حذف المستخدم" title="حذف المستخدم" onClick={() => deleteUserHandler(u.id)}><Trash2 size={16} aria-hidden="true" /></PermissionButton>
                     </div>

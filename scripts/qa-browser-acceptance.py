@@ -165,6 +165,10 @@ def inspect_table_geometry(page, route, selector="[data-rv-table]", require_tabl
                 const actual=cell.getBoundingClientRect();
                 const left=Math.min(...group.map(r=>r.left)), right=Math.max(...group.map(r=>r.right));
                 if(Math.abs(actual.left-left)>3 || Math.abs(actual.right-right)>3) failures.push("column "+col+" geometry "+cell.textContent?.slice(0,35));
+                if(span===1 && cell.textContent?.trim() && heads[col].matches(".rv-money,.rv-center")){
+                  const expected=heads[col].classList.contains("rv-money")?"left":"center";
+                  if(style.textAlign!==expected) failures.push("column "+col+" alignment "+style.textAlign+" != "+expected+" "+cell.textContent.slice(0,35));
+                }
               }
             }
             col+=cell.colSpan;
@@ -215,6 +219,7 @@ def inspect_statement_outputs(page, tenant):
     for i,key in [(1,"totalDebit"),(2,"totalCredit"),(3,"closingBalance")]:
         expect(footer.nth(i)).to_contain_text(money_text(statement[key]))
     inspect_table_geometry(page,"tenant statement",require_tables=True)
+    assert table.evaluate("(el)=>getComputedStyle(el.parentElement.parentElement).paddingInlineStart")== "0px", "table card must remain flush on desktop"
     # Intercept the browser print dialog only, then inspect the real React
     # print portal with print media styles and compare its accounting totals.
     page.evaluate("window.print=()=>{}")

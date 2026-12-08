@@ -266,8 +266,8 @@ export default function PaymentVouchers() {
                   <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                   <TableCell>{v.beneficiaryName}</TableCell>
                   <TableCell><Badge variant="outline">{v.category}</Badge></TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1">
+                  <TableCell className="rv-center">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                       <span>{payMethodLabels[v.paymentMethod] ?? v.paymentMethod}</span>
                       {v.chequeStatus != null && (
                         <Badge variant={chequeStatusColors[v.chequeStatus] ?? "outline"}>{chequeStatusLabels[v.chequeStatus] ?? v.chequeStatus}</Badge>
