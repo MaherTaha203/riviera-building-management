@@ -43,7 +43,6 @@ export default defineConfig({
       output: {
         // Split rarely-changing dependencies into their own long-cached chunks
         // so an app-code deploy doesn't invalidate the vendor bundle.
-        onlyExplicitManualChunks: true,
         manualChunks(id) {
           if (!id.includes("node_modules")) return;
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "vendor-react";
