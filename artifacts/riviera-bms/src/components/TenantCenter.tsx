@@ -1,3 +1,4 @@
+import { ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,7 +15,7 @@ import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
 import { invalidateFinancial } from "@/lib/invalidate";
 import { useToast } from "@/hooks/use-toast";
 import { formatAmount, formatDate } from "@/lib/format";
-import { tenantPath } from "@/lib/tenant-context";
+import { tenantPath, entityPath } from "@/lib/tenant-context";
 
 const tabs = [["overview","نظرة عامة"],["contracts","العقود"],["charges","الاستحقاقات"],["receipts","سندات القبض"],["cheques","الشيكات"],["statement","كشف الحساب"],["documents","المستندات"]] as const;
 type Tab = typeof tabs[number][0];
@@ -102,7 +103,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
           {tenant.isError?<DataState query={tenant}>{null}</DataState>:null}
           {tab==="overview"&&<>
             <DataState query={tenant}>
-              {person&&<div className="grid grid-cols-2 gap-2 text-sm"><div>الاسم: {person.name}</div><div>النوع: {person.type==="company"?"شركة":"فرد"}</div><div>الهاتف: {person.phone}</div><div>البريد: {person.email||"—"}</div><div>الهوية: {person.idNumber||"—"}</div><div>العنوان: {person.address||"—"}</div><div className="col-span-2">ملاحظات: {person.notes||"—"}</div></div>}
+              {person&&<ProfileFields fields={[["الاسم",person.name],["النوع",person.type==="company"?"شركة":"فرد"],["الهاتف",person.phone],["البريد",person.email],["الهوية",person.idNumber],["العنوان",person.address],["ملاحظات",person.notes]]}/>}
             </DataState>
             <DataState query={statement}>{statement.data&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{[["إجمالي الاستحقاقات",statement.data.totalDebit],["السداد والخصومات",statement.data.totalCredit],[Number(statement.data.closingBalance)<0?"رصيد لصالح المستأجر":"المستحق على المستأجر",Math.abs(Number(statement.data.closingBalance))]].map(([label,value])=><div key={String(label)} className="rounded border p-2 text-sm"><p className="text-muted-foreground">{label}</p><strong>{money(value)}</strong></div>)}</div>}</DataState>
             <div className="flex flex-wrap gap-2">
@@ -123,7 +124,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
               </div>{!cancelAllowed(selected)&&<p className="text-xs text-muted-foreground">الإلغاء غير متاح لهذا الاستحقاق وفق حالته أو ارتباطاته.</p>}{history&&<DataState query={events} empty={!events.data?.length}><ChargeAdjustmentHistory events={events.data}/></DataState>}</div>}
             </DataState>
           </>}
-          {tab==="contracts"&&<RelatedPanel tab={tab} query={contracts} go={go} rows={contractRows.map(c=>({id:c.id,title:c.contractNumber+" · "+c.unitNumber,detail:formatDate(c.startDate)+" — "+formatDate(c.endDate),right:<Button size="sm" variant="outline" onClick={()=>setPlan({id:c.id,contractNumber:c.contractNumber})}>جدول الدفعات</Button>}))}/>}
+          {tab==="contracts"&&<RelatedPanel tab={tab} query={contracts} go={go} rows={contractRows.map(c=>({id:c.id,title:<ProfileLink onClick={()=>{onClose();navigate(entityPath(tenantPath("/contracts",tenantId),"contractId",c.id));}}>{c.contractNumber} · {c.unitNumber}</ProfileLink>,detail:formatDate(c.startDate)+" — "+formatDate(c.endDate),right:<Button size="sm" variant="outline" onClick={()=>setPlan({id:c.id,contractNumber:c.contractNumber})}>جدول الدفعات</Button>}))}/>}
           {tab==="receipts"&&<RelatedPanel tab={tab} query={receipts} go={go} rows={receiptRows.map(v=>({id:v.id,title:v.voucherNumber+" · "+formatDate(v.date),right:money(v.amountILS)}))}/>}
           {tab==="cheques"&&<RelatedPanel tab={tab} query={cheques} go={go} rows={chequeRows.map(c=>({id:c.id,title:c.chequeNumber+" · "+c.bankName,detail:money(c.amountILS)+" · "+formatDate(c.dueDate),right:<Badge variant="outline">{status[c.status]??c.status}</Badge>}))}/>}
           {tab==="statement"&&<RelatedPanel tab={tab} query={statement} go={go} rows={(statement.data?.entries??[]).map(e=>({id:e.id,title:formatDate(e.date)+" · "+e.description,detail:<span className="grid grid-cols-3 gap-1"><span>مدين {money(e.debit)}</span><span>دائن {money(e.credit)}</span><span>الرصيد {money(e.balance)}</span></span>}))}/>}
