@@ -85,8 +85,8 @@ function TrialBalanceTab() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>الرمز</TableHead><TableHead>الحساب</TableHead>
-                <TableHead className="text-end">مدين</TableHead><TableHead className="text-end">دائن</TableHead>
+                <TableHead className="rv-center">الرمز</TableHead><TableHead>الحساب</TableHead>
+                <TableHead className="rv-money">مدين</TableHead><TableHead className="rv-money">دائن</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -100,15 +100,15 @@ function TrialBalanceTab() {
                 <TableRow key={l.accountId}>
                   <TableCell className="ltr-nums text-muted-foreground">{l.code ?? "—"}</TableCell>
                   <TableCell className="font-medium"><SourceLink path={periodPath({to:asOf})} idKey="accountId" id={l.accountId}>{l.name}</SourceLink></TableCell>
-                  <TableCell className="text-end">{l.debit ? money(l.debit) : "—"}</TableCell>
-                  <TableCell className="text-end">{l.credit ? money(l.credit) : "—"}</TableCell>
+                  <TableCell className="rv-money">{l.debit ? money(l.debit) : "—"}</TableCell>
+                  <TableCell className="rv-money">{l.credit ? money(l.credit) : "—"}</TableCell>
                 </TableRow>
               ))}
               {tb?.lines?.length > 0 && (
                 <TableRow className="font-bold border-t-2">
                   <TableCell colSpan={2}>الإجمالي</TableCell>
-                  <TableCell className="text-end">{money(tb.totalDebit)}</TableCell>
-                  <TableCell className="text-end">{money(tb.totalCredit)}</TableCell>
+                  <TableCell className="rv-money">{money(tb.totalDebit)}</TableCell>
+                  <TableCell className="rv-money">{money(tb.totalCredit)}</TableCell>
                 </TableRow>
               )}
             </TableBody>
@@ -130,10 +130,10 @@ function StatementSection({ title, lines, total, totalLabel, period }: { title: 
           ) : lines.map((l) => (
             <TableRow key={l.accountId}>
               <TableCell><SourceLink path={periodPath(period)} idKey="accountId" id={l.accountId}>{l.name}</SourceLink></TableCell>
-              <TableCell className="text-end">{money(l.amount)}</TableCell>
+              <TableCell className="rv-money">{money(l.amount)}</TableCell>
             </TableRow>
           ))}
-          <TableRow className="font-bold border-t"><TableCell>{totalLabel}</TableCell><TableCell className="text-end">{money(total)}</TableCell></TableRow>
+          <TableRow className="font-bold border-t"><TableCell>{totalLabel}</TableCell><TableCell className="rv-money">{money(total)}</TableCell></TableRow>
         </TableBody>
       </Table>
     </div>
@@ -213,12 +213,12 @@ function AgingTab() {
           ? "سجل تخصيص الدفعات لا يكفي لإثبات أعمار الذمم في التاريخ المطلوب. اختر اليوم لعرض الذمم الحالية، أو اعرض صافي حساب الذمم في ميزان المراجعة."
           : error ? "تعذّر تحميل أعمار الذمم." : "جارٍ التحميل…"}</p> : <div className="overflow-x-auto">
           <Table>
-            <TableHeader><TableRow>{cols.map((c, i) => <TableHead key={i} className={i === 0 ? "" : "text-end"}>{c[0]}</TableHead>)}</TableRow></TableHeader>
+            <TableHeader><TableRow>{cols.map((c, i) => <TableHead key={i} className={i === 0 ? "" : "rv-money"}>{c[0]}</TableHead>)}</TableRow></TableHeader>
             <TableBody>
               {(ag?.rows ?? []).length === 0 ? (
                 <TableRow><TableCell colSpan={cols.length} className="text-center text-muted-foreground py-8">لا ذمم مستحقة</TableCell></TableRow>
               ) : (ag.rows as any[]).map((r) => (
-                <TableRow key={r.tenantId}>{cols.map((c, i) => <TableCell key={i} className={i === 0 ? "font-medium" : "text-end"}>{c[1](r)}</TableCell>)}</TableRow>
+                <TableRow key={r.tenantId}>{cols.map((c, i) => <TableCell key={i} className={i === 0 ? "font-medium" : "rv-money"}>{c[1](r)}</TableCell>)}</TableRow>
               ))}
               {ag?.rows?.length > 0 && (
                 <TableRow className="font-bold border-t-2">
@@ -257,24 +257,24 @@ function AccountLedgerTab({initialAccountId,initialPeriod}:{initialAccountId:num
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>التاريخ</TableHead><TableHead>المرجع</TableHead>
-                  <TableHead className="text-end">مدين</TableHead><TableHead className="text-end">دائن</TableHead><TableHead className="text-end">الرصيد</TableHead>
+                  <TableHead className="rv-center">التاريخ</TableHead><TableHead>المرجع</TableHead>
+                  <TableHead className="rv-money">مدين</TableHead><TableHead className="rv-money">دائن</TableHead><TableHead className="rv-money">الرصيد</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <TableRow className="text-muted-foreground"><TableCell colSpan={4}>الرصيد الافتتاحي</TableCell><TableCell className="text-end">{money(led?.openingBalance ?? 0)}</TableCell></TableRow>
+                <TableRow className="text-muted-foreground"><TableCell colSpan={4}>الرصيد الافتتاحي</TableCell><TableCell className="rv-money">{money(led?.openingBalance ?? 0)}</TableCell></TableRow>
                 {(led?.entries ?? []).map((e: any) => (
                   <TableRow key={e.id}>
                     <TableCell className="ltr-nums">{formatDate(e.txnDate)}</TableCell>
                     <TableCell className="text-xs text-muted-foreground"><MovementSource type={e.sourceType} id={e.sourceId}>{e.sourceType === "documented_opening" ? "رصيد افتتاحي موثّق" : e.sourceType === "receipt" ? "سند قبض" : e.sourceType === "payment" ? "سند صرف" : e.sourceType}{e.sourceId ? ` #${e.sourceId}` : ""}</MovementSource></TableCell>
-                    <TableCell className="text-end">{e.debit ? money(e.debit) : "—"}</TableCell>
-                    <TableCell className="text-end">{e.credit ? money(e.credit) : "—"}</TableCell>
-                    <TableCell className="text-end font-medium">{money(e.balance)}</TableCell>
+                    <TableCell className="rv-money">{e.debit ? money(e.debit) : "—"}</TableCell>
+                    <TableCell className="rv-money">{e.credit ? money(e.credit) : "—"}</TableCell>
+                    <TableCell className="rv-money font-medium">{money(e.balance)}</TableCell>
                   </TableRow>
                 ))}
                 {led && led.entries.length === 0 && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-6">لا حركات في هذا الحساب</TableCell></TableRow>}
                 {led?.entries?.length > 0 && (
-                  <TableRow className="font-bold border-t-2"><TableCell colSpan={4}>الرصيد الختامي</TableCell><TableCell className="text-end">{money(led.closingBalance)}</TableCell></TableRow>
+                  <TableRow className="font-bold border-t-2"><TableCell colSpan={4}>الرصيد الختامي</TableCell><TableCell className="rv-money">{money(led.closingBalance)}</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>

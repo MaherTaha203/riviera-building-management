@@ -1,3 +1,4 @@
+import { FileText as PageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { EntityProfile, ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -293,7 +294,7 @@ export default function Contracts() {
       {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/contracts"/>}
       {unitScope!==null&&<div className="rounded border p-2 flex justify-between text-sm"><ProfileLink onClick={()=>navigate(entityPath("/units","unitId",unitScope))}>عقود الوحدة {units.find(u=>u.id===unitScope)?.unitNumber??unitScope}</ProfileLink><Button size="sm" variant="ghost" onClick={()=>navigate("/contracts")}>عرض الكل</Button></div>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div><h1 className="text-2xl font-extrabold tracking-tight">العقود</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة عقود الإيجار</p></div>
+        <div><h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />العقود</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة عقود الإيجار</p></div>
         <div className="flex items-center gap-2">
           <PrintExportButton disabled={isLoading || isFetching || isError || documentOutputBlocked}
             prints={[

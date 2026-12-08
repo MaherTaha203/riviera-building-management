@@ -1,3 +1,4 @@
+import { Landmark as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, FinancialProfile, SourceLink, ils, FinancialConfirm } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
@@ -91,7 +92,7 @@ export default function BankAccounts() {
 
   if (isLoading) return <div className="p-8 text-center animate-pulse text-muted-foreground">جاري التحميل...</div>;
   if (isError) return <div className="space-y-4">
-    <h1 className="text-2xl font-extrabold tracking-tight">الحسابات البنكية</h1>
+    <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />الحسابات البنكية</h1>
     <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-sm">
       <p className="font-semibold text-destructive">تعذّر تحميل الأرصدة البنكية</p>
       <p className="mt-1 text-muted-foreground">الأرصدة غير متاحة حالياً، ولا تعني أن الحسابات فارغة أو أن الرصيد صفر.</p>
@@ -102,7 +103,7 @@ export default function BankAccounts() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div><h1 className="text-2xl font-extrabold tracking-tight">الحسابات البنكية</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الحسابات المصرفية</p></div>
+        <div><h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />الحسابات البنكية</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة الحسابات المصرفية</p></div>
         <div className="flex items-center gap-2">
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة التقرير", onClick: printList }]}

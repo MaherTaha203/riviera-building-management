@@ -159,7 +159,7 @@ export default function AccountStatements() {
                       <TableCell className="ltr-nums text-muted-foreground">{e.id}</TableCell>
                       <TableCell className="ltr-nums">{formatDate(e.date)}</TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <StatementSource entry={e}>{e.description}</StatementSource>
                           {e.chequeStatus != null && (() => {
                             const b = chequeStatusBadge(e.chequeStatus, e.referenceType);
