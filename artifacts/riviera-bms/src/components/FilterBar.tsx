@@ -52,7 +52,7 @@ export function FilterBar({
           {onSearch && (
             <div>
               <Label className="text-xs">{searchLabel}</Label>
-              <Input value={search} onChange={e => onSearch(e.target.value)} placeholder="بحث..." className="mt-1 h-9" />
+              <Input aria-label={searchLabel} value={search} onChange={e => onSearch(e.target.value)} placeholder="بحث..." className="mt-1 h-9" />
             </div>
           )}
           {hasDates && (

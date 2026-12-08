@@ -1,3 +1,4 @@
+import { ReportRange } from "@/components/ReportRange";
 import { useEntityContext } from "@/lib/tenant-context";
 import { MovementSource, SourceLink } from "@/components/FinancialProfile";
 import { TableReportOutput } from "@/components/TableReportOutput";
@@ -136,18 +137,15 @@ function StatementSection({ title, lines, total, totalLabel }: { title: string; 
 function IncomeStatementTab() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const params = { ...(from ? { from } : {}), ...(to ? { to } : {}) };
+  const [params,setParams]=useState<{from?:string;to?:string}>({});
   const { data, isError, isFetching } = useGetIncomeStatement(Object.keys(params).length ? params : undefined);
   const is = data as any;
   return (
     <Card>
       <CardHeader className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <CardTitle className="text-base">قائمة الدخل</CardTitle>
-        <div className="flex items-end gap-2">
-          <div className="w-40"><Label htmlFor="financial-from">من</Label><SmartDateInput id="financial-from" value={from} onChange={setFrom} className="mt-1" /></div>
-          <div className="w-40"><Label htmlFor="financial-to">إلى</Label><SmartDateInput id="financial-to" value={to} onChange={setTo} className="mt-1" /></div>
-        </div>
-        {!isError && !isFetching && is && <TableReportOutput title="قائمة الدخل" filename="income-statement" context={`من ${from ? fmtDate(from) : "البداية"} إلى ${to ? fmtDate(to) : "النهاية"}`} headers={["القسم","الحساب","المبلغ (شيكل)"]} rows={[...sectionRows("الإيرادات",is.revenue ?? [],is.totalRevenue ?? 0,"إجمالي الإيرادات"),...sectionRows("المصروفات",is.expenses ?? [],is.totalExpenses ?? 0,"إجمالي المصروفات"),["","صافي الدخل",Number(is.netIncome ?? 0)]]}/>}
+        <ReportRange prefix="financial" from={from} to={to} onFrom={setFrom} onTo={setTo} onApply={()=>setParams({...(from?{from}:{}),...(to?{to}:{})})} onReset={()=>{setFrom("");setTo("");setParams({});}}/>
+        {!isError && !isFetching && is && <TableReportOutput title="قائمة الدخل" filename="income-statement" context={`من ${params.from ? fmtDate(params.from) : "البداية"} إلى ${params.to ? fmtDate(params.to) : "النهاية"}`} headers={["القسم","الحساب","المبلغ (شيكل)"]} rows={[...sectionRows("الإيرادات",is.revenue ?? [],is.totalRevenue ?? 0,"إجمالي الإيرادات"),...sectionRows("المصروفات",is.expenses ?? [],is.totalExpenses ?? 0,"إجمالي المصروفات"),["","صافي الدخل",Number(is.netIncome ?? 0)]]}/>}
       </CardHeader>
       {isError || !is ? <CardContent role="status">{isError ? "تعذّر تحميل قائمة الدخل. تحقق من الفترة." : "جارٍ التحميل…"}</CardContent> : <CardContent className="space-y-5">
         <StatementSection title="الإيرادات" lines={is?.revenue ?? []} total={is?.totalRevenue ?? 0} totalLabel="إجمالي الإيرادات" />

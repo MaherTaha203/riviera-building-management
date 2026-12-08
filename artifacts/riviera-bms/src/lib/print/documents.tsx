@@ -371,17 +371,17 @@ export function FinancialSummaryDoc({
   return (
     <div>
       <div className="print-bar"><span className="t">فترة التقرير</span><span className="v ltr-nums">{periodLabel}</span></div>
-      <div className="print-sgrid">
-        <div className="print-scard"><div className="l">إجمالي المقبوضات</div><div className="v ltr-nums" style={{ color: "#15803d" }}>{fmtMoney(totalReceipts, "ILS")}</div></div>
-        <div className="print-scard"><div className="l">إجمالي المصروفات</div><div className="v ltr-nums" style={{ color: "#b3261e" }}>{fmtMoney(totalPayments, "ILS")}</div></div>
-        <div className="print-scard em"><div className="l">صافي الحركة</div><div className="v ltr-nums">{fmtMoney(net, "ILS")}</div></div>
+      <div className="print-note">إجماليات السندات المسجلة تشمل الشيكات غير المسوّاة، وليست صافي النقد الفعلي. رصيد الصندوق هو الرصيد الحالي.</div><div className="print-sgrid">
+        <div className="print-scard"><div className="l">إجمالي سندات القبض</div><div className="v ltr-nums" style={{ color: "#15803d" }}>{fmtMoney(totalReceipts, "ILS")}</div></div>
+        <div className="print-scard"><div className="l">إجمالي سندات الصرف</div><div className="v ltr-nums" style={{ color: "#b3261e" }}>{fmtMoney(totalPayments, "ILS")}</div></div>
+        <div className="print-scard em"><div className="l">فرق السندات</div><div className="v ltr-nums">{fmtMoney(net, "ILS")}</div></div>
         <div className="print-scard"><div className="l">مجموع المعادل الشهري للعقود</div><div className="v ltr-nums">{totalMonthlyRent == null ? "—" : fmtMoney(totalMonthlyRent, "ILS")}</div></div>
         <div className="print-scard"><div className="l">نسبة الإشغال</div><div className="v ltr-nums">{occupancyPct}%</div></div>
         <div className="print-scard"><div className="l">رصيد الصندوق النقدي</div><div className="v ltr-nums">{fmtMoney(cashBalance, "ILS")}</div></div>
       </div>
       {paymentsByCategory.length > 0 && (
         <>
-          <div className="print-sec">المصروفات حسب البند</div>
+          <div className="print-sec">سندات الصرف حسب البند</div>
           <table className="print-table">
             <colgroup><col /><col style={{ width: "130px" }} /><col style={{ width: "90px" }} /></colgroup>
             <thead><tr><th>البند</th><th className="r">المبلغ (₪)</th><th className="r">النسبة</th></tr></thead>
@@ -396,7 +396,7 @@ export function FinancialSummaryDoc({
       )}
       {receiptsByMethod.length > 0 && (
         <>
-          <div className="print-sec">المقبوضات حسب طريقة الدفع</div>
+          <div className="print-sec">سندات القبض حسب طريقة الدفع</div>
           <table className="print-table">
             <colgroup><col /><col style={{ width: "130px" }} /><col style={{ width: "90px" }} /></colgroup>
             <thead><tr><th>طريقة الدفع</th><th className="r">المبلغ (₪)</th><th className="r">النسبة</th></tr></thead>

@@ -57,7 +57,7 @@ export default function Receivables() {
           <p className="text-muted-foreground text-sm">استحقاقات الإيجار وما هو مستحق على المستأجرين</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="الذمم والاستحقاقات" filename="receivables" context={contractId!==null?"العقد #"+contractId:tenantIdNum ? ((tenants as any[]).find(t=>t.id===tenantIdNum)?.name ?? "#"+tenantIdNum) : "كل المستأجرين"} headers={["المستأجر","الفترة","الاستحقاق","المبلغ (₪)","المسدَّد (₪)","المتبقّي (₪)","الحالة"]} rows={[...rows.map(c => [c.tenantName ?? "#"+c.tenantId,formatDate(c.periodStart)+" — "+formatDate(c.periodEnd),formatDate(c.dueDate),Number(c.amountILS),Number(c.allocatedILS),c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS),statusLabel[c.status]??c.status]),["إجمالي المستحق",null,null,null,null,amountDue,null]]} />}
-        <PermissionButton onClick={()=>setGenOpen(true)} disabled={tenantsLoading||tenantsError}>
+        <PermissionButton onClick={()=>setGenOpen(true)} disabled={tenantsLoading||tenantsError||chargeId!==null||contractId!==null}>
           <Plus className="ms-1 h-4 w-4" /> توليد استحقاقات
         </PermissionButton>
       </div>

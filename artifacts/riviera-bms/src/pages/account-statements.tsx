@@ -1,3 +1,4 @@
+import { ReportRange } from "@/components/ReportRange";
 import { SourceLink, StatementSource } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext } from "@/lib/tenant-context";
@@ -7,7 +8,6 @@ import { useListAccountStatements, useListTenants, useListContracts } from "@wor
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SmartDateInput } from "@/components/ui/smart-date-input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -47,6 +47,7 @@ export default function AccountStatements() {
     setQueryParams(params);
   };
 
+  const resetSearch=()=>{setTenantId("");setFrom("");setTo("");setQueryParams({});};
   const entries = (statement as any)?.entries ?? [];
   const { data: contracts = [], isLoading: contractsLoading, isError: contractsError, isFetching: contractsFetching } = useListContracts({ query: { enabled: !!queryParams.tenantId } } as any);
   const tenantContracts = (contracts as any[]).filter(c => c.tenantId === queryParams.tenantId &&
@@ -89,18 +90,15 @@ export default function AccountStatements() {
       <Card>
         <CardHeader><CardTitle className="text-base">فلاتر البحث</CardTitle></CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
-            <div>
+          <ReportRange prefix="account-statements" from={from} to={to} onFrom={setFrom} onTo={setTo} onApply={handleSearch} onReset={resetSearch} applyLabel="بحث">            <div>
               <Label>المستأجر</Label>
               <Select disabled={contextId!==null} value={contextId!==null?String(contextId):tenantId || "__none__"} onValueChange={v => setTenantId(v === "__none__" ? "" : v)}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="الكل" /></SelectTrigger>
                 <SelectContent><SelectItem value="__none__">الكل</SelectItem>{(tenants as any[]).map((t: any) => <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div><Label htmlFor="account-statements-from">من تاريخ</Label><SmartDateInput id="account-statements-from" value={from} onChange={setFrom} className="mt-1" /></div>
-            <div><Label htmlFor="account-statements-to">إلى تاريخ</Label><SmartDateInput id="account-statements-to" value={to} onChange={setTo} className="mt-1" /></div>
-            <Button onClick={handleSearch} className="w-full">بحث</Button>
-          </div>
+</ReportRange>
+          <p className="text-xs text-muted-foreground mt-2">الفترة المعروضة: {queryParams.from||"البداية"} — {queryParams.to||"النهاية"}</p>
         </CardContent>
       </Card>
 
