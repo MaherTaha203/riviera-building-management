@@ -63,7 +63,7 @@ try {
       'audit',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM audit_log t)
     ) AS data`)).rows[0].data;
   const before=await snapshot();
-  await db.execute(sql`CREATE FUNCTION e02_test_reject_audit() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'E02 synthetic audit failure'; END; $`);
+  await db.execute(sql.raw("CREATE FUNCTION e02_test_reject_audit() RETURNS trigger LANGUAGE plpgsql AS $e02$ BEGIN RAISE EXCEPTION 'E02 synthetic audit failure'; END; $e02$"));
   try {
     await db.execute(sql`CREATE TRIGGER e02_test_reject_audit BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION e02_test_reject_audit()`);
     try {
