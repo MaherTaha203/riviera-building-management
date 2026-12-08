@@ -307,3 +307,10 @@
 @media (prefers-reduced-motion: reduce) {
   .rv-indeterminate-bar { animation: none; }
 }
+
+/* VIS-03: page typography applies only to the application content, never the login or print. */
+.rv-page h1 { display: flex; align-items: center; gap: .5rem; font-size: clamp(1.25rem, 2vw, 1.5rem); font-weight: 800; line-height: 1.4; overflow-wrap: anywhere; }
+.rv-page h1 > svg { width: 24px; height: 24px; flex-shrink: 0; }
+.rv-page [data-rv-table-scroll] { max-width: 100%; min-width: 0; }
+.rv-page [data-rv-table] td { overflow-wrap: anywhere; }
+.rv-page [data-rv-table] td.rv-money, .rv-page [data-rv-table] td.rv-center { overflow-wrap: normal; }

@@ -2,7 +2,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import type { ReactNode } from "react";
 
 export function ProfileFields({fields}:{fields: [string, ReactNode][]}) {
-  return <dl className="grid grid-cols-2 gap-2 text-sm">{fields.map(([name,value])=><div className="min-w-0 rounded border p-2" key={name}><dt className="text-xs text-muted-foreground">{name}</dt><dd className="break-words font-medium">{value??"—"}</dd></div>)}</dl>;
+  return <dl className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2 text-sm">{fields.map(([name,value])=><div className="min-w-0 rounded border p-2" key={name}><dt className="text-xs leading-snug text-muted-foreground">{name}</dt><dd className="mt-1 min-w-0 break-words [overflow-wrap:anywhere] font-medium">{value==null||value===""?"—":value}</dd></div>)}</dl>;
 }
 
 export function EntityProfile({title,description,testId,onClose,children}:{title:string;description:string;testId:string;onClose:()=>void;children:ReactNode}) {
