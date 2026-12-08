@@ -1,368 +1,120 @@
-import { LayoutDashboard as PageIcon } from "lucide-react";
-import { useGetDashboardSummary, useGetDashboardRecentActivity, useGetDashboardLatestReceipts } from "@workspace/api-client-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
-import { pmark, pmarkInteractive } from "@/lib/perf";
+import { useGetDashboardSummary, useGetDashboardRecentActivity, useGetDashboardLatestReceipts, useGetAgingReport, getGetAgingReportQueryKey } from "@workspace/api-client-react";
+import { LayoutDashboard, Wallet, Landmark, Users, Building2, FileText, Receipt, CreditCard, CalendarClock, AlertTriangle, AlertCircle, RefreshCw, ChevronLeft, Activity, FilePlus, UserRoundPlus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { formatAmount, formatDate } from "@/lib/format";
-import { Building2, Users, FileText, Activity, AlertTriangle, AlertCircle, RefreshCw, Wallet } from "lucide-react";
+import { TableReportOutput } from "@/components/TableReportOutput";
 import { useNotices } from "@/components/layout/HeaderBar";
+import { usePermissions, PermissionButton } from "@/lib/permissions";
+import { requestOpenNew } from "@/lib/shortcuts";
+import { formatAmount, formatDate } from "@/lib/format";
+import { pmark, pmarkInteractive } from "@/lib/perf";
 
-// Approved dashboard design — Concept 4 "خط السيولة":
-// navy liquidity hero (cash / banks / pending cheques / monthly net) with a
-// gold edge, then KPIs + month flow + latest receipts, and a permanent
-// "يتطلب انتباهك" attention rail. Same data, same endpoints — UI only.
-//
-// Phase 1 (perceived performance): shell-first rendering. The full layout —
-// hero frame, card frames, headers, static labels — paints immediately on
-// mount; only the data-bound numbers show a subtle skeleton until their query
-// resolves. No full-page blocker. Client-only; no data/endpoint change.
-
-const methodLabels: Record<string, string> = { cash: "نقدي", cheque: "شيك", bank_transfer: "حوالة بنكية", other: "أخرى" };
-
-// Settle-on-clear: a cheque's amount isn't actually received until it
-// clears — this badge keeps "أحدث سندات القبض" from reading as money in
-// hand for one that's still pending collection.
-const chequeStatusLabels: Record<string, string> = { pending: "قيد التحصيل", deposited: "قيد التحصيل", cleared: "محصّل", bounced: "مرتجع", cancelled: "ملغى" };
-const chequeStatusColors: Record<string, "default" | "secondary" | "destructive" | "outline"> = { pending: "secondary", deposited: "secondary", cleared: "default", bounced: "destructive", cancelled: "outline" };
-
-// Subtle skeleton placeholder (opacity pulse, not a sweeping shimmer). `light`
-// tunes contrast for the navy hero vs. the white cards.
-function Sk({ className = "", light = false }: { className?: string; light?: boolean }) {
-  return <span aria-hidden="true" className={`inline-block rounded-md animate-pulse align-middle ${light ? "bg-white/15" : "bg-foreground/10"} ${className}`} />;
+const methodLabels: Record<string, string> = { cash:"نقدي", cheque:"شيك", bank_transfer:"حوالة بنكية", other:"أخرى" };
+const chequeLabels: Record<string, string> = { pending:"قيد التحصيل", deposited:"قيد التحصيل", cleared:"محصّل", bounced:"مرتجع", cancelled:"ملغى" };
+const actionLabels: Record<string,string> = {CREATE:"إضافة",UPDATE:"تحديث",DELETE:"إلغاء / حذف",CANCEL:"إلغاء",RECONCILE:"مطابقة",REVERSE:"عكس",APPROVE:"اعتماد",CLOSE:"إقفال",REOPEN:"إعادة فتح",LOGIN:"دخول",LOGOUT:"خروج"};
+const entityLabels: Record<string,string> = {tenant:"مستأجر",unit:"وحدة",contract:"عقد",receipt_voucher:"سند قبض",payment_voucher:"سند صرف",receipt:"سند قبض",payment:"سند صرف",cheque:"شيك",bank_account:"حساب بنكي",transfer:"تحويل",rent_charge:"استحقاق",charge_adjustment:"تعديل مالي",financial_period:"فترة مالية",document:"مستند",user:"مستخدم",settings:"إعدادات",contract_payment_plan:"خطة دفعات"};
+const destinations: Record<string,[string,string]> = {tenant:["/tenants","tenantId"],unit:["/units","unitId"],contract:["/contracts","contractId"],receipt_voucher:["/receipt-vouchers","voucherId"],receipt:["/receipt-vouchers","voucherId"],payment_voucher:["/payment-vouchers","voucherId"],payment:["/payment-vouchers","voucherId"],cheque:["/cheques","chequeId"],bank_account:["/bank-accounts","bankId"],transfer:["/transfers","transferId"],rent_charge:["/receivables","chargeId"]};
+const activityPath=(type:string,id:number|null|undefined)=>id&&destinations[type]?destinations[type][0]+"?"+destinations[type][1]+"="+id:null;
+const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v);
+const money=(v:unknown)=>finite(v)?formatAmount(v,"ILS"):"—";
+const count=(v:unknown)=>finite(v)?String(v):"—";
+const sum=(a:unknown,b:unknown)=>finite(a)&&finite(b)?Math.round((a+b)*100)/100:undefined;
+const diff=(a:unknown,b:unknown)=>finite(a)&&finite(b)?Math.round((a-b)*100)/100:undefined;
+function Sk(){return <span aria-hidden="true" className="inline-block h-5 w-16 max-w-full animate-pulse rounded bg-current opacity-15"/>;}
+function Metric({label,value,detail,icon:Icon,onClick,dark=false}:{label:string;value:ReactNode;detail?:ReactNode;icon:typeof Wallet;onClick?:()=>void;dark?:boolean}){
+  const content=<><span className={dark?"flex items-center gap-2 text-xs text-white/75":"flex items-center gap-2 text-xs text-muted-foreground"}><Icon size={18} className="shrink-0" aria-hidden="true"/>{label}{onClick&&<ChevronLeft size={14} className="ms-auto shrink-0" aria-hidden="true"/>}</span><span className="block text-xl font-bold leading-snug tabular-nums [overflow-wrap:anywhere]">{value}</span>{detail&&<span className={dark?"block text-xs text-white/70":"block text-xs text-muted-foreground"}>{detail}</span>}</>;
+  return onClick?<button type="button" className="min-w-0 w-full rounded-xl border border-current/10 p-3 text-start space-y-1.5 hover:bg-current/5" onClick={onClick}>{content}</button>:<div className="min-w-0 rounded-xl border border-current/10 p-3 space-y-1.5">{content}</div>;
 }
+function Section({title,icon:Icon,action,children}:{title:string;icon:typeof Wallet;action?:ReactNode;children:ReactNode}){
+  return <Card className="min-w-0"><CardHeader className="flex flex-wrap flex-row items-center justify-between gap-2 space-y-0 border-b p-3"><CardTitle className="flex items-center gap-2 text-sm"><Icon size={18} aria-hidden="true"/>{title}</CardTitle>{action}</CardHeader><CardContent className="p-3">{children}</CardContent></Card>;
+}
+const noticeGroups=[{label:"الكل",value:"all"},{label:"التحصيل",value:"tb"},{label:"الشيكات",value:"cheques"},{label:"العقود",value:"ce"},{label:"الاستحقاقات",value:"charges"}];
+const noticeCategory=(key:string)=>key.startsWith("cq")||key.startsWith("cb")?"cheques":key.startsWith("cm")||key.startsWith("co")?"charges":key.slice(0,2);
 
-export default function Dashboard() {
-  // Every query's failure is tracked, not just its data. A financial figure
-  // that failed to load must never be indistinguishable from one that is still
-  // loading (an endless skeleton) or from a real zero — the whole dashboard
-  // silently showed skeletons for an hour when /dashboard/summary started
-  // returning 500, because `!!summary` cannot tell those three states apart.
-  const { data: summary, isError: summaryFailed, isFetching: summaryFetching, refetch: refetchSummary } = useGetDashboardSummary();
-  const { data: activities, isLoading: isLoadingActivities, isError: activitiesFailed } = useGetDashboardRecentActivity();
-  // Phase 3 — lightweight top-5 endpoint (~1KB) instead of the full ~620KB list.
-  const { data: latestData = [], isLoading: isLoadingReceipts, isError: receiptsFailed, refetch: refetchReceipts } = useGetDashboardLatestReceipts();
-  const { notices, failed: noticesFailed } = useNotices();
-  const [, navigate] = useLocation();
-
-  // Diagnostics marks (no-op unless the diag flag is on). Pure observation —
-  // these read existing state only; they do not alter dashboard behaviour.
-  useEffect(() => { pmark("dash:mounted"); }, []);
-  useEffect(() => { if (summary) pmark("dash:kpis"); }, [summary]);
-  useEffect(() => { if (!isLoadingReceipts) pmark("dash:charts"); }, [isLoadingReceipts]);
-  useEffect(() => { if (!isLoadingActivities) pmark("dash:activity"); }, [isLoadingActivities]);
-  useEffect(() => {
-    if (summary && !isLoadingReceipts && !isLoadingActivities) pmarkInteractive();
-  }, [summary, isLoadingReceipts, isLoadingActivities]);
-
-  // Shell-first: never blank the whole page. `ready` gates only the numbers.
-  const ready = !!summary;
-  const s = (summary ?? {}) as any;
-
-  /**
-   * One figure slot, with the three states kept distinct:
-   *   loaded  → the real value
-   *   failed  → a dash; never a zero, which would read as a true balance
-   *   loading → the skeleton, and only while the request is genuinely in flight
-   */
-  const slot = (value: ReactNode, skeleton: ReactNode): ReactNode =>
-    ready ? value : summaryFailed ? <span className="opacity-40 select-none" title="تعذّر التحميل">—</span> : skeleton;
-  const monthlyNet = Number(s.monthlyReceiptsILS) - Number(s.monthlyPaymentsILS);
-  const totalFlow = Number(s.monthlyReceiptsILS) + Number(s.monthlyPaymentsILS);
-  const netPct = totalFlow > 0 ? Math.max(4, Math.round((Number(s.monthlyReceiptsILS) / totalFlow) * 100)) : 0;
-  const occPct = s.totalUnits > 0 ? Math.round((s.occupiedUnits / s.totalUnits) * 100) : 0;
-  const monthLabel = new Date().toLocaleDateString("ar", { month: "long", year: "numeric" });
-  const latestReceipts = latestData as any[];
-
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />لوحة التحكم</h1>
-        <p className="text-muted-foreground mt-1 text-[12.5px]">خط السيولة أولاً — ثم ما يتطلب انتباهك</p>
-      </div>
-
-      {/* A failed financial request is stated outright. It is never left as a
-          spinning skeleton and never flattened into zeros, because a zero cash
-          balance and an unreachable server mean very different things to
-          whoever is about to act on this screen. */}
-      {summaryFailed && (
-        <div role="alert" className="rounded-[14px] border border-destructive/30 bg-destructive/5 px-4 py-3 flex items-start gap-3">
-          <AlertCircle size={18} className="text-destructive mt-0.5 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-extrabold text-destructive">تعذّر تحميل المؤشرات المالية</div>
-            <div className="text-[11.5px] text-muted-foreground mt-0.5">
-              الأرقام أدناه غير متوفّرة حالياً — وما تراه ليس رصيداً صفرياً. تحقّق من اتصالك، فإن تكرّر الخطأ فالمشكلة في الخادم.
-            </div>
-          </div>
-          <button
-            onClick={() => void refetchSummary()}
-            disabled={summaryFetching}
-            className="shrink-0 inline-flex items-center gap-1.5 rounded-md border border-destructive/30 px-2.5 py-1.5 text-[11.5px] font-bold text-destructive disabled:opacity-50"
-          >
-            <RefreshCw size={13} className={summaryFetching ? "animate-spin" : ""} />
-            {summaryFetching ? "جارٍ المحاولة…" : "إعادة المحاولة"}
-          </button>
-        </div>
-      )}
-
-      {/* ── Liquidity hero (glossy black, mint edge) ── */}
-      <div className="relative overflow-hidden rounded-[14px] rv-bar ring-1 ring-white/5 text-white shadow-lg grid grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_1.1fr] py-[22px] px-2 lg:px-[26px]">
-        <span className="absolute inset-y-0 right-0 w-1 bg-secondary" aria-hidden="true" />
-        <div className="px-4 lg:px-[22px] lg:border-l border-white/12">
-          <div className="text-[10.5px] font-bold text-white/55 mb-1.5">رصيد الصندوق</div>
-          <div className="text-[24px] font-semibold text-secondary ltr-nums text-left">{slot(formatAmount(Number(s.cashBalanceILS), "ILS"), <Sk light className="h-6 w-28" />)}</div>
-          <div className="text-[10.5px] text-white/50 mt-1">الرصيد النقدي المتوفر</div>
-        </div>
-        <div className="px-4 lg:px-[22px] lg:border-l border-white/12">
-          <div className="text-[10.5px] font-bold text-white/55 mb-1.5">الحسابات البنكية</div>
-          <div className="text-[24px] font-semibold ltr-nums text-left">{slot(formatAmount(Number(s.totalBankBalanceILS), "ILS"), <Sk light className="h-6 w-28" />)}</div>
-          <div className="text-[10.5px] text-white/50 mt-1">إجمالي الأرصدة</div>
-        </div>
-        <div className="px-4 lg:px-[22px] lg:border-l border-white/12 mt-4 lg:mt-0">
-          <div className="text-[10.5px] font-bold text-white/55 mb-1.5">إجمالي الشيكات غير المحصّلة / غير المصروفة</div>
-          <div className="text-[24px] font-semibold ltr-nums text-left">{slot(s.pendingChequesTotalILS == null ? "—" : formatAmount(s.pendingChequesTotalILS, "ILS"), <Sk light className="h-6 w-28" />)}</div>
-          <div className="text-[10.5px] text-white/70 mt-1">{slot(<>{s.pendingCheques ?? "—"} شيك قيد التسوية</>, <Sk light className="h-3 w-20" />)}</div>
-          <div className="text-[10.5px] text-white/70 mt-1">{slot(<>واردة: <span className="ltr-nums">{s.pendingIncomingChequesILS == null ? "—" : formatAmount(s.pendingIncomingChequesILS, "ILS")}</span></>, <Sk light className="h-3 w-24" />)}</div>
-          <div className="text-[10.5px] text-white/70 mt-1">{slot(<>صادرة: <span className="ltr-nums">{s.pendingOutgoingChequesILS == null ? "—" : formatAmount(s.pendingOutgoingChequesILS, "ILS")}</span></>, <Sk light className="h-3 w-24" />)}</div>
-        </div>
-        <div className="px-4 lg:px-[22px] mt-4 lg:mt-0">
-          <div className="text-[10.5px] font-bold text-white/55 mb-1.5">صافي حركة الشهر — {monthLabel}</div>
-          <div className="text-[24px] font-semibold text-secondary ltr-nums text-left">{slot(formatAmount(monthlyNet, "ILS"), <Sk light className="h-6 w-28" />)}</div>
-          <div className="mt-2 h-[5px] rounded-[3px] bg-white/15 overflow-hidden flex">
-            <div className="bg-secondary rounded-[3px]" style={{ width: ready ? `${netPct}%` : "0%" }} />
-          </div>
-          <div className="text-[10.5px] text-white/50 mt-1.5">
-            {slot(
-              <>مقبوضات <span className="ltr-nums">{formatAmount(Number(s.monthlyReceiptsILS), "ILS")}</span> · مصروفات <span className="ltr-nums">{formatAmount(Number(s.monthlyPaymentsILS), "ILS")}</span></>,
-              <Sk light className="h-3 w-40" />)}
-          </div>
-        </div>
-      </div>
-
-      {/* ── Body: main column + attention rail ── */}
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-5 items-start">
-        <div className="space-y-5 min-w-0">
-          {/* KPI row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Receivables. What tenants owe is the number this screen exists
-                to answer, and it was the one figure missing: the dashboard
-                reported cash, banks, cheques and the month's collections, so a
-                building owed 161,000 looked settled. Sourced from the aging
-                report, the same as the arrears page it links to. */}
-            <Card>
-              <CardContent className="pt-3.5 pb-3.5 px-4">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><Wallet size={14} />المستحقات على المستأجرين</div>
-                <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(formatAmount(Number(s.totalReceivableILS ?? 0), "ILS"), <Sk className="h-6 w-24" />)}</div>
-                <div className="text-[11px] text-muted-foreground mt-2">
-                  {slot(
-                    <>
-                      <span className={`font-medium ltr-nums ${Number(s.overdueReceivableILS ?? 0) > 0.005 ? "text-rose-600" : "text-emerald-600"}`}>
-                        {formatAmount(Number(s.overdueReceivableILS ?? 0), "ILS")}
-                      </span> متأخرة
-                      {Number(s.unaccruedRentILS ?? 0) > 0.005 && (
-                        <> · <span className="text-amber-600 font-medium ltr-nums">{formatAmount(Number(s.unaccruedRentILS), "ILS")}</span> بلا استحقاقات</>
-                      )}
-                      {/* Over-accrual is inside the headline figure above and
-                          inflates it, so it is shown in the same place rather
-                          than left to be discovered on a tenant's statement. */}
-                      {Number((s as any).overAccruedRentILS ?? 0) > 0.005 && (
-                        <> · <span className="text-rose-600 font-medium ltr-nums">{formatAmount(Number((s as any).overAccruedRentILS), "ILS")}</span> تحميل زائد</>
-                      )}
-                    </>,
-                    <Sk className="h-3 w-32" />)}
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-3.5 pb-3.5 px-4">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><Building2 size={14} />الإشغال</div>
-                <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(<>{s.occupiedUnits} / {s.totalUnits}</>, <Sk className="h-6 w-20" />)}</div>
-                <div className="mt-2.5 h-1.5 rounded-[3px] bg-muted overflow-hidden">
-                  <div className="h-full bg-primary rounded-[3px]" style={{ width: ready ? `${occPct}%` : "0%" }} />
-                </div>
-                <div className="text-[11px] text-muted-foreground mt-2">
-                  {slot(
-                    <><span className="text-emerald-600 font-medium ltr-nums">{s.vacantUnits}</span> وحدات شاغرة · <span className="ltr-nums">{occPct}٪</span> إشغال</>,
-                    <Sk className="h-3 w-32" />)}
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-3.5 pb-3.5 px-4">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><Users size={14} />المستأجرين</div>
-                <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(s.totalTenants, <Sk className="h-6 w-12" />)}</div>
-                <div className="text-[11px] text-muted-foreground mt-2">إجمالي المستأجرين</div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-3.5 pb-3.5 px-4">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground mb-2"><FileText size={14} />إجمالي قيمة العقود النشطة</div>
-                <div className="text-[23px] font-semibold ltr-nums text-left tracking-tight">{slot(s.activeContractTotalILS == null ? "—" : formatAmount(s.activeContractTotalILS, "ILS"), <Sk className="h-6 w-24" />)}</div>
-                <div className="text-[11px] text-muted-foreground mt-2">القيمة الأصلية لكامل المدة — دون خصم المدفوعات</div>
-                {s.activeContractNetTotalILS!=null && <div className="text-xs mt-2 font-medium">الصافي بعد التعديلات: {formatAmount(s.activeContractNetTotalILS,"ILS")}</div>}
-                <div className="text-[11px] text-muted-foreground mt-1">
-                  {slot(
-                    <><span className="font-medium ltr-nums">{s.activeContracts ?? "—"}</span> عقد نشط · <span className="text-amber-600 font-medium ltr-nums">{s.expiringContractsSoon || 0}</span> تنتهي خلال 30 يوماً</>,
-                    <Sk className="h-3 w-28" />)}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Month flow */}
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b py-3.5 px-5">
-              <CardTitle className="text-[13.5px] font-extrabold">حركة الشهر الحالي</CardTitle>
-              <span className="text-[11px] text-muted-foreground">{monthLabel}</span>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="grid grid-cols-3 text-center py-3.5 px-5">
-                <div className="border-l px-2">
-                  <div className="text-[10.5px] text-muted-foreground font-bold mb-1">المقبوضات</div>
-                  <div className="text-base font-semibold text-emerald-600 ltr-nums">{slot(formatAmount(Number(s.monthlyReceiptsILS), "ILS"), <Sk className="h-4 w-20" />)}</div>
-                </div>
-                <div className="border-l px-2">
-                  <div className="text-[10.5px] text-muted-foreground font-bold mb-1">المصروفات</div>
-                  <div className="text-base font-semibold text-rose-600 ltr-nums">{slot(formatAmount(Number(s.monthlyPaymentsILS), "ILS"), <Sk className="h-4 w-20" />)}</div>
-                </div>
-                <div className="px-2">
-                  <div className="text-[10.5px] text-muted-foreground font-bold mb-1">صافي الحركة</div>
-                  <div className="text-base font-semibold ltr-nums">{slot(formatAmount(monthlyNet, "ILS"), <Sk className="h-4 w-20" />)}</div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Latest receipt vouchers */}
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b py-3.5 px-5">
-              <CardTitle className="text-[13.5px] font-extrabold">آخر سندات القبض</CardTitle>
-              <span className="text-[11px] text-muted-foreground">أحدث 5 سندات</span>
-            </CardHeader>
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="rv-center">رقم السند</TableHead>
-                    <TableHead className="rv-center">التاريخ</TableHead>
-                    <TableHead>الدافع</TableHead>
-                    <TableHead className="rv-money">المبلغ</TableHead>
-                    <TableHead className="rv-center">طريقة الدفع</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isLoadingReceipts ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <TableRow key={`sk-${i}`}>
-                        <TableCell><Sk className="h-4 w-24" /></TableCell>
-                        <TableCell><Sk className="h-4 w-20" /></TableCell>
-                        <TableCell><Sk className="h-4 w-28" /></TableCell>
-                        <TableCell className="rv-money"><Sk className="h-4 w-16" /></TableCell>
-                        <TableCell><Sk className="h-4 w-14" /></TableCell>
-                      </TableRow>
-                    ))
-                  ) : receiptsFailed ? (
-                    // "The request failed" and "there are no receipts" are
-                    // different facts; collapsing both into an empty table hid
-                    // a 500 behind a plausible-looking empty state.
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center py-8">
-                        <div className="text-[12.5px] font-bold text-destructive">تعذّر تحميل سندات القبض</div>
-                        <button onClick={() => void refetchReceipts()} className="mt-1.5 text-[11.5px] font-bold text-destructive underline">
-                          إعادة المحاولة
-                        </button>
-                      </TableCell>
-                    </TableRow>
-                  ) : latestReceipts.length === 0 ? (
-                    <TableRow><TableCell colSpan={5} className="text-center py-8 text-muted-foreground">لا توجد سندات</TableCell></TableRow>
-                  ) : latestReceipts.map((v: any) => (
-                    <TableRow key={v.id} className="cursor-pointer" onClick={() => navigate("/receipt-vouchers?voucherId="+v.id)}>
-                      <TableCell className="font-mono text-sm ltr-nums"><button className="text-primary hover:underline" onClick={e=>{e.stopPropagation();navigate("/receipt-vouchers?voucherId="+v.id);}}>{v.voucherNumber}</button></TableCell>
-                      <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
-                      <TableCell>{v.payerName}</TableCell>
-                      <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(Number(v.amountILS), "ILS")}</span></TableCell>
-                      <TableCell className="rv-center">
-                        <div className="flex flex-wrap items-center justify-center gap-1">
-                          <Badge variant="outline">{methodLabels[v.paymentMethod] ?? v.paymentMethod}</Badge>
-                          {v.chequeStatus != null && (
-                            <Badge variant={chequeStatusColors[v.chequeStatus] ?? "outline"}>{chequeStatusLabels[v.chequeStatus] ?? v.chequeStatus}</Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Attention rail */}
-        <div className="space-y-5">
-          <Card>
-            <CardHeader className="border-b py-3.5 px-5">
-              <CardTitle className="text-[12px] font-extrabold flex items-center gap-2"><Activity size={14} />أحدث الحركات</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              {isLoadingActivities ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <div key={`ska-${i}`} className="flex gap-2.5 px-4 py-2.5 border-b last:border-b-0">
-                    <span className="w-[7px] h-[7px] rounded-full mt-1.5 shrink-0 bg-foreground/10 animate-pulse" />
-                    <span className="min-w-0 flex-1 space-y-1.5"><Sk className="h-3 w-full max-w-[180px]" /><Sk className="h-2.5 w-24" /></span>
-                  </div>
-                ))
-              ) : activitiesFailed ? (
-                <div className="p-6 text-center text-sm font-bold text-destructive">تعذّر تحميل الحركات</div>
-              ) : ((activities as any[]) ?? []).length === 0 ? (
-                <div className="p-6 text-center text-sm text-muted-foreground">لا توجد حركات</div>
-              ) : ((activities as any[]) ?? []).slice(0, 8).map((a: any) => (
-                <div key={a.id} className="flex gap-2.5 px-4 py-2.5 border-b last:border-b-0">
-                  <span className={`w-[7px] h-[7px] rounded-full mt-1.5 shrink-0 ${a.type === "CREATE" ? "bg-emerald-600" : a.type === "DELETE" ? "bg-rose-600" : "bg-primary"}`} />
-                  <span className="min-w-0">
-                    <span className="block text-[12px] font-semibold truncate">{a.description}</span>
-                    <span className="block text-[10.5px] text-muted-foreground ltr-nums" style={{ direction: "ltr", textAlign: "right" }}>
-                      {a.type} · {formatDate(a.createdAt)}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="border-b py-3.5 px-5">
-              <CardTitle className="text-[12px] font-extrabold flex items-center gap-2">
-                <AlertTriangle size={14} className="text-amber-600" />
-                يتطلب انتباهك
-                <span className="ltr-nums bg-secondary text-primary text-[10px] font-extrabold min-w-[18px] h-[18px] rounded-full flex items-center justify-center px-1.5">
-                  {noticesFailed ? "—" : notices.length > 99 ? "99+" : notices.length}
-                </span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0 max-h-[340px] overflow-y-auto">
-              {noticesFailed ? (
-                <div className="p-6 text-center text-sm font-bold text-destructive">تعذّر تحميل التنبيهات</div>
-              ) : notices.length === 0 ? (
-                <div className="p-6 text-center text-sm text-muted-foreground">لا توجد تنبيهات</div>
-              ) : notices.slice(0, 30).map(n => (
-                <button
-                  key={n.key}
-                  onClick={() => navigate(n.path)}
-                  className="w-full flex gap-2.5 px-4 py-3 border-b last:border-b-0 text-start"
-                >
-                  <span className={`w-[3px] self-stretch rounded-[2px] shrink-0 ${n.tone === "danger" ? "bg-destructive" : "bg-secondary"}`} />
-                  <span className="min-w-0">
-                    <span className="block text-[12px] font-bold truncate">{n.text}</span>
-                    {n.detail && <span className="block text-[10.5px] text-muted-foreground truncate ltr-nums">{n.detail}</span>}
-                  </span>
-                </button>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+export default function Dashboard(){
+  const {data:s,isError:summaryFailed,isFetching:summaryFetching,refetch:refetchSummary,dataUpdatedAt}=useGetDashboardSummary();
+  const {data:activities,isLoading:isLoadingActivities,isError:activitiesFailed,refetch:refetchActivities}=useGetDashboardRecentActivity();
+  const {data:latestData=[],isLoading:isLoadingReceipts,isError:receiptsFailed,refetch:refetchReceipts}=useGetDashboardLatestReceipts();
+  const {notices,failed:noticesFailed,loading:noticesLoading,refresh:refreshNotices}=useNotices();
+  const [agingOpen,setAgingOpen]=useState(false);
+  const aging=useGetAgingReport(undefined,{query:{queryKey:getGetAgingReportQueryKey(),enabled:agingOpen}});
+  const [noticeGroup,setNoticeGroup]=useState("all"),[activityGroup,setActivityGroup]=useState("all");
+  const [,navigate]=useLocation();
+  const {canWrite}=usePermissions();
+  useEffect(()=>{pmark("dash:mounted");},[]);
+  useEffect(()=>{if(s)pmark("dash:kpis");},[s]);
+  useEffect(()=>{if(!isLoadingReceipts)pmark("dash:charts");},[isLoadingReceipts]);
+  useEffect(()=>{if(!isLoadingActivities)pmark("dash:activity");},[isLoadingActivities]);
+  useEffect(()=>{if(s&&!isLoadingReceipts&&!isLoadingActivities)pmarkInteractive();},[s,isLoadingReceipts,isLoadingActivities]);
+  const ready=!!s&&!summaryFailed;
+  const slot=(v:ReactNode)=>ready?v:summaryFailed?"—":<Sk/>;
+  const liquid=sum(s?.cashBalanceILS,s?.totalBankBalanceILS);
+  const chequeNet=diff(s?.pendingIncomingChequesILS,s?.pendingOutgoingChequesILS);
+  const expected=sum(liquid,chequeNet);
+  const currentNet=s?.ledgerFlowAvailable?diff(s.monthlyReceiptsILS,s.monthlyPaymentsILS):undefined;
+  const previousNet=diff(s?.previousMonthReceiptsILS,s?.previousMonthPaymentsILS);
+  const occupied=finite(s?.totalUnits)&&s.totalUnits>0&&finite(s.occupiedUnits)?Math.round(s.occupiedUnits/s.totalUnits*100):undefined;
+  const collectionRate=finite(s?.dueRentILS)&&s.dueRentILS>0&&finite(s.allocatedDueRentILS)?Math.round(s.allocatedDueRentILS/s.dueRentILS*1000)/10:undefined;
+  const asOf=s?.asOf;
+  const currentMonth=asOf?asOf.slice(0,7):"الشهر الحالي";
+  const noticesShown=notices.filter(n=>noticeGroup==="all"||noticeCategory(n.key)===noticeGroup).sort((a,b)=>Number(b.tone==="danger")-Number(a.tone==="danger"));
+  const activityRows=(activities??[]).filter(a=>activityGroup==="all"||(activityGroup==="receipt"?["receipt","receipt_voucher"].includes(a.entityType??""):activityGroup==="payment"?["payment","payment_voucher"].includes(a.entityType??""):a.entityType===activityGroup)).slice(0,8);
+  const rows:(string|number|null)[][]=[
+    ["السيولة الفعلية",liquid??null],["الصندوق",s?.cashBalanceILS??null],["البنوك",s?.totalBankBalanceILS??null],["الشيكات الواردة المعلقة",s?.pendingIncomingChequesILS??null],["الشيكات الصادرة المعلقة",s?.pendingOutgoingChequesILS??null],["السيولة المتوقعة (غير مضمونة)",expected??null],
+    ["إجمالي الذمم المسجلة",s?.totalReceivableILS??null],["المتأخرات",s?.overdueReceivableILS??null],["غير المتأخرة",s?.currentReceivableILS??null],["استحقاقات الإيجار خلال 7 أيام",s?.dueNext7ILS??null],["استحقاقات الإيجار خلال 30 يوماً",s?.dueNext30ILS??null],["صافي الإيجارات المولدة المستحقة حتى اليوم",s?.dueRentILS??null],["المقبوضات المخصصة لهذه الإيجارات",s?.allocatedDueRentILS??null],["مبالغ بلا استحقاقات",s?.unaccruedRentILS??null],["تحميل زائد",s?.overAccruedRentILS??null],
+    ["مقبوضات الشهر حسب الترحيل",s?.ledgerFlowAvailable?s.monthlyReceiptsILS:null],["مدفوعات الشهر حسب الترحيل",s?.ledgerFlowAvailable?s.monthlyPaymentsILS:null],["صافي حركة الشهر",currentNet??null],["مقبوضات الشهر السابق",s?.previousMonthReceiptsILS??null],["مدفوعات الشهر السابق",s?.previousMonthPaymentsILS??null],["صافي الشهر السابق",previousNet??null],["قيمة العقود الأصلية",s?.activeContractTotalILS??null],["صافي العقود بعد التعديلات",s?.activeContractNetTotalILS??null],
+  ];
+  return <div className="space-y-4" data-testid="numeric-dashboard">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div><h1 className="text-2xl font-extrabold tracking-tight"><LayoutDashboard size={24} aria-hidden="true"/>لوحة التحكم</h1><p className="mt-1 text-xs text-muted-foreground">السيولة، التحصيل، والمتابعة اليومية</p>{ready&&dataUpdatedAt>0&&<p className="mt-1 text-xs text-muted-foreground">آخر تحديث: <span className="ltr-nums">{new Date(dataUpdatedAt).toLocaleString("en-GB")}</span></p>}</div>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={summaryFetching} onClick={()=>{void refetchSummary();void refetchActivities();void refetchReceipts();void refreshNotices();if(agingOpen)void aging.refetch();}}><RefreshCw size={16} className={summaryFetching?"animate-spin":""}/>تحديث</Button>{ready&&!summaryFetching&&<TableReportOutput title="الملخص الإداري للعمارة" filename="riviera-management-summary" context={"تاريخ المؤشرات: "+(asOf??"غير متوفر")} headers={["المؤشر","المبلغ بالشيكل"]} rows={rows} note="السيولة المتوقعة تقدير مشروط بتحصيل وصرف الشيكات. الحركة الشهرية وفق تاريخ القيد، لا تاريخ التحصيل المصرفي المستقل."/>}</div>
     </div>
-  );
+    {summaryFailed&&<div role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 p-3 text-sm text-destructive"><AlertCircle size={18} className="shrink-0"/>تعذّر تحميل المؤشرات المالية؛ القيم غير متوفرة وليست صفراً.</div>}
+    <div className="rv-bar rounded-xl text-white p-4 space-y-3">
+      <div><div className="text-xs text-white/75">إجمالي السيولة الفعلية — الصندوق والبنوك فقط</div><div data-testid="dash-liquidity" className="text-2xl font-extrabold text-secondary mt-1">{slot(<span className="ltr-nums">{money(liquid)}</span>)}</div></div>
+      <div className="grid grid-cols-2 gap-2"><Metric dark label="الصندوق النقدي" value={slot(<span className="ltr-nums">{money(s?.cashBalanceILS)}</span>)} icon={Wallet} onClick={()=>navigate("/cash-fund")}/><Metric dark label="الحسابات البنكية" value={slot(<span className="ltr-nums">{money(s?.totalBankBalanceILS)}</span>)} icon={Landmark} onClick={()=>navigate("/bank-accounts")}/></div>
+    </div>
+    <div className="grid grid-cols-1 min-[360px]:grid-cols-2 xl:grid-cols-4 gap-2">
+      <Metric label="إجمالي الذمم المسجلة" value={slot(<span className="ltr-nums">{money(s?.totalReceivableILS)}</span>)} detail={slot(<span>متأخرة: <span className="ltr-nums text-destructive">{money(s?.overdueReceivableILS)}</span></span>)} icon={Wallet} onClick={()=>navigate("/arrears")}/>
+      <Metric label="الشيكات الواردة المعلقة" value={slot(<span className="ltr-nums">{money(s?.pendingIncomingChequesILS)}</span>)} detail="ليست سيولة متاحة" icon={CreditCard} onClick={()=>navigate("/cheques")}/>
+      <Metric label="إشغال العمارة" value={slot(occupied===undefined?"—":occupied+"%")} detail={slot(<>{count(s?.occupiedUnits)} مؤجرة · {count(s?.vacantUnits)} شاغرة</>)} icon={Building2} onClick={()=>navigate("/units")}/>
+      <Metric label="العقود النشطة" value={slot(count(s?.activeContracts))} detail={slot(<>{count(s?.expiringContractsSoon)} تنتهي خلال 30 يوماً</>)} icon={FileText} onClick={()=>navigate("/contracts")}/>
+    </div>
+    {canWrite&&<Section title="الإجراءات السريعة" icon={FilePlus}><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{[{label:"سند قبض جديد",path:"/receipt-vouchers",icon:Receipt},{label:"سند صرف جديد",path:"/payment-vouchers",icon:CreditCard},{label:"عقد جديد",path:"/contracts",icon:FilePlus},{label:"مستأجر جديد",path:"/tenants",icon:UserRoundPlus}].map(a=><PermissionButton key={a.path} variant="outline" className="h-auto min-h-10 py-2 whitespace-normal" onClick={()=>requestOpenNew(a.path,navigate)}><a.icon size={16}/>{a.label}</PermissionButton>)}</div></Section>}
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
+      <Section title="مركز المتابعة" icon={AlertTriangle} action={<span className="text-xs text-muted-foreground">{noticesFailed||noticesLoading?"—":notices.length+" تنبيه"}</span>}>
+        <div className="flex flex-wrap gap-1 mb-2">{noticeGroups.map(g=><Button key={g.value} variant={noticeGroup===g.value?"default":"outline"} size="sm" aria-pressed={noticeGroup===g.value} onClick={()=>setNoticeGroup(g.value)}>{g.label}</Button>)}</div>
+        {noticesFailed?<p role="alert" className="text-sm text-destructive">تعذّر تحميل التنبيهات</p>:noticesLoading?<p className="text-sm text-muted-foreground">جارٍ التحميل…</p>:noticesShown.length===0?<p className="text-sm text-muted-foreground">لا توجد تنبيهات في هذا التصنيف</p>:<div className="max-h-72 overflow-y-auto divide-y">{noticesShown.map(n=><button type="button" key={n.key} className="w-full flex items-start gap-2 p-2 text-start hover:bg-muted/50" onClick={()=>navigate(n.path)}><n.icon size={16} className={n.tone==="danger"?"text-destructive shrink-0":"text-amber-600 shrink-0"}/><span className="min-w-0 flex-1"><span className="block text-sm font-medium break-words">{n.text}</span>{n.detail&&<span className="block text-xs text-muted-foreground break-words">{n.detail}</span>}</span><ChevronLeft size={16} className="shrink-0"/></button>)}</div>}
+        {ready&&finite(s?.expiredActiveContracts)&&s.expiredActiveContracts>0&&<Button variant="ghost" className="mt-2 h-auto whitespace-normal text-destructive" onClick={()=>navigate("/contracts")}>{s.expiredActiveContracts} عقد نشط تجاوز تاريخ الانتهاء</Button>}
+      </Section>
+      <Section title="الشيكات والسيولة المتوقعة" icon={CreditCard} action={<Button size="sm" variant="ghost" onClick={()=>navigate("/cheques")}>الشيكات <ChevronLeft size={16}/></Button>}>
+        <dl className="space-y-2 text-sm">{[["واردة غير محصلة",s?.pendingIncomingChequesILS],["صادرة غير مصروفة",s?.pendingOutgoingChequesILS],["صافي الشيكات المعلقة",chequeNet],["السيولة المتوقعة",expected]].map(([label,value])=><div key={String(label)} className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 last:border-0"><dt>{label}</dt><dd className="font-semibold ltr-nums">{slot(money(value))}</dd></div>)}</dl><p className="text-xs text-muted-foreground mt-2">تقدير مشروط، وليس رصيداً متاحاً للصرف. لا يشمل التزامات أخرى.</p>
+      </Section>
+      <Section title="الحركة المالية حسب تاريخ الترحيل" icon={Activity} action={<Button size="sm" variant="ghost" onClick={()=>navigate("/ledger-audit")}>دفتر الأستاذ <ChevronLeft size={16}/></Button>}>
+        <Table><TableHeader><TableRow><TableHead>المؤشر</TableHead><TableHead className="rv-money">{currentMonth} حتى اليوم</TableHead><TableHead className="rv-money">الشهر السابق كاملاً</TableHead></TableRow></TableHeader><TableBody>{[["المقبوضات",s?.ledgerFlowAvailable?s.monthlyReceiptsILS:undefined,s?.previousMonthReceiptsILS],["المدفوعات",s?.ledgerFlowAvailable?s.monthlyPaymentsILS:undefined,s?.previousMonthPaymentsILS],["صافي الحركة",currentNet,previousNet]].map(([label,a,b])=><TableRow key={String(label)}><TableCell className="font-medium">{label}</TableCell><TableCell className="rv-money"><span className="ltr-nums">{slot(money(a))}</span></TableCell><TableCell className="rv-money"><span className="ltr-nums">{slot(money(b))}</span></TableCell></TableRow>)}</TableBody></Table><p className="mt-2 text-xs text-muted-foreground">صافي القيود على الصندوق والبنوك؛ لا يشمل التحويلات الداخلية. تاريخ قيد الشيك هو تاريخ الاستحقاق وفق السياسة الحالية.</p>
+      </Section>
+      <Section title="التحصيل والاستحقاقات" icon={CalendarClock} action={<Button size="sm" variant="ghost" onClick={()=>navigate("/receivables")}>الاستحقاقات <ChevronLeft size={16}/></Button>}>
+        <dl className="space-y-2 text-sm">{[["متأخرات مسجلة",s?.overdueReceivableILS],["ذمم غير متأخرة (تشمل المستقبل)",s?.currentReceivableILS],["إيجارات غير مسددة تستحق خلال 7 أيام",s?.dueNext7ILS],["إيجارات غير مسددة تستحق خلال 30 يوماً",s?.dueNext30ILS],["بلا استحقاقات مولدة",s?.unaccruedRentILS],["تحميل زائد",s?.overAccruedRentILS]].map(([label,value])=><div key={String(label)} className="flex flex-wrap justify-between gap-2 border-b pb-2 last:border-0"><dt>{label}</dt><dd className="font-semibold ltr-nums">{slot(money(value))}</dd></div>)}</dl><div className="mt-2 border-t pt-2 text-sm"><span className="font-semibold">نسبة سداد الإيجارات المولدة المستحقة: {slot(collectionRate===undefined?"—":collectionRate+"%")}</span><p className="text-xs text-muted-foreground">المقبوضات المخصصة ÷ صافي الاستحقاقات الإيجارية حتى اليوم بعد التعديلات؛ تستثني الفترات غير المولدة.</p></div><p className="text-xs text-muted-foreground mt-2">الفترتان 7 و30 يوماً متداخلتان؛ ليستا توقعاً مضموناً للتحصيل ولا تجمعان معاً.</p>
+        <Button variant="outline" size="sm" className="mt-3" aria-expanded={agingOpen} onClick={()=>setAgingOpen(x=>!x)}>{agingOpen?"إخفاء أعمار الذمم":"عرض أعمار الذمم"}</Button>
+        {agingOpen&&(aging.isError?<p role="alert" className="text-sm text-destructive mt-2">تعذّر تحميل أعمار الذمم <Button variant="ghost" size="sm" onClick={()=>void aging.refetch()}>إعادة المحاولة</Button></p>:aging.isLoading?<p className="text-xs mt-2">جارٍ التحميل…</p>:<dl className="mt-2 space-y-1 text-sm">{[["1–30 يوماً",aging.data?.totals?.d1_30],["31–60 يوماً",aging.data?.totals?.d31_60],["61–90 يوماً",aging.data?.totals?.d61_90],["أكثر من 90 يوماً",aging.data?.totals?.d90_plus]].map(([label,value])=><div key={String(label)} className="flex justify-between gap-2"><dt>{label}</dt><dd className="ltr-nums">{money(value)}</dd></div>)}</dl>)}
+      </Section>
+      <Section title="العقار والعقود" icon={Building2}>
+        <div className="grid grid-cols-2 gap-2"><Metric label="الوحدات" value={slot(count(s?.totalUnits))} detail={slot(<>{count(s?.occupiedUnits)} مؤجرة · {count(s?.vacantUnits)} شاغرة</>)} icon={Building2} onClick={()=>navigate("/units")}/><Metric label="المستأجرون" value={slot(count(s?.totalTenants))} icon={Users} onClick={()=>navigate("/tenants")}/></div>
+        <dl className="mt-3 text-sm space-y-2">{[["تنتهي خلال 30 يوماً",s?.expiringContractsSoon],["تنتهي خلال 31–60 يوماً",diff(s?.expiringContractsNext60,s?.expiringContractsSoon)],["تجاوزت تاريخ الانتهاء",s?.expiredActiveContracts]].map(([label,value])=><div key={String(label)} className="flex justify-between gap-2"><dt>{label}</dt><dd>{slot(count(value))}</dd></div>)}</dl>
+        <dl className="mt-3 pt-2 border-t space-y-2 text-sm"><div className="flex flex-wrap justify-between gap-2"><dt>القيمة الأصلية للعقود النشطة</dt><dd className="ltr-nums font-semibold">{slot(money(s?.activeContractTotalILS))}</dd></div><div className="flex flex-wrap justify-between gap-2"><dt>الصافي بعد التعديلات</dt><dd className="ltr-nums font-semibold">{slot(money(s?.activeContractNetTotalILS))}</dd></div></dl><p className="mt-2 text-xs text-muted-foreground">قيمة كامل مدة العقود، وليست إيراداً محققاً أو رصيداً مستحقاً.</p>
+      </Section>
+      <Section title="أحدث الحركات الإدارية" icon={Activity}>
+        <div className="flex flex-wrap gap-1 mb-2">{[{v:"all",l:"الكل"},{v:"receipt",l:"قبض"},{v:"payment",l:"صرف"},{v:"cheque",l:"شيكات"}].map(t=><Button key={t.v} variant={activityGroup===t.v?"default":"outline"} size="sm" aria-pressed={activityGroup===t.v} onClick={()=>setActivityGroup(t.v)}>{t.l}</Button>)}</div>
+        {activitiesFailed?<p role="alert" className="text-destructive text-sm">تعذّر تحميل الحركات <Button variant="ghost" size="sm" onClick={()=>void refetchActivities()}>إعادة المحاولة</Button></p>:isLoadingActivities?<p className="text-xs">جارٍ التحميل…</p>:activityRows.length===0?<p className="text-xs text-muted-foreground">لا توجد حركات ضمن أحدث السجلات</p>:<div className="divide-y">{activityRows.map(a=>{const type=a.entityType??"",path=activityPath(type,a.entityId);const label=(actionLabels[a.type]??"إجراء")+" — "+(entityLabels[type]??"سجل")+(a.entityId?" #"+a.entityId:"");return <div key={a.id} className="flex items-center justify-between gap-2 py-2 text-sm"><span className="min-w-0">{path?<button className="text-primary text-start hover:underline" onClick={()=>navigate(path)}>{label}</button>:label}</span><span className="text-xs text-muted-foreground ltr-nums">{formatDate(a.createdAt)}</span></div>;})}</div>}
+        <Button variant="ghost" size="sm" onClick={()=>navigate("/audit-log")}>سجل التدقيق <ChevronLeft size={16}/></Button>
+      </Section>
+    </div>
+    <Section title="آخر سندات القبض" icon={Receipt} action={<Button variant="ghost" size="sm" onClick={()=>navigate("/receipt-vouchers")}>جميع السندات <ChevronLeft size={16}/></Button>}>
+      <Table><TableHeader><TableRow><TableHead className="rv-center">رقم السند</TableHead><TableHead className="rv-center">التاريخ</TableHead><TableHead>الدافع</TableHead><TableHead className="rv-money">المبلغ</TableHead><TableHead className="rv-center">طريقة الدفع</TableHead></TableRow></TableHeader><TableBody>{isLoadingReceipts?<TableRow><TableCell colSpan={5} className="text-center">جارٍ التحميل…</TableCell></TableRow>:receiptsFailed?<TableRow><TableCell colSpan={5} className="text-center text-destructive">تعذّر تحميل سندات القبض <Button variant="ghost" size="sm" onClick={()=>void refetchReceipts()}>إعادة المحاولة</Button></TableCell></TableRow>:latestData.length===0?<TableRow><TableCell colSpan={5} className="text-center">لا توجد سندات</TableCell></TableRow>:latestData.map(v=><TableRow key={v.id}><TableCell className="rv-center"><button className="text-primary ltr-nums hover:underline" onClick={()=>navigate("/receipt-vouchers?voucherId="+v.id)}>{v.voucherNumber}</button></TableCell><TableCell className="ltr-nums">{formatDate(v.date)}</TableCell><TableCell>{v.payerName}</TableCell><TableCell className="rv-money"><span className="ltr-nums">{money(v.amountILS)}</span></TableCell><TableCell className="rv-center"><div className="flex flex-wrap justify-center gap-1"><Badge variant="outline">{methodLabels[v.paymentMethod]??"أخرى"}</Badge>{v.chequeStatus&&<Badge variant={v.chequeStatus==="bounced"?"destructive":"secondary"}>{chequeLabels[v.chequeStatus]??"—"}</Badge>}</div></TableCell></TableRow>)}</TableBody></Table>
+    </Section>
+  </div>;
 }

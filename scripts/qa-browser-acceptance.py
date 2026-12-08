@@ -720,6 +720,77 @@ def exercise_contextual_reports(page, tenant):
     assert api(page,"GET","/account-statements?tenantId="+str(tenant_id))==before
     print("PASS UX-05: exact adjustment/charge navigation, date validation, scoped filters, XLSX opening/closing parity, notices and search-to-profile")
 
+
+def exercise_numeric_dashboard(page):
+    from datetime import date, timedelta
+    before=api(page,"GET","/dashboard/summary")
+    today=date.fromisoformat(before["asOf"])
+    first=today.replace(day=1)
+    prev=(first-timedelta(days=1)).replace(day=1)
+    accounts=api(page,"GET","/ledger/accounts")
+    money_ids={a["id"] for a in accounts if a["kind"] in ("cash","bank")}
+    # Real journal rows, independently recomputed using original direction for reversals.
+    moves=api(page,"GET",f"/reports/audit-trail?from={prev}&to={today}&limit=1000")
+    by_id={m["id"]:m for m in moves}
+    def flow(current):
+        received=paid=0
+        for m in moves:
+            if m["accountId"] not in money_ids or m["status"]!="posted" or (m["txnDate"]>=str(first))!=current: continue
+            if m["sourceType"] not in ("receipt","payment","cheque"): continue
+            sign=1 if m["direction"]=="credit" else -1
+            original=by_id.get(m["reversesId"],m)
+            if m["sourceType"]=="receipt" or (m["sourceType"]=="cheque" and original["direction"]=="credit"):
+                received+=sign*m["amountILS"]
+            else:
+                paid-=sign*m["amountILS"]
+        return round(received,2),round(paid,2)
+    assert (before["monthlyReceiptsILS"],before["monthlyPaymentsILS"])==flow(True)
+    assert (before["previousMonthReceiptsILS"],before["previousMonthPaymentsILS"])==flow(False)
+    # Add a genuine current-period payment in isolated test DB; cancellation must
+    # subtract the payment, never inflate receipts. This does not touch production.
+    v=api(page,"POST","/payment-vouchers",{"date":str(today),"beneficiaryName":"QA DASH","category":"صيانة","amount":17,"currency":"ILS","exchangeRate":1,"amountILS":17,"paymentMethod":"cash"},201)
+    posted=api(page,"GET","/dashboard/summary")
+    assert posted["monthlyPaymentsILS"]==round(before["monthlyPaymentsILS"]+17,2)
+    assert posted["monthlyReceiptsILS"]==before["monthlyReceiptsILS"]
+    api(page,"DELETE","/payment-vouchers/"+str(v["id"]),status=204)
+    after=api(page,"GET","/dashboard/summary")
+    for k in ("cashBalanceILS","totalBankBalanceILS","monthlyReceiptsILS","monthlyPaymentsILS"):
+        assert after[k]==before[k],k
+    aging=api(page,"GET","/reports/aging")
+    assert after["totalReceivableILS"]==aging["totals"]["total"]
+    assert after["currentReceivableILS"]==aging["totals"]["current"]
+    charges=api(page,"GET","/rent-charges")
+    def remaining(days):
+        return round(sum(c["amountILS"]-c["allocatedILS"] for c in charges if c["kind"]=="rent" and c["status"]!="cancelled" and str(today)<c["dueDate"]<=str(today+timedelta(days=days))),2)
+    assert after["dueNext7ILS"]==remaining(7)
+    assert after["dueNext30ILS"]==remaining(30)
+    page.goto(FRONT+"/dashboard")
+    root=page.get_by_test_id("numeric-dashboard")
+    expect(root).to_be_visible()
+    expect(page.get_by_test_id("dash-liquidity")).to_contain_text(f'{after["cashBalanceILS"]+after["totalBankBalanceILS"]:,.2f}')
+    expect(root.locator("canvas,[role=progressbar],svg.recharts-surface")).to_have_count(0)
+    root.get_by_role("button",name="عرض أعمار الذمم",exact=True).click()
+    expect(root.get_by_text("1–30 يوماً",exact=True)).to_be_visible()
+    root.locator("[data-print-export]").click()
+    with page.expect_download() as download:
+        page.get_by_role("menuitem",name="Excel (.xlsx)",exact=True).click()
+    with tempfile.TemporaryDirectory() as folder:
+        path=Path(folder)/"dashboard.xlsx"
+        download.value.save_as(path)
+        book=load_workbook(path)
+        try:
+            rows={r[0]:r[1] for r in book.active.values if len(r)>1}
+            assert rows["السيولة الفعلية"]==round(after["cashBalanceILS"]+after["totalBankBalanceILS"],2)
+            assert rows["إجمالي الذمم المسجلة"]==after["totalReceivableILS"]
+            assert rows["مقبوضات الشهر حسب الترحيل"]==after["monthlyReceiptsILS"]
+        finally:
+            book.close()
+    root.get_by_role("button",name="عقد جديد",exact=True).click()
+    expect(page).to_have_url(FRONT+"/contracts")
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.get_by_role("dialog").get_by_role("button",name="إغلاق",exact=True).click()
+    print("PASS DASH: ledger period flow, reversal category, aging, future rent, no charts, numeric XLSX and permission-guarded shortcut")
+
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
@@ -882,6 +953,7 @@ def main():
                     exercise_contextual_reports(page,tenant)
                     exercise_standalone_cheque(page,tenant)
                     exercise_financial_periods(page)
+                    exercise_numeric_dashboard(page)
                 inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

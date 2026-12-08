@@ -1764,6 +1764,30 @@ components:
           # already-generated charge after the contract was corrected. Unlike
           # the figure above this one IS inside the receivable, overstating it.
           type: number
+        asOf:
+          type: string
+        previousMonthReceiptsILS:
+          type: number
+        previousMonthPaymentsILS:
+          type: number
+        ledgerFlowAvailable:
+          type: boolean
+        dueNext7ILS:
+          type: number
+        dueNext30ILS:
+          type: number
+        currentReceivableILS:
+          type: number
+        overdueTenantsCount:
+          type: integer
+        expiringContractsNext60:
+          type: integer
+        expiredActiveContracts:
+          type: integer
+        dueRentILS:
+          type: number
+        allocatedDueRentILS:
+          type: number
 
     ActivityItem:
       type: object
