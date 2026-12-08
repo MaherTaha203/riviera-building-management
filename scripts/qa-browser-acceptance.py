@@ -446,6 +446,49 @@ def exercise_standalone_cheque(page, tenant):
     assert stmt()==before and balance()==bank_before
     print("PASS REL-F01: standalone guard, duplicate receipt refusal, existing cheque link, idempotent clear and bounce parity")
 
+def exercise_financial_periods(page):
+    before=api(page,"GET","/reports/trial-balance?asOf=2026-04-30")
+    audit=lambda:api(page,"GET","/reports/audit-trail?from=2026-04-01&to=2026-04-30&limit=1000")
+    existing=audit()
+    assert existing and all(m["periodId"] is None for m in existing)
+    p=api(page,"POST","/financial-periods",{"label":"QA REL-F02 April","startDate":"2026-04-01","endDate":"2026-04-30"},201)
+    path="/financial-periods/"+str(p["id"])
+    assert api(page,"GET","/reports/trial-balance?asOf=2026-04-30")==before
+    assert audit()==[{**m,"periodId":p["id"]} for m in existing], "Only period metadata may change"
+    api(page,"POST","/financial-periods",{"label":"Overlap","startDate":"2026-04-20","endDate":"2026-05-02"},409)
+    old=api(page,"GET",path+"/closing-preview")
+    payment=api(page,"POST","/payment-vouchers",{"date":"2026-04-10","beneficiaryName":"QA REL-F02","category":"صيانة","amount":7,"currency":"ILS","exchangeRate":1,"amountILS":7,"paymentMethod":"cash"},201)
+    assert all(m["periodId"]==p["id"] for m in audit())
+    new=api(page,"GET",path+"/closing-preview")
+    assert old["reviewToken"]!=new["reviewToken"]
+    api(page,"POST",path+"/close",{"reviewToken":old["reviewToken"]},409)
+    page.goto(FRONT+"/financial-periods")
+    row=page.locator("tbody tr").filter(has_text="QA REL-F02 April")
+    row.get_by_role("button",name="إقفال",exact=True).click()
+    dialog=page.get_by_role("alertdialog")
+    expect(dialog.get_by_role("button",name="إقفال",exact=True)).to_be_enabled(timeout=30000)
+    dialog.get_by_role("button",name="إقفال",exact=True).click()
+    expect(row).to_contain_text("مقفلة",timeout=30000)
+    api(page,"DELETE","/payment-vouchers/"+str(payment["id"]),status=409)
+    later=api(page,"POST","/financial-periods",{"label":"QA REL-F02 June","startDate":"2026-06-01","endDate":"2026-06-30"},201)
+    laterpath="/financial-periods/"+str(later["id"])
+    api(page,"POST",laterpath+"/close")
+    api(page,"POST",path+"/reopen",status=409)
+    page.reload()
+    expect(row.get_by_role("button",name="إعادة فتح",exact=True)).to_be_disabled()
+    june=page.locator("tbody tr").filter(has_text="QA REL-F02 June")
+    june.get_by_role("button",name="إعادة فتح",exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button",name="إعادة فتح",exact=True).click()
+    expect(june).to_contain_text("مفتوحة")
+    row.get_by_role("button",name="إعادة فتح",exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button",name="إعادة فتح",exact=True).click()
+    expect(row).to_contain_text("مفتوحة")
+    api(page,"DELETE","/payment-vouchers/"+str(payment["id"]),status=204)
+    end=api(page,"GET","/reports/trial-balance?asOf=2026-04-30")
+    assert end==before
+    assert all(m["periodId"]==p["id"] for m in audit())
+    print("PASS REL-F02: period creation preserves balances, stale closing rejected, chronological reopening and protected reversal")
+
 def exercise_contextual_reports(page, tenant):
     tenant_id=tenant["id"]
     contract=next(c for c in api(page,"GET","/contracts") if c["tenantId"]==tenant_id)
@@ -664,6 +707,7 @@ def main():
                     exercise_financial_centers(page,tenant)
                     exercise_contextual_reports(page,tenant)
                     exercise_standalone_cheque(page,tenant)
+                    exercise_financial_periods(page)
                 inspect_routes(page)
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { db, financialPeriodsTable } from "@workspace/db";
-import { and, desc, eq, lte, gte } from "drizzle-orm";
+import { db, financialPeriodsTable, financialMovementsTable } from "@workspace/db";
+import { and, desc, eq, lte, gte, isNull } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
 import { validateBody } from "../lib/validate";
@@ -28,7 +28,7 @@ router.get("/financial-periods", authMiddleware, async (_req, res): Promise<void
 router.post("/financial-periods", authMiddleware, validateBody(CreateFinancialPeriodBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const { label, startDate, endDate } = req.body;
-  if (!label || !startDate || !endDate) { res.status(400).json({ error: "Missing required fields" }); return; }
+  if (!label?.trim() || !startDate || !endDate) { res.status(400).json({ error: "Missing required fields" }); return; }
   if (!validDate(startDate) || !validDate(endDate)) { res.status(400).json({ error: "تاريخ غير صحيح" }); return; }
   if (startDate > endDate) { res.status(400).json({ error: "تاريخ البداية بعد تاريخ النهاية" }); return; }
   const result = await db.transaction(async tx => {
@@ -36,8 +36,13 @@ router.post("/financial-periods", authMiddleware, validateBody(CreateFinancialPe
     const [clash] = await tx.select({ label: financialPeriodsTable.label }).from(financialPeriodsTable)
       .where(and(lte(financialPeriodsTable.startDate, endDate), gte(financialPeriodsTable.endDate, startDate))).limit(1);
     if (clash) return { clash: clash.label } as const;
-    const [created] = await tx.insert(financialPeriodsTable).values({ label, startDate, endDate, status: "open" }).returning();
-    await logAction(user, "CREATE", "financial_period", created.id, undefined, tx);
+    const [created] = await tx.insert(financialPeriodsTable).values({ label:label.trim(), startDate, endDate, status: "open" }).returning();
+    // Metadata only: adopt existing movements within the explicitly selected range.
+    // The exclusive period lock serializes this with journal posting/reversal.
+    const assigned=await tx.update(financialMovementsTable).set({periodId:created.id})
+      .where(and(isNull(financialMovementsTable.periodId),gte(financialMovementsTable.txnDate,startDate),lte(financialMovementsTable.txnDate,endDate)))
+      .returning({id:financialMovementsTable.id});
+    await logAction(user, "CREATE", "financial_period", created.id, "ربط حركات قائمة بالفترة: "+assigned.length, tx);
     return { created } as const;
   });
   if ("clash" in result) { res.status(409).json({ error: "الفترة تتداخل مع فترة قائمة «" + result.clash + "»" }); return; }
@@ -69,14 +74,17 @@ router.post("/financial-periods/:id/close", authMiddleware, async (req, res): Pr
     if (!p) return { notFound: true as const };
     if (p.status === "closed") return { updated: p };
     await assertNoLaterClose(tx, p.endDate);
-    await postClosingEntry(tx, { id: p.id, endDate: p.endDate }, user.userId);
+    const reviewed=await computeClosing(tx,p);
+    if(req.body?.reviewToken!==undefined&&req.body.reviewToken!==reviewed.reviewToken)return {stale:true as const};
+    await postClosingEntry(tx, { id: p.id, endDate: p.endDate }, user.userId, reviewed);
     const [updated] = await tx.update(financialPeriodsTable)
       .set({ status: "closed", closedBy: user.userId, closedAt: new Date() })
       .where(eq(financialPeriodsTable.id, id)).returning();
-    await logAction(user, "UPDATE", "financial_period", id, undefined, tx);
+    await logAction(user, "UPDATE", "financial_period", id, "إقفال تراكمي حتى "+p.endDate, tx);
     return { updated };
   });
   if ("notFound" in result) { res.status(404).json({ error: "Not found" }); return; }
+  if ("stale" in result) {res.status(409).json({error:"تغير قيد الإقفال منذ المراجعة؛ أعد عرض المعاينة"});return;}
   res.json(shape(result.updated!));
 });
 
@@ -95,7 +103,7 @@ router.post("/financial-periods/:id/reopen", authMiddleware, async (req, res): P
       .where(eq(financialPeriodsTable.id, id)).returning();
     if (!updated) return { notFound: true as const };
     await reverseClosingEntry(tx, id, user.userId); // period is now open → reversal (dated end) allowed
-    await logAction(user, "UPDATE", "financial_period", id, undefined, tx);
+    await logAction(user, "UPDATE", "financial_period", id, "إعادة فتح الفترة وعكس قيد الإقفال", tx);
     return { updated };
   });
   if ("notFound" in result) { res.status(404).json({ error: "Not found" }); return; }

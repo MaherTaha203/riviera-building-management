@@ -1,8 +1,9 @@
+import { FinancialConfirm } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { TableReportOutput } from "@/components/TableReportOutput";
-import { useState } from "react";
-import { useListFinancialPeriods, useCreateFinancialPeriod, useCloseFinancialPeriod, useReopenFinancialPeriod, useGetClosingPreview } from "@workspace/api-client-react";
+import { useRef, useState } from "react";
+import { useListFinancialPeriods, useCreateFinancialPeriod, closeFinancialPeriod, useReopenFinancialPeriod, useGetClosingPreview } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,15 +15,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { invalidateFinancial } from "@/lib/invalidate";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Lock, LockOpen } from "lucide-react";
+import { Plus } from "lucide-react";
 import { formatDate, formatAmount } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 
 /** Shows the closing entry (income/expense → retained earnings) for a period. */
-function ClosingPreview({ periodId }: { periodId: number }) {
-  const { data } = useGetClosingPreview({ id: periodId } as any);
-  const p = data as any;
-  if (!p) return <p className="text-xs text-muted-foreground">جارٍ حساب قيد الإقفال…</p>;
+function ClosingPreview({p}:{p:any}) {
+  if (!p) return <p role="status">المعاينة غير جاهزة؛ لا يمكن الإقفال.</p>;
   if (!p.hasEntry) return <p className="text-xs text-muted-foreground">لا دخل أو مصروفات لإقفالها في هذه الفترة.</p>;
   return (
     <div className="rounded-md border p-3 text-sm space-y-1 max-h-52 overflow-y-auto">
@@ -39,10 +38,10 @@ const emptyForm = { label: "", startDate: "", endDate: "" };
 
 export default function FinancialPeriods() {
   const { canWrite } = usePermissions();
-  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setCloseId(null); } }, [canWrite]);
+  usePermissionEffect(() => { if (!canWrite) { setOpen(false); setCloseId(null);setReopenId(null); } }, [canWrite]);
   const { data: periods = [], isLoading, isError, isFetching } = useListFinancialPeriods();
   const create = useCreateFinancialPeriod();
-  const close = useCloseFinancialPeriod();
+  const lock=useRef(false);
   const reopen = useReopenFinancialPeriod();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -50,31 +49,40 @@ export default function FinancialPeriods() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
   const [closeId, setCloseId] = useState<number | null>(null);
+  const preview=useGetClosingPreview(closeId??0,{query:{enabled:closeId!==null,staleTime:0,refetchOnMount:"always"} as any});
+  const [reopenId,setReopenId]=useState<number|null>(null);
+  const [running,setRunning]=useState(false);
+  const busy=isLoading||isError||isFetching||running;
+  const latest=periods.find(p=>p.status==="closed")?.endDate;
+  const blocked=(p:any)=>busy||!!(latest&&p.endDate<latest);
 
   const handleCreate = async () => {
-    if (!canWrite) return;
+    if (!canWrite||busy||lock.current) return;
     if (!form.label.trim() || !form.startDate || !form.endDate) { toast({ title: "أكمل الحقول المطلوبة", variant: "destructive" }); return; }
     if (form.startDate > form.endDate) { toast({ title: "تاريخ البداية بعد النهاية", variant: "destructive" }); return; }
+    lock.current=true;setRunning(true);
     try {
       await create.mutateAsync({ data: { label: form.label.trim(), startDate: form.startDate, endDate: form.endDate } as any });
       invalidateFinancial(qc);
       toast({ title: "تم إنشاء الفترة" });
       setOpen(false); setForm({ ...emptyForm });
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
+    finally{lock.current=false;setRunning(false);}
   };
 
-  const doClose = async () => {
-    if (!canWrite) return;
-    if (closeId == null) return;
-    try { await close.mutateAsync({ id: closeId }); invalidateFinancial(qc); toast({ title: "تم إقفال الفترة" }); }
-    catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
-    finally { setCloseId(null); }
+  const doClose=async()=>{
+    if(!canWrite||busy||lock.current||closeId===null||preview.isFetching||preview.isError||!preview.data?.reviewToken)return;
+    lock.current=true;setRunning(true);
+    try{await closeFinancialPeriod(closeId,{body:JSON.stringify({reviewToken:preview.data.reviewToken})});await invalidateFinancial(qc);toast({title:"تم إقفال الفترة"});}
+    catch(e:any){toast({title:"خطأ",description:e.message,variant:"destructive"});}
+    finally{setCloseId(null);lock.current=false;setRunning(false);}
   };
-
-  const doReopen = async (id: number) => {
-    if (!canWrite) return;
-    try { await reopen.mutateAsync({ id }); invalidateFinancial(qc); toast({ title: "تمت إعادة فتح الفترة" }); }
-    catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
+  const doReopen=async()=>{
+    if(!canWrite||busy||lock.current||reopenId===null)return;
+    lock.current=true;setRunning(true);
+    try{await reopen.mutateAsync({id:reopenId});await invalidateFinancial(qc);toast({title:"تمت إعادة فتح الفترة"});}
+    catch(e:any){toast({title:"خطأ",description:e.message,variant:"destructive"});}
+    finally{setReopenId(null);lock.current=false;setRunning(false);}
   };
 
   const rows = periods as any[];
@@ -84,10 +92,10 @@ export default function FinancialPeriods() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">الفترات المالية</h1>
-          <p className="text-muted-foreground text-sm">إقفال الفترات يمنع تسجيل أو تعديل أي حركة بتاريخها</p>
+          <p className="text-muted-foreground text-sm">الإقفال تراكمي حتى نهاية الفترة؛ إعادة الفتح من الأحدث إلى الأقدم</p>
         </div>
         {!isLoading && !isError && !isFetching && <TableReportOutput title="الفترات المالية" filename="financial-periods" context={"كل الفترات"} headers={["الفترة","من","إلى","الحالة"]} rows={rows.map(p=>[p.label,formatDate(p.startDate),formatDate(p.endDate),p.status==="closed"?"مقفلة":"مفتوحة"])} />}
-        <PermissionButton onClick={() => setOpen(true)}><Plus className="ms-1 h-4 w-4" /> فترة جديدة</PermissionButton>
+        <PermissionButton disabled={busy} onClick={() => setOpen(true)}><Plus className="ms-1 h-4 w-4" /> فترة جديدة</PermissionButton>
       </div>
 
       <Card>
@@ -106,8 +114,8 @@ export default function FinancialPeriods() {
               <TableBody>
                 {isLoading ? (
                   <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">جارٍ التحميل…</TableCell></TableRow>
-                ) : rows.length === 0 ? (
-                  <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">لا فترات معرّفة</TableCell></TableRow>
+                ) : isError ? (<TableRow><TableCell colSpan={5}>تعذر تحميل الفترات</TableCell></TableRow>) : rows.length === 0 ? (
+                  <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">لا فترات معرّفة — إنشاء فترة يربط الحركات القائمة ضمن تاريخها دون تغيير الأرصدة.</TableCell></TableRow>
                 ) : rows.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell className="font-medium">{p.label}</TableCell>
@@ -118,9 +126,9 @@ export default function FinancialPeriods() {
                     </TableCell>
                     <TableCell className="text-end">
                       {p.status === "closed" ? (
-                        <PermissionButton variant="ghost" size="sm" onClick={() => doReopen(p.id)}><LockOpen className="ms-1 h-4 w-4" /> إعادة فتح</PermissionButton>
+                        <PermissionButton variant="ghost" size="sm" disabled={blocked(p)} onClick={() => setReopenId(p.id)}>إعادة فتح</PermissionButton>
                       ) : (
-                        <PermissionButton variant="ghost" size="sm" onClick={() => setCloseId(p.id)}><Lock className="ms-1 h-4 w-4" /> إقفال</PermissionButton>
+                        <PermissionButton variant="ghost" size="sm" disabled={blocked(p)} onClick={() => setCloseId(p.id)}>إقفال</PermissionButton>
                       )}
                     </TableCell>
                   </TableRow>
@@ -146,7 +154,7 @@ export default function FinancialPeriods() {
           </div>
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <PermissionButton onClick={handleCreate} disabled={create.isPending}>{create.isPending ? "جارٍ التنفيذ…" : "إنشاء"}</PermissionButton>
+            <PermissionButton onClick={handleCreate} disabled={busy||create.isPending}>{create.isPending ? "جارٍ التنفيذ…" : "إنشاء"}</PermissionButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -155,15 +163,16 @@ export default function FinancialPeriods() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>إقفال الفترة</AlertDialogTitle>
-            <AlertDialogDescription>بعد الإقفال لا يمكن تسجيل أو تعديل أي حركة بتاريخٍ ضمن الفترة حتى إعادة فتحها. سيُرحَّل الدخل والمصروفات إلى الأرباح المحتجزة.</AlertDialogDescription>
+            <AlertDialogDescription>الإقفال يشمل الدخل والمصروفات المتراكمة حتى نهاية الفترة، حتى التواريخ السابقة غير المغطاة. يجب فتح الفترات من الأحدث إلى الأقدم.</AlertDialogDescription>
           </AlertDialogHeader>
-          {closeId != null && <ClosingPreview periodId={closeId} />}
+          {closeId != null && <ClosingPreview p={preview.isFetching||preview.isError?null:preview.data}/>}
           <AlertDialogFooter>
             <AlertDialogCancel>تراجع</AlertDialogCancel>
-            <AlertDialogAction onClick={doClose}>إقفال</AlertDialogAction>
+            <AlertDialogAction disabled={busy||preview.isFetching||preview.isError||!preview.data?.reviewToken} onClick={doClose}>إقفال</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <FinancialConfirm open={reopenId!==null} onClose={()=>setReopenId(null)} onConfirm={doReopen} title="إعادة فتح الفترة" description="سيتم عكس قيد الإقفال وفتح الترحيل وفق الحماية الزمنية." busy={busy} action="إعادة فتح" cancel="تراجع" danger={false}/>
     </div>
   );
 }

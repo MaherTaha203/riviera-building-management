@@ -1768,11 +1768,13 @@ export interface ClosingPreview {
   netIncomeILS: number;
   retainedEarningsDeltaILS: number;
   hasEntry: boolean;
+  reviewToken?: string;
 }
 
 export interface AuditMovement {
   id: number;
   txnDate: string;
+  periodId?: number | null;
   accountId: number;
   /** @nullable */
   accountName?: string | null;
