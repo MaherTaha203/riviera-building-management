@@ -222,13 +222,17 @@ def inspect_statement_outputs(page, tenant):
     assert table.evaluate("(el)=>getComputedStyle(el.parentElement.parentElement).paddingInlineStart")== "0px", "table card must remain flush on desktop"
     # Intercept the browser print dialog only, then inspect the real React
     # print portal with print media styles and compare its accounting totals.
-    page.evaluate("window.print=()=>{}")
+    page.evaluate("window.__visPrints=0; window.print=()=>{window.__visPrints++}")
     page.locator("[data-print-export]").click()
     page.get_by_role("menuitem",name="طباعة الكشف",exact=True).click()
+    page.wait_for_function("window.__visPrints === 1",timeout=15000)
+    printed=page.get_by_test_id("printed-account-statement")
+    expect(printed).to_have_count(1)
+    expect(printed.locator("thead th")).to_have_count(7)
+    expect(printed.locator("thead th").nth(4)).to_have_text("مدين (استحقاق)")
     page.emulate_media(media="print")
     try:
-        printed=page.locator("#print-root .print-table").filter(has=page.get_by_role("columnheader",name="مدين (استحقاق)",exact=True))
-        expect(printed).to_be_visible()
+        expect(printed).to_be_visible(timeout=15000)
         expect(printed.locator("tbody tr")).to_have_count(len(statement["entries"]))
         totals=printed.locator("tfoot td")
         for i,key in [(1,"totalDebit"),(2,"totalCredit"),(3,"closingBalance")]:

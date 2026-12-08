@@ -248,7 +248,7 @@ export function AccountStatementDoc({ statement, from, to, contracts = [] }: { s
       </>}
       <div className="print-bar"><span className="t">الرصيد الافتتاحي</span><span className="v ltr-nums">{fmtMoney(statement?.openingBalance, "ILS")}</span></div>
       <div className="print-sec">حركات الحساب</div>
-      <table className="print-table">
+      <table className="print-table" data-testid="printed-account-statement">
         <colgroup>
           <col style={{ width: "70px" }} /><col style={{ width: "74px" }} /><col style={{ width: "108px" }} />
           <col /><col style={{ width: "78px" }} /><col style={{ width: "78px" }} /><col style={{ width: "92px" }} />
