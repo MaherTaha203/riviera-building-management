@@ -93,7 +93,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             )}
             aria-hidden="true"
           />
-          <Icon size={18} className={cn("shrink-0", isActive ? "text-secondary" : "")} />
+          <Icon size={20} className={cn("shrink-0", isActive ? "text-secondary" : "")} />
           <span className="truncate">{item.name}</span>
         </div>
       </Link>
@@ -109,7 +109,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       {/* Brand */}
       <div className="pt-4 px-5 flex items-center gap-2.5 shrink-0">
         <div className="w-8 h-8 bg-white/12 rounded-xl flex items-center justify-center text-sidebar-foreground shrink-0">
-          <Building2 size={17} />
+          <Building2 size={20} />
         </div>
         <div className="font-extrabold text-[15px] tracking-tight leading-tight">عمارة الريفييرا</div>
       </div>
@@ -151,7 +151,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           onClick={handleLogout}
           className="w-full flex items-center justify-center gap-2 px-3 py-2 text-[12.5px] font-medium text-white/85 bg-white/[0.06] rounded-[12px]"
         >
-          <LogOut size={15} />
+          <LogOut size={16} />
           <span>تسجيل خروج</span>
         </button>
       </div>

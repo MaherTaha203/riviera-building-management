@@ -551,9 +551,9 @@ export default function Contracts() {
                         <Badge variant="outline" className="uppercase text-[10px]">{d.fileType}</Badge>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        {d.fileUrl && <Button size="sm" variant="ghost" title="عرض" onClick={() => viewAttachment(d)}><Eye size={14} /></Button>}
-                        {d.fileUrl && <Button size="sm" variant="ghost" title="تنزيل" onClick={() => downloadAttachment(d)}><Download size={14} /></Button>}
-                        <PermissionButton size="sm" variant="ghost" className="text-destructive" title="حذف" onClick={() => handleAttachDelete(d.id)}><Trash2 size={14} /></PermissionButton>
+                        {d.fileUrl && <Button size="icon" variant="ghost" title="عرض" aria-label="عرض المرفق" onClick={() => viewAttachment(d)}><Eye size={14} /></Button>}
+                        {d.fileUrl && <Button size="icon" variant="ghost" title="تنزيل" aria-label="تنزيل المرفق" onClick={() => downloadAttachment(d)}><Download size={14} /></Button>}
+                        <PermissionButton size="icon" variant="ghost" className="text-destructive" title="حذف" aria-label="حذف المرفق" onClick={() => handleAttachDelete(d.id)}><Trash2 size={14} /></PermissionButton>
                       </div>
                     </li>
                   ))}

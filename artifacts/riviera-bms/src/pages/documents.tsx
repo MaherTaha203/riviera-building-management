@@ -219,11 +219,11 @@ export default function Documents() {
                   <TableCell>
                     <div className="flex items-center gap-1">
                       {d.fileUrl && (
-                        <Button size="sm" variant="ghost" onClick={() => handleView(d)} title="عرض الملف">
+                        <Button size="icon" variant="ghost" onClick={() => handleView(d)} title="عرض الملف" aria-label="عرض الملف">
                           <Eye size={14} />
                         </Button>
                       )}
-                      <PermissionButton size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(d.id)}>
+                      <PermissionButton size="icon" variant="ghost" className="text-destructive" title="حذف المستند" aria-label="حذف المستند" onClick={() => handleDelete(d.id)}>
                         <Trash2 size={14} />
                       </PermissionButton>
                     </div>

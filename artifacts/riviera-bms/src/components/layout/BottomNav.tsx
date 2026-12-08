@@ -129,7 +129,7 @@ export function BottomNav() {
                     active ? "text-secondary" : "text-white/70",
                   )}
                 >
-                  <Icon size={21} className={active ? "text-secondary" : ""} />
+                  <Icon size={20} className={active ? "text-secondary" : ""} />
                   <span className="text-[10px] font-semibold leading-none">{item.name}</span>
                 </div>
               </Link>
@@ -147,7 +147,7 @@ export function BottomNav() {
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
           >
-            <LayoutGrid size={21} className={!onPrimary ? "text-secondary" : ""} />
+            <LayoutGrid size={20} className={!onPrimary ? "text-secondary" : ""} />
             <span className="text-[10px] font-semibold leading-none">المزيد</span>
           </button>
         </div>

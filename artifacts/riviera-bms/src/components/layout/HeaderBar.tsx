@@ -106,7 +106,7 @@ function GlobalSearch() {
 
   return (
     <div ref={boxRef} className="relative w-full max-w-[360px]">
-      <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-white/50 pointer-events-none" />
+      <Search size={16} className="absolute start-3.5 top-1/2 -translate-y-1/2 text-white/50 pointer-events-none" />
       <input
         value={q}
         onChange={e => { setQ(e.target.value); setOpen(true); }}
@@ -330,7 +330,7 @@ export function HeaderBar({ onMenuClick }: { onMenuClick?: () => void }) {
     <header className="mx-3 mt-3 mb-1 h-[60px] shrink-0 rounded-2xl rv-bar ring-1 ring-white/5 shadow-lg flex items-center gap-4 px-3 sm:px-5">
       {onMenuClick && (
         <Button variant="ghost" size="sm" className="h-9 w-9 p-0 lg:hidden text-white" title="القائمة" onClick={onMenuClick}>
-          <Menu size={18} />
+          <Menu size={16} aria-hidden="true" />
         </Button>
       )}
       <GlobalSearch />
