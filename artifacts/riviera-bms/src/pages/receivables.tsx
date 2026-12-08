@@ -40,7 +40,7 @@ export default function Receivables() {
   const [center,setCenter]=useState<{tenantId:number;chargeId:number}|null>(null);
   const rows = (charges as any[]).filter(c=>contractId===null||c.contractId===contractId);
   const linked=rows.find(c=>c.id===chargeId);
-  const current=chargeId!==null?(linked?{tenantId:linked.tenantId,chargeId:linked.id}:null):center;
+  const current=chargeId!==null?(linked&&!isFetching&&!isError?{tenantId:linked.tenantId,chargeId:linked.id}:null):center;
   const amountDue = useMemo(
     () => rows.filter((c) => c.status !== "cancelled").reduce((s, c) => s + (Number(c.amountILS) - Number(c.allocatedILS)), 0),
     [rows],

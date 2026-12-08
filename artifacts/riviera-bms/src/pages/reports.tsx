@@ -11,8 +11,8 @@ import { formatAmount } from "@/lib/format";
 import { contractDisplay } from "@/lib/contract-display";
 import type { ExportCell } from "@/lib/export";
 import { BarChart3, TrendingUp, TrendingDown, Building2, FileText, Wallet } from "lucide-react";
-import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
-import { ReportTable, FinancialSummaryDoc } from "@/lib/print/documents";
+import { usePrint, fmtMoney, fmtDate, fmtNum } from "@/lib/print";
+import { ReportTable } from "@/lib/print/documents";
 
 function Breakdown({title,entries,total,green=false}:{title:string;entries:Record<string,number>;total:number;green?:boolean}) {
   return <Card><CardHeader><CardTitle>{title}</CardTitle></CardHeader><CardContent><div className="space-y-3">
@@ -114,19 +114,8 @@ export default function Reports() {
     ...Object.entries(paymentsByCategory).sort((a,b) => b[1]-a[1]).map(([label, amount]) => ["سندات الصرف حسب البند", label, amount]),
     ...Object.entries(receiptsByMethod).sort((a,b) => b[1]-a[1]).map(([label, amount]) => ["سندات القبض حسب طريقة الدفع", label, amount]),
   ];
-  const printSummary = () => print(
-    <FinancialSummaryDoc
-      periodLabel={periodLabel}
-      totalReceipts={totalReceipts}
-      totalPayments={totalPayments}
-      totalMonthlyRent={totalMonthlyRent}
-      occupancyPct={occupancyPct}
-      cashBalance={Number(summary?.cashBalanceILS ?? 0)}
-      paymentsByCategory={Object.entries(paymentsByCategory).sort((a, b) => b[1] - a[1])}
-      receiptsByMethod={Object.entries(receiptsByMethod).sort((a, b) => b[1] - a[1])}
-    />,
-    { title: "الملخص المالي" },
-  );
+  const summaryHeaders=["القسم","البيان","القيمة"];
+  const printSummary=()=>print(<ReportTable rows={summaryRows} columns={summaryHeaders.map((label,i)=>({label,render:(row:ExportCell[])=>typeof row[i]==="number"?fmtNum(row[i]):row[i]??""}))}/>,{title:"الملخص المالي"});
   const printExpiring = () => print(
     <ReportTable
       columns={[
@@ -156,7 +145,7 @@ export default function Reports() {
               { label: "العقود المنتهية", onClick: printExpiring },
             ]}
             exportSpecs={[
-              { label: "الملخص", filename: "financial-summary", headers: ["القسم", "البيان", "القيمة"], getRows: () => summaryRows },
+              { label: "الملخص", filename: "financial-summary", headers: summaryHeaders, getRows: () => summaryRows },
               { label: "العقود المنتهية", filename: "expiring-contracts", headers: ["رقم العقد","المستأجر","الوحدة","تاريخ الانتهاء","قيمة الإيجار المسجلة (شيكل)"], getRows: () => [...expiring.map(c => [c.contractNumber,c.tenantName,c.unitNumber,c.endDate,Number(c.rentAmountILS)]), ["النطاق: العقود النشطة التي تنتهي خلال 60 يوماً"]] },
             ]}
           />
