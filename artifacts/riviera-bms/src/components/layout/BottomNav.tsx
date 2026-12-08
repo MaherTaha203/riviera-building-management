@@ -26,7 +26,8 @@ import {
   LogOut,
   LayoutGrid,
 } from "lucide-react";
-import { getUser, logoutSession } from "@/lib/auth";
+import { logoutSession } from "@/lib/auth";
+import { usePermissions } from "@/lib/permissions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 
@@ -91,7 +92,7 @@ const isActivePath = (location: string, path: string) =>
 export function BottomNav() {
   const [location, setLocation] = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
-  const user = getUser();
+  const { user } = usePermissions();
   const initial = (user?.name || user?.username || "U").charAt(0);
 
   // "المزيد" is highlighted whenever the current route isn't one of the four
@@ -173,7 +174,7 @@ export function BottomNav() {
             </div>
             <div className="min-w-0">
               <div className="text-[14px] font-bold text-white truncate">{user?.name || user?.username || "المستخدم"}</div>
-              <div className="text-[11px] text-white/55 capitalize">{user?.role || "admin"}</div>
+              <div className="text-[11px] text-white/55 capitalize">{user?.role || "—"}</div>
             </div>
           </div>
 

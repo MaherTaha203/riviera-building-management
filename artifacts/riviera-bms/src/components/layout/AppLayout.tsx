@@ -1,4 +1,5 @@
 import React from "react";
+import { PermissionProvider, usePermissions } from "@/lib/permissions";
 import { useLocation } from "wouter";
 import { Sidebar } from "./Sidebar";
 import { HeaderBar } from "./HeaderBar";
@@ -9,9 +10,10 @@ interface AppLayoutProps {
   children: React.ReactNode;
 }
 
-export default function AppLayout({ children }: AppLayoutProps) {
+function LayoutContent({ children }: AppLayoutProps) {
   const [, navigate] = useLocation();
-  useGlobalShortcuts(navigate);
+  const { canWrite } = usePermissions();
+  useGlobalShortcuts(navigate, canWrite);
 
   return (
     <div className="flex h-screen w-full rv-floor overflow-hidden">
@@ -34,4 +36,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
       <BottomNav />
     </div>
   );
+}
+
+export default function AppLayout({ children }: AppLayoutProps) {
+  return <PermissionProvider><LayoutContent>{children}</LayoutContent></PermissionProvider>;
 }

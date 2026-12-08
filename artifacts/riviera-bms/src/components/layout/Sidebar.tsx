@@ -24,7 +24,8 @@ import {
   LogOut,
   Building2,
 } from "lucide-react";
-import { getUser, logoutSession } from "@/lib/auth";
+import { logoutSession } from "@/lib/auth";
+import { usePermissions } from "@/lib/permissions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 
@@ -59,7 +60,7 @@ const adminItems = [
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [location, setLocation] = useLocation();
-  const user = getUser();
+  const { user } = usePermissions();
   const initial = (user?.name || user?.username || "U").charAt(0);
 
   const queryClient = useQueryClient();
@@ -122,7 +123,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           {initial}
         </div>
         <div className="mt-2 text-[13.5px] font-bold text-white leading-tight">{user?.name || user?.username || "المستخدم"}</div>
-        <div className="text-[10.5px] text-sidebar-foreground/55 capitalize mt-0.5">{user?.role || "admin"}</div>
+        <div className="text-[10.5px] text-sidebar-foreground/55 capitalize mt-0.5">{user?.role || "—"}</div>
       </div>
 
       {/* Navigation — compact so all items fit; scrollbar hidden (no down-arrow) */}

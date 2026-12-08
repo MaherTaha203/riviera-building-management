@@ -5,7 +5,7 @@ import {
   useListPaymentVouchers, useListCheques, useListBankAccounts, useGetExchangeRates,
   useGetDashboardNotices,
 } from "@workspace/api-client-react";
-import { getUser } from "@/lib/auth";
+import { usePermissions } from "@/lib/permissions";
 import { pmark } from "@/lib/perf";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -308,7 +308,7 @@ function FxChips() {
 }
 
 function UserChip() {
-  const user = getUser();
+  const { user } = usePermissions();
   return (
     <div className="hidden sm:flex items-center gap-2.5 select-none">
       <div className="text-right leading-tight">
