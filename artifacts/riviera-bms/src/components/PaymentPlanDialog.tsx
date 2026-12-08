@@ -13,6 +13,8 @@ type Row = { dueDate: string; amount: string };
 type PlanResponse = {
   agreement: { total: string; totalILS: string; currency: string; startDate: string; endDate: string };
   latest: { revision: number; status: string; total: string; currency: string } | null;
+  active?: {revision:number; status:string} | null;
+  hasHistory?: boolean;
   installments: Array<Row & { id: number }>;
   revisions: Array<{ id: number; revision: number; status: string; createdAt: string }>;
 };
@@ -57,7 +59,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
     onSuccess: async () => {await invalidateFinancial(qc);toast({title:"تم اعتماد جدول الدفعات؛ توليد الاستحقاقات إجراء مستقل"});onClose();},
     onError:(e:Error)=>{setConfirmApproval(false);toast({title:"تعذر الاعتماد",description:e.message,variant:"destructive"});},
   });
-  const locked = viewer || (approved && !revise) || save.isPending || approve.isPending;
+  const locked = viewer || (!!data.active && !!data.hasHistory) || (approved && !revise) || save.isPending || approve.isPending;
   const remaining = total===null?0:total-sum;
   const buildRemaining = () => {
     setAutoError("");
@@ -80,7 +82,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
       setRows(old=>[...old,...generated]);setNextKey(k=>k+count);setAutoOpen(false);
     } catch(e){setAutoError(e instanceof Error?e.message:"تعذّر التوزيع");}
   };
-  const canApprove = !locked && unchanged && valid && rows.length>0 && sum===total && data.latest?.status==="draft";
+  const canApprove = !locked && unchanged && valid && rows.length>0 && sum===total && data.latest?.status==="draft" && !data.hasHistory;
   const add = () => {setRows(old => [...old, {key: nextKey, dueDate:data.agreement.startDate, amount:""}]); setNextKey(k=>k+1);};
   return <>
     <div className="min-h-0 overflow-y-auto space-y-3 px-1 py-2">
@@ -90,7 +92,9 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
         <div className="flex justify-between"><span>المتبقي للتوزيع</span><strong dir="ltr" className={sum > (total ?? 0) ? "text-destructive" : ""}>{total === null ? "—" : money(total-sum)}</strong></div>
       </div>
       <p className="text-xs text-muted-foreground">{approved ? "جدول معتمد — توليد الاستحقاقات إجراء مستقل، والتغييرات المالية تتطلب إجراءً موثقاً." : "احفظ المسودة أولاً ثم اعتمدها. الاعتماد لا يولّد استحقاقات ولا يقبض أموالاً."}</p>
-      {approved && !viewer && !revise && <Button variant="outline" size="sm" onClick={()=>setRevise(true)}>إعداد مراجعة جديدة للجدول</Button>}
+      {approved && !viewer && !revise && !data.hasHistory && <Button variant="outline" size="sm" onClick={()=>setRevise(true)}>إعداد مراجعة جديدة للجدول</Button>}
+      {data.hasHistory && <p className="text-xs text-muted-foreground">للعقد استحقاقات سابقة. لا يمكن اعتماد جدول بديل قبل تنفيذ مسار إعادة الجدولة المحاسبي.</p>}
+      {data.active && !approved && <p className="text-xs text-muted-foreground">الإصدار المعتمد حالياً: {data.active.revision} — المسودة لا تغير الاستحقاقات.</p>}
       {approved && revise && <p role="status" className="text-xs text-muted-foreground">يبقى الجدول المعتمد سارياً حتى اعتماد المراجعة الجديدة. إذا وُجدت استحقاقات مولدة، سيرفض الخادم هذه العملية لحماية التاريخ المالي.</p>}
       {data.latest && <p className="text-xs text-muted-foreground">الإصدار {data.latest.revision} · {data.revisions.length} إصدار محفوظ</p>}
       <div className="grid grid-cols-[1fr_1fr_32px] gap-2 text-xs text-muted-foreground"><span>تاريخ الدفعة</span><span>المبلغ ({data.agreement.currency})</span><span/></div>
@@ -110,7 +114,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
     <DialogFooter className="shrink-0 border-t pt-3 gap-2 flex-row-reverse">
       <Button variant="outline" aria-label="إغلاق جدول الدفعات" onClick={onClose} disabled={save.isPending || approve.isPending}>إغلاق</Button>
       {canApprove && !confirmApproval && <Button variant="outline" onClick={()=>setConfirmApproval(true)}>اعتماد الجدول</Button>}
-      {!viewer && (!approved || revise) && <Button disabled={!valid || save.isPending || approve.isPending} onClick={()=>save.mutate()}>{save.isPending?"جارٍ الحفظ…":"حفظ مسودة"}</Button>}
+      {!viewer && (!approved || revise) && <Button disabled={locked || !valid || save.isPending || approve.isPending} onClick={()=>save.mutate()}>{save.isPending?"جارٍ الحفظ…":"حفظ مسودة"}</Button>}
     </DialogFooter>
   </>;
 }

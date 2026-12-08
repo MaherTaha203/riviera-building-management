@@ -791,6 +791,36 @@ def exercise_numeric_dashboard(page):
     page.get_by_role("dialog").get_by_role("button",name="إغلاق",exact=True).click()
     print("PASS DASH: ledger period flow, reversal category, aging, future rent, no charts, numeric XLSX and permission-guarded shortcut")
 
+
+def exercise_flexible_payment_draft(page):
+    unit=api(page,"POST","/units",{"unitNumber":"QA-FLEX-01","floor":"1","type":"office","area":20,"status":"vacant"},201)
+    tenant=api(page,"POST","/tenants",{"name":"QA-FLEX-01","phone":"0000000000"},201)
+    contract=api(page,"POST","/contracts",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":"2026-04-01","endDate":"2026-04-30","rentAmount":1200,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":1},201)
+    cid=contract["id"]
+    path=f"/contracts/{cid}/payment-plans"
+    before=api(page,"GET",f"/account-statements?tenantId={tenant['id']}")
+    rows=[{"dueDate":"2026-04-01","amount":"400.00"},{"dueDate":"2026-04-15","amount":"800.00"}]
+    api(page,"POST",path+"/draft",{"expectedRevision":0,"rows":rows},201)
+    api(page,"POST",path+"/approve",{"expectedRevision":1})
+    revised=[{"dueDate":"2026-04-05","amount":"500.00"},{"dueDate":"2026-04-20","amount":"700.00"}]
+    api(page,"POST",path+"/draft",{"expectedRevision":1,"rows":revised},201)
+    draft=api(page,"GET",path)
+    assert draft["active"]["revision"]==1 and draft["latest"]["revision"]==2
+    api(page,"POST",path+"/draft",{"expectedRevision":1,"rows":revised},409)
+    api(page,"POST",path+"/approve",{"expectedRevision":2})
+    approved=api(page,"GET",path)
+    assert approved["active"]["revision"]==2 and approved["revisions"][1]["status"]=="superseded"
+    assert api(page,"GET",f"/account-statements?tenantId={tenant['id']}")==before
+    charges=api(page,"POST","/rent-charges/generate",{"contractId":cid,"upToDate":"2026-04-10"},201)
+    assert len(charges)==1 and float(charges[0]["amountILS"])==500
+    posted=api(page,"GET",f"/account-statements?tenantId={tenant['id']}")
+    assert posted["totalDebit"]==500
+    api(page,"POST",path+"/draft",{"expectedRevision":2,"rows":rows},409)
+    assert api(page,"GET",path)["active"]["revision"]==2
+    assert api(page,"GET",f"/account-statements?tenantId={tenant['id']}")==posted
+    print("PASS CTR-FLEX-01: immutable approved revisions, stale guard, exact generation and refusal after financial history")
+
+
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
@@ -954,6 +984,7 @@ def main():
                     exercise_standalone_cheque(page,tenant)
                     exercise_financial_periods(page)
                     exercise_numeric_dashboard(page)
+                    exercise_flexible_payment_draft(page)
                 inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

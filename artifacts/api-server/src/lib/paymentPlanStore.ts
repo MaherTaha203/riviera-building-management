@@ -38,7 +38,8 @@ export async function readPaymentPlans(contractId: number) {
   const latest = plans[0] ?? null;
   const installments = latest ? await db.select().from(contractPaymentInstallmentsTable)
     .where(eq(contractPaymentInstallmentsTable.planId, latest.id)).orderBy(asc(contractPaymentInstallmentsTable.position)) : [];
-  return { agreement: paymentAgreement(contract), latest, installments, revisions: plans };
+  const [history] = await db.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
+  return { agreement: paymentAgreement(contract), latest, installments, revisions: plans, active: plans.find(p=>p.status==="approved")??null, hasHistory: !!history };
 }
 
 /** Append a revision; never edit or remove a saved installment. Saving a draft
