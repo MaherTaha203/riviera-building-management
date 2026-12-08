@@ -27,7 +27,7 @@ export default function BankAccounts() {
   const [deleteId,setDeleteId]=useState<number|null>(null);
   usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[profile.id,canWrite]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); } }, [canWrite]);
-  const { data: accounts = [], isLoading, isError, isFetching } = useListBankAccounts();
+  const { data: accounts = [], isLoading, isError, isFetching, refetch } = useListBankAccounts();
   const selected=(accounts as any[]).find(a=>a.id===profile.id);
   const create = useCreateBankAccount();
   const update = useUpdateBankAccount();
@@ -90,6 +90,14 @@ export default function BankAccounts() {
   );
 
   if (isLoading) return <div className="p-8 text-center animate-pulse text-muted-foreground">جاري التحميل...</div>;
+  if (isError) return <div className="space-y-4">
+    <h1 className="text-2xl font-extrabold tracking-tight">الحسابات البنكية</h1>
+    <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-sm">
+      <p className="font-semibold text-destructive">تعذّر تحميل الأرصدة البنكية</p>
+      <p className="mt-1 text-muted-foreground">الأرصدة غير متاحة حالياً، ولا تعني أن الحسابات فارغة أو أن الرصيد صفر.</p>
+      <Button variant="outline" className="mt-3" disabled={isFetching} onClick={()=>void refetch()}>إعادة المحاولة</Button>
+    </div>
+  </div>;
 
   return (
     <div className="space-y-6">
