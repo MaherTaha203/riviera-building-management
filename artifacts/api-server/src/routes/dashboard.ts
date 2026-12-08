@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable, chargeAdjustmentsTable, rentChargesTable } from "@workspace/db";
-import { desc, and, eq, lte } from "drizzle-orm";
+import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable, chargeAdjustmentsTable, rentChargesTable, financialMovementsTable, accountsTable } from "@workspace/db";
+import { desc, and, eq, lte, gte, inArray, ne } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 import { smark } from "../lib/diag";
@@ -13,8 +13,16 @@ const router = Router();
 router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void> => {
   smark("summary_start");
   const now = new Date();
-  const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split("T")[0];
-  const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+  const asOf = now.toISOString().slice(0,10);
+  const firstOfMonth = asOf.slice(0,7)+"-01";
+  const previousMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()-1, 1)).toISOString().slice(0,10);
+  const dayAhead = (days: number) => new Date(now.getTime()+days*86400000).toISOString().slice(0,10);
+  // Accounting posting date, not bank-confirmed settlement date; reversals reduce their original category.
+  const m = financialMovementsTable;
+  const originalDirection = sql`coalesce((select o.direction from financial_movements o where o.id=${m.reversesId}),${m.direction})`;
+  const signed = sql`case when ${m.direction}='credit' then ${m.amountILS} else -${m.amountILS} end`;
+  const received = (condition: ReturnType<typeof sql>) => sql<string>`coalesce(sum(${signed}) filter (where (${condition}) and (${m.sourceType}='receipt' or (${m.sourceType}='cheque' and ${originalDirection}='credit'))),0)`;
+  const paid = (condition: ReturnType<typeof sql>) => sql<string>`coalesce(sum(-(${signed})) filter (where (${condition}) and (${m.sourceType}='payment' or (${m.sourceType}='cheque' and ${originalDirection}='debit'))),0)`;
 
   // Phase 3 — same result, fewer round-trips. Conditional aggregation collapses
   // the previous 12 sequential single-value queries into 7 one-per-table
@@ -36,29 +44,8 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
       paymentFrequency: contractsTable.paymentFrequency,
       paymentCount: contractsTable.paymentCount,
     }).from(contractsTable).where(eq(contractsTable.status, "active")),
-    // Settle-on-clear: a cheque-method voucher's amount counts toward "monthly
-    // receipts" only once its linked cheque actually clears — otherwise this
-    // KPI would show money as "received this month" that hasn't moved yet,
-    // inconsistent with the tenant statement/bank page/ledger (see the
-    // settled CTE below and accountStatements.ts's identical gating).
-    db.select({
-      monthly: sql<number>`coalesce(sum(amount_ils) filter (
-        where date >= ${firstOfMonth}
-          and (payment_method != 'cheque' or exists (
-            select 1 from ${chequesTable} c where c.receipt_voucher_id = ${receiptVouchersTable.id} and c.status = 'cleared'
-          ))
-      ), 0)`,
-      cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)`,
-    }).from(receiptVouchersTable),
-    db.select({
-      monthly: sql<number>`coalesce(sum(amount_ils) filter (
-        where date >= ${firstOfMonth}
-          and (payment_method != 'cheque' or exists (
-            select 1 from ${chequesTable} c where c.payment_voucher_id = ${paymentVouchersTable.id} and c.status = 'cleared'
-          ))
-      ), 0)`,
-      cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)`,
-    }).from(paymentVouchersTable),
+    db.select({ cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)` }).from(receiptVouchersTable),
+    db.select({ cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)` }).from(paymentVouchersTable),
     db.select({
       pending: sql<number>`count(*) filter (where status in ('pending', 'deposited'))`,
       incoming: sql<number>`coalesce(sum(amount_ils) filter (where type = 'incoming' and status in ('pending', 'deposited')), 0)`,
@@ -90,7 +77,19 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
   // one number a landlord opens this screen for. Both figures come from the
   // aging report via computeNotices, the same source the arrears page and the
   // bell use, so the headline can never disagree with the page it links to.
-  const notices = await computeNotices(db, { expiryHorizonDays: 30 });
+  const [notices, flow, future] = await Promise.all([
+    computeNotices(db, { expiryHorizonDays: 60 }),
+    db.select({
+      currentReceipts: received(sql`${m.txnDate} >= ${firstOfMonth}`),
+      currentPayments: paid(sql`${m.txnDate} >= ${firstOfMonth}`),
+      previousReceipts: received(sql`${m.txnDate} < ${firstOfMonth}`),
+      previousPayments: paid(sql`${m.txnDate} < ${firstOfMonth}`),
+    }).from(m).innerJoin(accountsTable,eq(accountsTable.id,m.accountId)).where(and(eq(m.status,"posted"),inArray(accountsTable.kind,["cash","bank"]),inArray(m.sourceType,["receipt","payment","cheque"]),gte(m.txnDate,previousMonth),lte(m.txnDate,asOf))),
+    db.select({
+      next7: sql<string>`coalesce(sum(${rentChargesTable.amountILS}-${rentChargesTable.allocatedILS}) filter (where ${rentChargesTable.dueDate} <= ${dayAhead(7)}),0)`,
+      next30: sql<string>`coalesce(sum(${rentChargesTable.amountILS}-${rentChargesTable.allocatedILS}),0)`,
+    }).from(rentChargesTable).where(and(ne(rentChargesTable.status,'cancelled'),eq(rentChargesTable.kind,'rent'),sql`${rentChargesTable.amountILS}>${rentChargesTable.allocatedILS}`,sql`${rentChargesTable.dueDate}>${asOf}`,lte(rentChargesTable.dueDate,dayAhead(30)))),
+  ]);
   const unaccruedILS = Math.round(notices.contractsMissingCharges.reduce((s, c) => s + c.missingILS, 0) * 100) / 100;
   const overAccruedILS = Math.round(notices.contractsOverAccrued.reduce((s, c) => s + c.excessILS, 0) * 100) / 100;
   smark("summary_computed");
@@ -101,15 +100,24 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     vacantUnits: Number(units[0]?.vacant ?? 0),
     totalTenants: Number(tenants[0]?.count ?? 0),
     activeContracts: contracts.length,
-    expiringContractsSoon: contracts.filter(c => c.endDate <= thirtyDaysFromNow).length,
+    expiringContractsSoon: notices.expiringContracts.filter(c=>c.daysToExpiry<=30).length,
+    expiringContractsNext60: notices.expiringContracts.length,
+    expiredActiveContracts: contracts.filter(c=>c.endDate<asOf).length,
+    asOf, ledgerFlowAvailable: true,
+    previousMonthReceiptsILS: Number(flow[0]?.previousReceipts ?? 0),
+    previousMonthPaymentsILS: Number(flow[0]?.previousPayments ?? 0),
+    dueNext7ILS: Number(future[0]?.next7 ?? 0),
+    dueNext30ILS: Number(future[0]?.next30 ?? 0),
+    currentReceivableILS: notices.receivables.currentILS,
+    overdueTenantsCount: notices.counts.overdue,
     activeContractTotalILS,
     activeContractAdjustmentsILS,
     activeContractNetTotalILS,
     pendingIncomingChequesILS,
     pendingOutgoingChequesILS,
     pendingChequesTotalILS,
-    monthlyReceiptsILS: Number(receipts[0]?.monthly ?? 0),
-    monthlyPaymentsILS: Number(payments[0]?.monthly ?? 0),
+    monthlyReceiptsILS: Number(flow[0]?.currentReceipts ?? 0),
+    monthlyPaymentsILS: Number(flow[0]?.currentPayments ?? 0),
     cashBalanceILS: cashBalance,
     totalBankBalanceILS: totalBankBalance,
     pendingCheques: Number(cheques[0]?.pending ?? 0),

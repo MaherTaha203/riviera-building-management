@@ -28,4 +28,14 @@ export interface DashboardSummary {
   overdueReceivableILS?: number;
   unaccruedRentILS?: number;
   overAccruedRentILS?: number;
+  asOf?: string;
+  previousMonthReceiptsILS?: number;
+  previousMonthPaymentsILS?: number;
+  ledgerFlowAvailable?: boolean;
+  dueNext7ILS?: number;
+  dueNext30ILS?: number;
+  currentReceivableILS?: number;
+  overdueTenantsCount?: number;
+  expiringContractsNext60?: number;
+  expiredActiveContracts?: number;
 }
