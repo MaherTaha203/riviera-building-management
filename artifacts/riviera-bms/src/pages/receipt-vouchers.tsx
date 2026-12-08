@@ -1,3 +1,5 @@
+import { ProfileLink } from "@/components/EntityProfile";
+import { useFinancialProfile, VoucherProfile } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
@@ -65,8 +67,11 @@ export default function ReceiptVouchers() {
   const validScope=useTenantScopeGuard(contextId);
   usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[contextId]);
   const { canWrite } = usePermissions();
+  const profile=useFinancialProfile("voucherId");
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[profile.id]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: vouchers = [], isLoading, isError, isFetching } = useListReceiptVouchers();
+  const selected=(vouchers as any[]).find(v=>v.id===profile.id&&(contextId===null||v.tenantId===contextId));
   const { data: tenants = [] } = useListTenants();
   const { data: contracts = [] } = useListContracts();
   const { data: rates } = useGetExchangeRates();
@@ -217,6 +222,7 @@ export default function ReceiptVouchers() {
       await del.mutateAsync({ id: deleteId });
       invalidateFinancial(qc);
       toast({ title: "تم حذف السند" });
+      if(deleteId===profile.id)profile.close();
     } catch (e: any) {
       toast({ title: "خطأ", description: e.message, variant: "destructive" });
     } finally {
@@ -290,7 +296,6 @@ export default function ReceiptVouchers() {
                 <TableHead>طريقة الدفع</TableHead>
                 <TableHead>المبلغ</TableHead>
                 <TableHead>ملاحظات</TableHead>
-                <TableHead>إجراءات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -298,10 +303,9 @@ export default function ReceiptVouchers() {
                 // A cheque-method receipt settles (credits the tenant) only once
                 // its auto-created cheque clears; while pending/bounced the
                 // underlying receivable stays open — surfaced here as a badge.
-                const chequeLocked = v.chequeStatus != null && v.chequeStatus !== "pending";
                 return (
                 <TableRow key={v.id}>
-                  <TableCell className="font-mono text-sm ltr-nums">{v.voucherNumber}</TableCell>
+                  <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>profile.show(v.id)}>{v.voucherNumber}</ProfileLink></TableCell>
                   <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                   <TableCell>{v.payerName}{v.tenantName ? ` (${v.tenantName})` : ""}</TableCell>
                   <TableCell>
@@ -314,30 +318,12 @@ export default function ReceiptVouchers() {
                   </TableCell>
                   <TableCell className="ltr-nums font-semibold text-emerald-600">{formatAmount(v.amountILS, "ILS")}</TableCell>
                   <TableCell className="text-muted-foreground text-sm">{v.notes ?? "—"}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <Button size="sm" variant="ghost" title="طباعة" onClick={() => print(<ReceiptVoucherDoc v={v} />, { title: `سند قبض ${v.voucherNumber}`, refNumber: v.voucherNumber })}>
-                        <Printer size={14} />
-                      </Button>
-                      <PermissionButton size="sm" variant="ghost" onClick={() => openEdit(v)}>
-                        <Pencil size={14} />
-                      </PermissionButton>
-                      <PermissionButton
-                        size="sm" variant="ghost" className="text-destructive"
-                        title={chequeLocked ? "تعذّر الحذف: الشيك المرتبط تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" : "حذف"}
-                        disabled={chequeLocked}
-                        onClick={() => setDeleteId(v.id)}
-                      >
-                        <Trash2 size={14} />
-                      </PermissionButton>
-                    </div>
-                  </TableCell>
                 </TableRow>
                 );
               })}
               {vouchers.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-12">
+                  <TableCell colSpan={6} className="text-center py-12">
                     <div className="flex flex-col items-center gap-3 text-muted-foreground">
                       <p className="text-sm">لا توجد سندات قبض حالياً</p>
                       <PermissionButton size="sm" variant="outline" onClick={openNew}>
@@ -353,6 +339,7 @@ export default function ReceiptVouchers() {
       </Card>
 
       {/* Form Dialog */}
+      <VoucherProfile id={profile.id} record={selected} receipt={true} method={payMethodLabels} status={chequeStatusLabels} busy={isLoading||isFetching} blocked={isError} onClose={()=>{if(!open&&!deleteId)profile.close();}} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<ReceiptVoucherDoc v={selected}/>,{title:`سند قبض ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7">
@@ -482,7 +469,7 @@ export default function ReceiptVouchers() {
             <AlertDialogDescription>سيُعكس الأثر المحاسبي للسند وتُحرر تخصيصاته عند الاقتضاء. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
+            <AlertDialogAction onClick={handleDelete} disabled={del.isPending} className="bg-destructive ">حذف</AlertDialogAction>
             <AlertDialogCancel>إلغاء</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>

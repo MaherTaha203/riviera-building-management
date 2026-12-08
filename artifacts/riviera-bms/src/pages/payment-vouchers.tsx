@@ -1,3 +1,5 @@
+import { ProfileLink } from "@/components/EntityProfile";
+import { useFinancialProfile, VoucherProfile } from "@/components/FinancialProfile";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { useMemo, useState } from "react";
@@ -59,8 +61,11 @@ const chequeStatusColors: Record<string, "default" | "secondary" | "destructive"
 
 export default function PaymentVouchers() {
   const { canWrite } = usePermissions();
+  const profile=useFinancialProfile("voucherId");
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);},[profile.id]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: vouchers = [], isLoading, isError, isFetching } = useListPaymentVouchers();
+  const selected=(vouchers as any[]).find(v=>v.id===profile.id);
   const { data: rates } = useGetExchangeRates();
   const { data: bankAccounts = [] } = useListBankAccounts();
   const create = useCreatePaymentVoucher();
@@ -201,6 +206,7 @@ export default function PaymentVouchers() {
       await del.mutateAsync({ id: deleteId });
       invalidateFinancial(qc);
       toast({ title: "تم حذف السند" });
+      if(deleteId===profile.id)profile.close();
     } catch (e: any) {
       toast({ title: "خطأ", description: e.message, variant: "destructive" });
     } finally {
@@ -271,15 +277,13 @@ export default function PaymentVouchers() {
                 <TableHead>طريقة الدفع</TableHead>
                 <TableHead>المبلغ</TableHead>
                 <TableHead>ملاحظات</TableHead>
-                <TableHead>إجراءات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.map((v: any) => {
-                const chequeLocked = v.chequeStatus != null && v.chequeStatus !== "pending";
                 return (
                 <TableRow key={v.id}>
-                  <TableCell className="font-mono text-sm ltr-nums">{v.voucherNumber}</TableCell>
+                  <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>profile.show(v.id)}>{v.voucherNumber}</ProfileLink></TableCell>
                   <TableCell className="ltr-nums">{formatDate(v.date)}</TableCell>
                   <TableCell>{v.beneficiaryName}</TableCell>
                   <TableCell><Badge variant="outline">{v.category}</Badge></TableCell>
@@ -293,30 +297,12 @@ export default function PaymentVouchers() {
                   </TableCell>
                   <TableCell className="ltr-nums font-semibold text-rose-600">{formatAmount(v.amountILS, "ILS")}</TableCell>
                   <TableCell className="text-muted-foreground text-sm">{v.notes ?? "—"}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <Button size="sm" variant="ghost" title="طباعة" onClick={() => print(<PaymentVoucherDoc v={v} />, { title: `سند صرف ${v.voucherNumber}`, refNumber: v.voucherNumber })}>
-                        <Printer size={14} />
-                      </Button>
-                      <PermissionButton size="sm" variant="ghost" onClick={() => openEdit(v)}>
-                        <Pencil size={14} />
-                      </PermissionButton>
-                      <PermissionButton
-                        size="sm" variant="ghost" className="text-destructive"
-                        title={chequeLocked ? "تعذّر الحذف: الشيك المرتبط تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" : "حذف"}
-                        disabled={chequeLocked}
-                        onClick={() => setDeleteId(v.id)}
-                      >
-                        <Trash2 size={14} />
-                      </PermissionButton>
-                    </div>
-                  </TableCell>
                 </TableRow>
                 );
               })}
               {vouchers.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center py-12">
+                  <TableCell colSpan={7} className="text-center py-12">
                     <div className="flex flex-col items-center gap-3 text-muted-foreground">
                       <p className="text-sm">لا توجد سندات صرف حالياً</p>
                       <PermissionButton size="sm" variant="outline" onClick={openNew}>
@@ -332,6 +318,7 @@ export default function PaymentVouchers() {
       </Card>
 
       {/* Form Dialog */}
+      <VoucherProfile id={profile.id} record={selected} receipt={false} method={payMethodLabels} status={chequeStatusLabels} busy={isLoading||isFetching} blocked={isError} onClose={()=>{if(!open&&!deleteId)profile.close();}} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<PaymentVoucherDoc v={selected}/>,{title:`سند صرف ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7">
@@ -460,7 +447,7 @@ export default function PaymentVouchers() {
             <AlertDialogDescription>سيُعكس الأثر المحاسبي للسند. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex-row-reverse gap-2">
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive ">حذف</AlertDialogAction>
+            <AlertDialogAction onClick={handleDelete} disabled={del.isPending} className="bg-destructive ">حذف</AlertDialogAction>
             <AlertDialogCancel>إلغاء</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>

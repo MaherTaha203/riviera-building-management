@@ -1,3 +1,4 @@
+import { MovementSource } from "@/components/FinancialProfile";
 import { useGetCashFund, useListCashTransactions } from "@workspace/api-client-react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -97,7 +98,7 @@ export default function CashFund() {
                   <TableRow key={t.id}>
                     <TableCell className="text-muted-foreground ltr-nums">{t.id}</TableCell>
                     <TableCell className="ltr-nums">{formatDate(t.date)}</TableCell>
-                    <TableCell>{t.description}</TableCell>
+                    <TableCell><MovementSource type={t.referenceType} id={t.referenceId}>{t.description}</MovementSource></TableCell>
                     <TableCell className="text-emerald-600 font-medium ltr-nums">{t.credit > 0 ? formatAmount(t.credit, "ILS") : "-"}</TableCell>
                     <TableCell className="text-rose-600 font-medium ltr-nums">{t.debit > 0 ? formatAmount(t.debit, "ILS") : "-"}</TableCell>
                     <TableCell className={`font-bold ltr-nums ${t.balance >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatAmount(t.balance, "ILS")}</TableCell>
