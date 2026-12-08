@@ -31,6 +31,70 @@ async function login(username: string, password = pass) {
 try {
   const a = await seed("admin"), b = await seed("admin"), m = await seed("manager"), v = await seed("viewer");
   const at = await login(a.username), bt = await login(b.username), mt = await login(m.username), vt = await login(v.username);
+  // E02A: simulate a database audit insert failure against the isolated fixture.
+  // A rejected request must leave every affected operational and ledger row intact.
+  const unitBody = {unitNumber:"E02-"+tag, floor:"1", type:"apartment", area:80, status:"vacant"};
+  const tenantBody = {name:"E02-"+tag, type:"individual", phone:"0"};
+  const createFixture = async (path:string, body:unknown) => {
+    const response=await request(path,"POST",at,body);
+    assert.equal(response.status,201,"fixture creation "+path);
+    return await response.json() as {id:number};
+  };
+  const unit=await createFixture("/units",unitBody);
+  const tenant=await createFixture("/tenants",tenantBody);
+  const contractBody={tenantId:tenant.id,unitId:unit.id,startDate:"2099-01-01",endDate:"2099-12-31",rentAmount:100,currency:"ILS",exchangeRate:1,paymentFrequency:"monthly",rentBasis:"per_period"};
+  const contract=await createFixture("/contracts",contractBody);
+  const freeUnit=await createFixture("/units",{...unitBody,unitNumber:unitBody.unitNumber+"-free"});
+  const freeTenant=await createFixture("/tenants",{...tenantBody,name:tenantBody.name+"-free"});
+  assert.equal((await request("/settings","GET",at)).status,200);
+  assert.equal((await request("/settings/exchange-rates","GET",at)).status,200);
+  // The full snapshot excludes sequence counters, which PostgreSQL deliberately
+  // does not roll back. Data rows and every financial movement must be identical.
+  const snapshot=async()=> (await db.execute(sql`
+    SELECT jsonb_build_object(
+      'units',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM units t),
+      'tenants',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM tenants t),
+      'contracts',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM contracts t),
+      'charges',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM rent_charges t),
+      'allocations',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM receipt_allocations t),
+      'movements',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM financial_movements t),
+      'settings',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM settings t),
+      'rates',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM exchange_rates t),
+      'audit',(SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM audit_log t)
+    ) AS data`)).rows[0].data;
+  const before=await snapshot();
+  await db.execute(sql`CREATE FUNCTION e02_test_reject_audit() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'E02 synthetic audit failure'; END; $`);
+  try {
+    await db.execute(sql`CREATE TRIGGER e02_test_reject_audit BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION e02_test_reject_audit()`);
+    try {
+      const attempts: Array<[string,string,unknown?]> = [
+        ["/units","POST",{...unitBody,unitNumber:unitBody.unitNumber+"-blocked"}],
+        ["/units/"+freeUnit.id,"PATCH",{description:"blocked update"}],
+        ["/units/"+freeUnit.id,"DELETE"],
+        ["/tenants","POST",{...tenantBody,name:tenantBody.name+"-blocked"}],
+        ["/tenants/"+freeTenant.id,"PATCH",{name:"blocked update"}],
+        ["/tenants/"+freeTenant.id,"DELETE"],
+        ["/contracts","POST",{...contractBody,unitId:freeUnit.id,tenantId:freeTenant.id}],
+        ["/contracts/"+contract.id,"PATCH",{notes:"blocked update"}],
+        ["/contracts/"+contract.id,"DELETE"],
+        ["/rent-charges/generate","POST",{contractId:contract.id,fromDate:"2099-01-01",upToDate:"2099-01-31"}],
+        ["/settings","PATCH",{buildingName:"blocked update"}],
+        ["/settings/exchange-rates","PATCH",{usdToILS:3.25,jodToILS:4.65}],
+      ];
+      for(const [path,method,body] of attempts){
+        assert.equal((await request(path,method,at,body)).status,500,"audit failure "+method+" "+path);
+        assert.deepEqual(await snapshot(),before,"rollback "+method+" "+path);
+      }
+    } finally { await db.execute(sql`DROP TRIGGER IF EXISTS e02_test_reject_audit ON audit_log`); }
+  } finally { await db.execute(sql`DROP FUNCTION IF EXISTS e02_test_reject_audit()`); }
+  assert.equal((await request("/contracts/"+contract.id,"PATCH",at,{notes:"audit restored"})).status,200);
+  assert.equal((await request("/units/"+freeUnit.id,"DELETE",at)).status,204);
+  assert.equal((await request("/tenants/"+freeTenant.id,"DELETE",at)).status,204);
+  assert.equal((await request("/contracts/"+contract.id,"DELETE",at)).status,204);
+  assert.equal((await request("/units/"+unit.id,"DELETE",at)).status,204);
+  assert.equal((await request("/tenants/"+tenant.id,"DELETE",at)).status,204);
+  console.log("PASS E02: 12 rejected writes rolled back with full row snapshots; normal writes recover");
+
   assert.equal((await request("/units")).status,401);
   assert.equal((await request("/units","GET",vt)).status,200);
   assert.equal((await request("/units","POST",vt,{})).status,403);
