@@ -12,11 +12,11 @@ interface AppLayoutProps {
 
 function LayoutContent({ children }: AppLayoutProps) {
   const [, navigate] = useLocation();
-  const { canWrite } = usePermissions();
+  const { canWrite, user } = usePermissions();
   useGlobalShortcuts(navigate, canWrite);
 
   return (
-    <div className="flex h-screen w-full rv-floor overflow-hidden">
+    <div data-permission-role={user?.role ?? "unverified"} className="flex h-screen w-full rv-floor overflow-hidden">
       {/* Desktop sidebar — floating rounded panel with breathing room */}
       <div className="hidden lg:block h-full shrink-0 py-3 ps-3">
         <Sidebar />
