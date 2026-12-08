@@ -1,3 +1,5 @@
+import { TenantContextBanner } from "@/components/TenantContextBanner";
+import { useTenantContext } from "@/lib/tenant-context";
 import { useState } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { useListAccountStatements, useListTenants, useListContracts } from "@workspace/api-client-react";
@@ -26,17 +28,19 @@ const chequeStatusBadge = (status: string, referenceType: string): { label: stri
 };
 
 export default function AccountStatements() {
+  const contextId=useTenantContext();
   const { data: tenants = [] } = useListTenants();
   const [tenantId, setTenantId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [queryParams, setQueryParams] = useState<any>({});
+  const [searchParams, setQueryParams] = useState<any>({});
+  const queryParams=contextId!==null?{...searchParams,tenantId:contextId}:searchParams;
 
   const { data: statement, isLoading, isError, isFetching } = useListAccountStatements(queryParams);
 
   const handleSearch = () => {
     const params: any = {};
-    if (tenantId) params.tenantId = Number(tenantId);
+    if (contextId===null&&tenantId) params.tenantId = Number(tenantId);
     if (from) params.from = from;
     if (to) params.to = to;
     setQueryParams(params);
@@ -68,6 +72,7 @@ export default function AccountStatements() {
 
   return (
     <div className="space-y-6">
+      {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/account-statements"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2"><ScrollText size={28} />كشف الحساب</h1>
@@ -86,7 +91,7 @@ export default function AccountStatements() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
             <div>
               <Label>المستأجر</Label>
-              <Select value={tenantId || "__none__"} onValueChange={v => setTenantId(v === "__none__" ? "" : v)}>
+              <Select disabled={contextId!==null} value={contextId!==null?String(contextId):tenantId || "__none__"} onValueChange={v => setTenantId(v === "__none__" ? "" : v)}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="الكل" /></SelectTrigger>
                 <SelectContent><SelectItem value="__none__">الكل</SelectItem>{(tenants as any[]).map((t: any) => <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>)}</SelectContent>
               </Select>

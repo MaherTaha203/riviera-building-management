@@ -1,3 +1,5 @@
+import { TenantContextBanner } from "@/components/TenantContextBanner";
+import { useTenantContext } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
@@ -47,9 +49,12 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export default function Contracts() {
+  const contextId=useTenantContext();
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setPlanContract(null);setAttachContract(null);},[contextId]);
   const { canWrite } = usePermissions();
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); } }, [canWrite]);
   const { data: contracts = [], isLoading, isError, isFetching } = useListContracts();
+  const scopedContracts=(contracts as any[]).filter(c=>contextId===null||c.tenantId===contextId);
   const { data: tenants = [] } = useListTenants();
   const { data: units = [] } = useListUnits();
   const { data: rates } = useGetExchangeRates();
@@ -173,7 +178,7 @@ export default function Contracts() {
   const perPeriodILS = schedule?.periods?.[0]?.amountILS ?? null;
   const lastPeriodILS = schedule?.periods?.length ? schedule.periods[schedule.periods.length - 1].amountILS : null;
 
-  const openNew = () => { setEditing(null); setForm({ ...empty }); reset(); setOpen(true); };
+  const openNew = () => { setEditing(null); setForm({ ...empty, tenantId:contextId===null?"":String(contextId) }); reset(); setOpen(true); };
   const openEdit = (c: any) => {
     setEditing(c.id);
     setForm({
@@ -194,6 +199,7 @@ export default function Contracts() {
 
   const handleSave = async () => {
     if (!canWrite) return;
+    if(contextId!==null&&(form.tenantId!==String(contextId))){toast({title:"تغير سياق المستأجر؛ أعد فتح النموذج",variant:"destructive"});return;}
     if (!validate({
       tenantId: !form.tenantId ? "اختر المستأجر" : "",
       unitId: !form.unitId ? "اختر الوحدة" : "",
@@ -249,7 +255,7 @@ export default function Contracts() {
   // Bulk print (V1.1 §7): every contract as a full lease document, one per page.
   const printAllContracts = () => print(
     <div>
-      {(contracts as any[]).map((c: any) => (
+      {scopedContracts.map((c: any) => (
         <div key={c.id} className="print-break">
           <ContractDoc c={c} attachments={attachmentsByContract[c.id] ?? []} />
         </div>
@@ -273,7 +279,7 @@ export default function Contracts() {
         { label: "إجمالي العقد (₪)", render: (c: any) => contractDisplay(c).total == null ? "—" : fmtMoney(contractDisplay(c).total, "ILS") },
         { label: "الصافي بعد التعديلات (₪)", render: (c:any)=>c.netContractTotalILS==null?(contractDisplay(c).total==null?"—":fmtMoney(contractDisplay(c).total,"ILS")):fmtMoney(c.netContractTotalILS,"ILS") },
       ]}
-      rows={contracts as any[]}
+      rows={scopedContracts}
     />,
     { title: "قائمة العقود" },
   );
@@ -282,6 +288,7 @@ export default function Contracts() {
 
   return (
     <div className="space-y-6">
+      {contextId!==null&&<TenantContextBanner tenantId={contextId} path="/contracts"/>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h1 className="text-2xl font-extrabold tracking-tight">العقود</h1><p className="text-muted-foreground mt-1 text-[12.5px]">إدارة عقود الإيجار</p></div>
         <div className="flex items-center gap-2">
@@ -291,7 +298,7 @@ export default function Contracts() {
               { label: "طباعة كل العقود", onClick: printAllContracts },
             ]}
             exportSpec={{ filename: "contracts", headers: ["رقم العقد","المستأجر","الوحدة","البداية","الانتهاء","دورية الدفع","الدفعة (شيكل)","الدفعة الأخيرة (شيكل)","عدد الدفعات","المعادل السنوي (شيكل)","إجمالي العقد (شيكل)","الصافي بعد التعديلات (شيكل)","الحالة"],
-              getRows: () => (contracts as any[]).map((c: any) => [c.contractNumber, c.tenantName, c.unitNumber, c.startDate, c.endDate, contractDisplay(c).frequency, contractDisplay(c).first ?? "", contractDisplay(c).last ?? "", contractDisplay(c).count ?? "", contractDisplay(c).annual ?? "", contractDisplay(c).total ?? "", c.netContractTotalILS ?? contractDisplay(c).total ?? "", c.status]) }}
+              getRows: () => scopedContracts.map((c: any) => [c.contractNumber, c.tenantName, c.unitNumber, c.startDate, c.endDate, contractDisplay(c).frequency, contractDisplay(c).first ?? "", contractDisplay(c).last ?? "", contractDisplay(c).count ?? "", contractDisplay(c).annual ?? "", contractDisplay(c).total ?? "", c.netContractTotalILS ?? contractDisplay(c).total ?? "", c.status]) }}
           />
           <PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة عقد</PermissionButton>
         </div>
@@ -300,7 +307,7 @@ export default function Contracts() {
       {documentsFailed && <div role="alert" className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 p-3 text-sm"><span className="text-destructive">تعذر تحميل مرفقات العقود</span><Button variant="outline" size="sm" onClick={()=>retryDocs()}>إعادة المحاولة</Button></div>}
       <Card>
         <CardContent className="p-0">
-          {(contracts as any[]).length === 0 ? (
+          {scopedContracts.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 gap-4">
               <div className="p-4 bg-muted rounded-full"><FileText size={32} className="text-muted-foreground" /></div>
               <div className="text-center">
@@ -330,7 +337,7 @@ export default function Contracts() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(contracts as any[]).map((c: any) => {
+                {scopedContracts.map((c: any) => {
                   const st = statusLabels[c.status] ?? { label: c.status, variant: "outline" as const };
                   return (
                     <TableRow key={c.id}>
@@ -378,6 +385,7 @@ export default function Contracts() {
                   id="tenantId"
                   className="mt-1"
                   invalid={!!errors.tenantId}
+                  disabled={contextId!==null}
                   value={form.tenantId}
                   onChange={v => { setForm(f => ({ ...f, tenantId: v })); clear("tenantId"); }}
                   options={(tenants as any[]).map((t: any) => ({ value: String(t.id), label: t.name }))}
