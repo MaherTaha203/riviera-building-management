@@ -53,3 +53,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Local production-data restore backups must never enter Git.
+.purge-backup/
