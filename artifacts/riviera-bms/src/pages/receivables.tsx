@@ -1,5 +1,3 @@
-import { ChargeAdjustmentDialog } from "@/components/ChargeAdjustmentDialog";
-import { getUser } from "@/lib/auth";
 import { TableReportOutput } from "@/components/TableReportOutput";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -45,7 +43,6 @@ export default function Receivables() {
   const [genOpen, setGenOpen] = useState(false);
   const generationLock = useRef(false);
   const [genForm, setGenForm] = useState(emptyGeneration);
-  const [adjustCharge,setAdjustCharge] = useState<any>(null);
   const [cancelId, setCancelId] = useState<number | null>(null);
 
   const contractList = contracts as any[];
@@ -178,7 +175,6 @@ export default function Receivables() {
                       <TableCell className="font-medium">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</TableCell>
                       <TableCell><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
                       <TableCell className="text-end">
-                        {c.status!=="cancelled" && getUser()?.role!=="viewer" && <Button variant="outline" size="sm" onClick={()=>setAdjustCharge(c)}>تعديل مالي</Button>}
                         {c.status !== "cancelled" && Number(c.allocatedILS) === 0 && !c.hasAdjustments && !(c.paymentInstallmentId != null && c.kind === "rent") ? (
                           <Button variant="ghost" size="sm" onClick={() => setCancelId(c.id)} aria-label="إلغاء">
                             <Ban className="h-4 w-4" />
@@ -194,7 +190,6 @@ export default function Receivables() {
         </CardContent>
       </Card>
 
-      {adjustCharge&&<ChargeAdjustmentDialog key={adjustCharge.id} charge={adjustCharge} onClose={()=>setAdjustCharge(null)}/>}
       <Dialog open={genOpen} onOpenChange={open=>{if(!generationLock.current)setGenOpen(open);}}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>توليد استحقاقات الإيجار</DialogTitle></DialogHeader>
