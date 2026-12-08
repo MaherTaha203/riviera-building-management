@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { invalidateFinancial, invalidateApiPaths } from "@/lib/invalidate";
 import { useGetSettings, useUpdateSettings, useGetExchangeRates, useUpdateExchangeRates, useListUsers, useCreateUser, useUpdateUser, useDeleteUser } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,7 @@ export default function Settings() {
   const saveSettings = async () => {
     try {
       await updateSettings.mutateAsync({ data: settingsForm as any });
-      qc.invalidateQueries({ queryKey: ["/api/settings"] });
+      await Promise.all([invalidateApiPaths(qc, ["/api/settings"]), invalidateFinancial(qc)]);
       toast({ title: "تم حفظ الإعدادات" });
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };
@@ -60,7 +61,7 @@ export default function Settings() {
   const saveRates = async () => {
     try {
       await updateRates.mutateAsync({ data: { usdToILS: Number(ratesForm.usdToILS), jodToILS: Number(ratesForm.jodToILS) } });
-      qc.invalidateQueries({ queryKey: ["/api/settings/exchange-rates"] });
+      await Promise.all([invalidateApiPaths(qc, ["/api/settings/exchange-rates", "/api/audit-log"]), invalidateFinancial(qc)]);
       toast({ title: "تم تحديث أسعار الصرف" });
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };
@@ -83,7 +84,7 @@ export default function Settings() {
         await createUser.mutateAsync({ data: userForm as any });
         toast({ title: "تمت الإضافة" });
       }
-      qc.invalidateQueries({ queryKey: ["/api/settings/users"] });
+      await invalidateApiPaths(qc, ["/api/settings/users", "/api/audit-log", "/api/auth/me"]);
       setUserOpen(false);
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };
@@ -92,7 +93,7 @@ export default function Settings() {
     if (!confirm("هل أنت متأكد من حذف هذا المستخدم؟")) return;
     try {
       await deleteUser.mutateAsync({ id });
-      qc.invalidateQueries({ queryKey: ["/api/settings/users"] });
+      await invalidateApiPaths(qc, ["/api/settings/users", "/api/audit-log", "/api/auth/me"]);
       toast({ title: "تم الحذف" });
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
   };

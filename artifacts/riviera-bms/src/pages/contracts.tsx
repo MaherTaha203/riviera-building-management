@@ -22,7 +22,7 @@ import { usePrint, PrintButton, fmtMoney, fmtDate } from "@/lib/print";
 import { ContractDoc, ReportTable } from "@/lib/print/documents";
 import { contractDisplay, paymentLabel } from "@/lib/contract-display";
 import { formatAmount, formatDate } from "@/lib/format";
-import { invalidateFinancial } from "@/lib/invalidate";
+import { invalidateFinancial, invalidateApiPaths } from "@/lib/invalidate";
 import { useQueryClient } from "@tanstack/react-query";
 
 const statusLabels: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
@@ -107,7 +107,7 @@ export default function Contracts() {
           fileUrl: dataUrl,
         } as any,
       });
-      qc.invalidateQueries({ queryKey: ["/api/documents"] });
+      await invalidateApiPaths(qc, ["/api/documents", "/api/audit-log"]);
       toast({ title: "تم رفع المرفق" });
     } catch (err: any) {
       toast({ title: "خطأ", description: err.message, variant: "destructive" });
@@ -119,7 +119,7 @@ export default function Contracts() {
   const handleAttachDelete = async (id: number) => {
     try {
       await delDoc.mutateAsync({ id });
-      qc.invalidateQueries({ queryKey: ["/api/documents"] });
+      await invalidateApiPaths(qc, ["/api/documents", "/api/audit-log"]);
       toast({ title: "تم حذف المرفق" });
     } catch (err: any) {
       toast({ title: "خطأ", description: err.message, variant: "destructive" });

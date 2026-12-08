@@ -40,7 +40,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
   const viewer = getUser()?.role === "viewer";
   const save = useMutation({
     mutationFn: () => customFetch(path + "/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedRevision: data.latest?.revision ?? 0, rows: rows.map(({dueDate,amount}) => ({dueDate,amount})) }) }),
-    onSuccess: async () => { await qc.invalidateQueries({queryKey:[path]}); await invalidateFinancial(qc); toast({title:"تم حفظ مسودة جدول الدفعات"}); onClose(); },
+    onSuccess: async () => { await invalidateFinancial(qc); toast({title:"تم حفظ مسودة جدول الدفعات"}); onClose(); },
     onError: (e: Error) => toast({ title:"تعذر الحفظ", description:e.message, variant:"destructive" }),
   });
   const [confirmApproval,setConfirmApproval] = useState(false);
@@ -48,7 +48,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
   const unchanged = rows.length === data.installments.length && rows.every((r,i)=>r.dueDate===data.installments[i].dueDate && cents(r.amount)===cents(data.installments[i].amount));
   const approve = useMutation({
     mutationFn: () => customFetch(path + "/approve", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedRevision:data.latest?.revision})}),
-    onSuccess: async () => {await qc.invalidateQueries({queryKey:[path]});await invalidateFinancial(qc);toast({title:"تم اعتماد جدول الدفعات؛ توليد الاستحقاقات إجراء مستقل"});onClose();},
+    onSuccess: async () => {await invalidateFinancial(qc);toast({title:"تم اعتماد جدول الدفعات؛ توليد الاستحقاقات إجراء مستقل"});onClose();},
     onError:(e:Error)=>{setConfirmApproval(false);toast({title:"تعذر الاعتماد",description:e.message,variant:"destructive"});},
   });
   const locked = viewer || approved || save.isPending || approve.isPending;
