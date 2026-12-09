@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {contractOutstanding as balance} from "./contractOutstanding.ts";
+import {contractOutstanding as balance} from "../artifacts/api-server/src/lib/contractOutstanding.ts";
 const today="2026-12-09",cutoff="2026-12-31";
-const r=(key:string,dueDate:string,cents:number)=>({key,dueDate,cents});
-const charge=(key:string,dueDate:string,amountCents:number,paidCents:number,adjustmentCents=0)=>({key,dueDate,amountCents,paidCents,adjustmentCents});
+const r=(key,dueDate,cents)=>({key,dueDate,cents});
+const charge=(key,dueDate,amountCents,paidCents,adjustmentCents=0)=>({key,dueDate,amountCents,paidCents,adjustmentCents});
 test("cross-year: complete contract is default, calendar year separate",()=>{
  const s=[r("a","2026-08-20",510000),r("b","2026-11-20",510000),r("c","2027-02-20",510000),r("d","2027-05-20",510000)];
  const b=balance(s,[charge("a","2026-08-20",510000,510000),charge("b","2026-11-20",510000,510000)],0,0,cutoff,today);
