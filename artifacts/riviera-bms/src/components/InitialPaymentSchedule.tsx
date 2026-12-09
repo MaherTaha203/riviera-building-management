@@ -3,10 +3,11 @@ import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {formatAmount} from "@/lib/format";
+import {PaymentDetailsFields,detailChoice,changeDetailChoice,validPaymentDetails,type PaymentDetails} from "@/components/PaymentDetails";
 import {Plus,Trash2} from "lucide-react";
 
 export type Method=""|"cash"|"cheque"|"bank_transfer"|"other";
-export type InitialRow={key:number;dueDate:string;amount:string;method:Method};
+export type InitialRow={key:number;dueDate:string;amount:string;method:Method;paymentDetails?:PaymentDetails|null};
 export type InitialSchedule={mode:""|"auto"|"manual"|"mixed";rows:InitialRow[]};
 export const emptyInitialSchedule=():InitialSchedule=>({mode:"",rows:[]});
 const methods=[["","تحدد لاحقاً"],["cash","نقدي"],["cheque","شيك"],["bank_transfer","حوالة بنكية"],["other","أخرى"]];
@@ -14,7 +15,7 @@ const cents=(v:string)=>/^\d+(\.\d{1,2})?$/.test(v)&&Number.isSafeInteger(Math.r
 export const isDay=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 export function validInitialSchedule(value:InitialSchedule,total:string,start:string,end:string){
   const n=cents(total);
-  return !!value.mode&&n!==null&&n>0&&n<=99999999999999&&isDay(start)&&isDay(end)&&start<=end&&value.rows.length>0&&value.rows.length<=600&&value.rows.every(r=>(cents(r.amount)??0)>0&&isDay(r.dueDate)&&r.dueDate>=start&&r.dueDate<=end)&&value.rows.reduce((s,r)=>s+(cents(r.amount)??0),0)===n;
+  return !!value.mode&&n!==null&&n>0&&n<=99999999999999&&isDay(start)&&isDay(end)&&start<=end&&value.rows.length>0&&value.rows.length<=600&&value.rows.every(r=>(cents(r.amount)??0)>0&&isDay(r.dueDate)&&r.dueDate>=start&&r.dueDate<=end&&validPaymentDetails(r.paymentDetails,r.amount))&&value.rows.reduce((s,r)=>s+(cents(r.amount)??0),0)===n;
 }
 function dateAt(start:string,offset:number){
   const date=new Date(start+"T00:00:00Z"),day=date.getUTCDate();
@@ -64,8 +65,8 @@ export function InitialPaymentSchedule({value,onChange,total,start,end,currency,
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
       <label className="text-xs">التاريخ<Input type="date" dir="ltr" min={start} max={end} value={r.dueDate} aria-label={"تاريخ الدفعة "+(i+1)} disabled={disabled||value.mode==="auto"} onChange={e=>edit(r.key,{dueDate:e.target.value})}/></label>
       <label className="text-xs">المبلغ ({currency})<Input dir="ltr" inputMode="decimal" value={r.amount} aria-label={"مبلغ الدفعة "+(i+1)} disabled={disabled||value.mode==="auto"} onChange={e=>edit(r.key,{amount:e.target.value})}/></label>
-      <label className="text-xs">وسيلة الدفع<select className="h-9 w-full rounded-md border bg-background px-2" aria-label={"وسيلة دفع الدفعة "+(i+1)} disabled={disabled} value={r.method} onChange={e=>edit(r.key,{method:e.target.value as Method})}>{methods.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label></div>
-      {r.method==="cheque"&&<p className="text-xs text-muted-foreground">اتفاق على شيك فقط. عند الاستلام يُسجل الشيك من سند القبض؛ لا يعتبر المبلغ محصلاً.</p>}{r.method==="bank_transfer"&&<p className="text-xs text-muted-foreground">تسجل الحوالة عند وصولها فعلياً.</p>}
+      <label className="text-xs">وسيلة الدفع<select className="h-9 w-full rounded-md border bg-background px-2" aria-label={"وسيلة دفع الدفعة "+(i+1)} disabled={disabled} value={detailChoice(r.method||null,r.paymentDetails)} onChange={e=>{const x=changeDetailChoice(e.target.value,r.paymentDetails);edit(r.key,{method:x.method??"",paymentDetails:x.details});}}>{methods.map(([v,l])=><option key={v} value={v}>{l}</option>)}<option value="mixed">عدة وسائل</option></select></label></div>
+      <PaymentDetailsFields index={i+1} method={r.method||null} details={r.paymentDetails} amount={r.amount} currency={currency} disabled={disabled} onChange={v=>edit(r.key,{paymentDetails:v})}/>
     </div>)}</div>
     {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
     <p className="text-xs text-muted-foreground">{validInitialSchedule(value,total,start,end)?"الدفعات مطابقة لقيمة العقد.":"راجع المجموع والتواريخ؛ يجب مطابقة كامل قيمة العقد."}</p>

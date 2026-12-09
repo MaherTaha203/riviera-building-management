@@ -6,6 +6,7 @@ import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard, useEntityContext, entityPath, tenantPath } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
+import { cleanPaymentDetails } from "@/components/PaymentDetails";
 import { InitialPaymentSchedule, emptyInitialSchedule, validInitialSchedule } from "@/components/InitialPaymentSchedule";
 import { customFetch } from "@workspace/api-client-react";
 import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
@@ -259,7 +260,7 @@ export default function Contracts() {
         toast({ title: "تم التحديث" });
       } else {
         createLock.current=true;setCreatingPlan(true);
-        await customFetch("/api/contracts/with-payment-plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,rentBasis:"annual",paymentFrequency:"monthly",paymentCount:null,paymentMethod:null,initialPaymentRows:initialPlan.rows.map(r=>({dueDate:r.dueDate,amount:r.amount,paymentMethod:r.method||null}))})});
+        await customFetch("/api/contracts/with-payment-plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,rentBasis:"annual",paymentFrequency:"monthly",paymentCount:null,paymentMethod:null,initialPaymentRows:initialPlan.rows.map(r=>({dueDate:r.dueDate,amount:r.amount,paymentMethod:r.method||null,...(cleanPaymentDetails(r.paymentDetails)?{paymentDetails:cleanPaymentDetails(r.paymentDetails)}:{})}))})});
         toast({ title: "تم حفظ العقد وجدول الدفعات معاً" });
       }
       invalidateFinancial(qc);
