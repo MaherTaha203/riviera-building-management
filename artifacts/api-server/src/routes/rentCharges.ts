@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, rentChargesTable, contractsTable, tenantsTable, settingsTable, chargeAdjustmentsTable } from "@workspace/db";
+import { db, rentChargesTable, contractsTable, tenantsTable, settingsTable, chargeAdjustmentsTable, contractPaymentInstallmentsTable, contractPaymentPlansTable } from "@workspace/db";
 import { and, eq, sql, asc, inArray } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -159,7 +159,8 @@ router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeB
     if (!existing) return null;
     const [adjusted] = await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,id)).limit(1);
     if(adjusted) throw Object.assign(new Error("استحقاق عليه تعديلات مالية موثقة؛ استخدم تعديلاً مالياً جديداً"),{status:409,expose:true});
-    if (existing.paymentInstallmentId != null && existing.kind === "rent") {
+    const [carried] = await tx.select({id:contractPaymentInstallmentsTable.id}).from(contractPaymentInstallmentsTable).innerJoin(contractPaymentPlansTable,eq(contractPaymentPlansTable.id,contractPaymentInstallmentsTable.planId)).where(and(eq(contractPaymentInstallmentsTable.carriedChargeId,id),eq(contractPaymentPlansTable.status,"approved"))).limit(1);
+    if ((existing.paymentInstallmentId != null || carried) && existing.kind === "rent") {
       if (req.body.amountILS != null || req.body.dueDate != null) throw Object.assign(new Error("عدّل الدفعة من إجراءات الخصم أو إعادة الجدولة؛ لا يجوز تغيير استحقاق الجدول المعتمد مباشرة"),{status:409,expose:true});
       if (req.body.notes === undefined) return existing;
       const [row] = await tx.update(rentChargesTable).set({notes:req.body.notes??null}).where(eq(rentChargesTable.id,id)).returning();
@@ -200,7 +201,8 @@ router.post("/rent-charges/:id/cancel", authMiddleware, async (req, res): Promis
     if (!existing) return { notFound: true as const };
     const [adjusted] = await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,id)).limit(1);
     if(adjusted) throw Object.assign(new Error("استحقاق عليه تعديلات مالية موثقة؛ استخدم تعديلاً مالياً جديداً"),{status:409,expose:true});
-    if (existing.paymentInstallmentId != null && existing.kind === "rent") throw Object.assign(new Error("لا يمكن إلغاء دفعة من جدول معتمد مباشرة"),{status:409,expose:true});
+    const [carried] = await tx.select({id:contractPaymentInstallmentsTable.id}).from(contractPaymentInstallmentsTable).innerJoin(contractPaymentPlansTable,eq(contractPaymentPlansTable.id,contractPaymentInstallmentsTable.planId)).where(and(eq(contractPaymentInstallmentsTable.carriedChargeId,id),eq(contractPaymentPlansTable.status,"approved"))).limit(1);
+    if ((existing.paymentInstallmentId != null || carried) && existing.kind === "rent") throw Object.assign(new Error("لا يمكن إلغاء دفعة من جدول معتمد مباشرة"),{status:409,expose:true});
     if (Number(existing.allocatedILS) > 0.005) return { conflict: true as const };
     const [row] = await tx.update(rentChargesTable).set({ status: "cancelled" }).where(eq(rentChargesTable.id, id)).returning();
     await clearChargeLedger(tx, id); // reverse the accrual entry

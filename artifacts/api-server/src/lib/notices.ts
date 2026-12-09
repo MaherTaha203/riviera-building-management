@@ -170,6 +170,7 @@ export async function computeNotices(exec: Exec = db, opts: { asOf?: string; exp
   // "nothing missing" while eight months had never been charged at all.
   const liveCharges = await exec
     .select({
+      id: rentChargesTable.id,
       contractId: rentChargesTable.contractId,
       periodStart: rentChargesTable.periodStart,
       paymentInstallmentId: rentChargesTable.paymentInstallmentId,
@@ -178,10 +179,10 @@ export async function computeNotices(exec: Exec = db, opts: { asOf?: string; exp
     })
     .from(rentChargesTable)
     .where(and(ne(rentChargesTable.status, "cancelled"), eq(rentChargesTable.kind, "rent")));
-  const chargesBy = new Map<number, Array<{ periodStart: string; paymentInstallmentId: number | null; amount: number }>>();
+  const chargesBy = new Map<number, Array<{ id:number; periodStart: string; paymentInstallmentId: number | null; amount: number }>>();
   for (const r of liveCharges) {
     const list = chargesBy.get(r.contractId) ?? [];
-    list.push({ periodStart: r.periodStart, paymentInstallmentId: r.paymentInstallmentId, amount: Number(r.amountILS) });
+    list.push({ id:r.id, periodStart: r.periodStart, paymentInstallmentId: r.paymentInstallmentId, amount: Number(r.amountILS) });
     chargesBy.set(r.contractId, list);
   }
 
@@ -194,7 +195,9 @@ export async function computeNotices(exec: Exec = db, opts: { asOf?: string; exp
       const plan=await approvedPaymentSchedule(exec,c);
       if (!plan) continue;
       const charges=chargesBy.get(c.id)??[];
-      const charged=new Map(charges.map(r=>[r.paymentInstallmentId,r.amount]));
+      const carried=new Map(plan.installments.flatMap(p=>p.carriedChargeId==null?[]:[[p.carriedChargeId,p.id] as const]));
+      const installmentOf=(r:typeof charges[number])=>carried.get(r.id)??r.paymentInstallmentId;
+      const charged=new Map(charges.map(r=>[installmentOf(r),r.amount]));
       const expected=new Map(plan.installments.map(p=>[p.id,p.amountILSCents/100]));
       const elapsed=plan.installments.filter(p=>p.dueDate<=asOf);
       const missing=elapsed.filter(p=>!charged.has(p.id));
@@ -206,13 +209,13 @@ export async function computeNotices(exec: Exec = db, opts: { asOf?: string; exp
         accruedILS:round2(elapsed.reduce((n,p)=>n+(charged.get(p.id)??0),0)),missingILS,
       });
       const chargedILS=round2(charges.reduce((n,r)=>n+r.amount,0));
-      const scheduledILS=round2(charges.reduce((n,r)=>n+(r.paymentInstallmentId==null?0:expected.get(r.paymentInstallmentId)??0),0));
+      const scheduledILS=round2(charges.reduce((n,r)=>n+(expected.get(installmentOf(r)??-1)??0),0));
       const excessILS=round2(chargedILS-scheduledILS);
       if(excessILS>0.005) contractsOverAccrued.push({
         contractId:c.id,contractNumber:c.contractNumber,tenantId:c.tenantId,tenantName:c.tenantName??null,
         chargedILS,scheduledILS,excessILS,
-        mismatchedPeriods:charges.filter(r=>Math.abs(r.amount-(r.paymentInstallmentId==null?0:expected.get(r.paymentInstallmentId)??0))>=0.005).length,
-        unscheduledPeriods:charges.filter(r=>r.paymentInstallmentId==null||!expected.has(r.paymentInstallmentId)).length,
+        mismatchedPeriods:charges.filter(r=>Math.abs(r.amount-(expected.get(installmentOf(r)??-1)??0))>=0.005).length,
+        unscheduledPeriods:charges.filter(r=>!expected.has(installmentOf(r)??-1)).length,
       });
       continue;
     }

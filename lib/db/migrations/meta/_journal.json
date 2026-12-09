@@ -106,6 +106,13 @@
       "when": 1796796000000,
       "tag": "0014_installment_payment_method",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796796000001,
+      "tag": "0015_prospective_rescheduling",
+      "breakpoints": true
     }
   ]
 }

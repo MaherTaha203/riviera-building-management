@@ -14,6 +14,8 @@ export const contractPaymentPlansTable = pgTable("contract_payment_plans", {
   exchangeRate: numeric("exchange_rate", { precision: 10, scale: 4 }).notNull(),
   total: numeric("total", { precision: 14, scale: 2 }).notNull(),
   totalILS: numeric("total_ils", { precision: 14, scale: 2 }).notNull(),
+  revisionReason: text("revision_reason"),
+  effectiveDate: date("effective_date", {mode:"string"}),
   createdBy: integer("created_by").notNull().references(() => usersTable.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
@@ -30,9 +32,13 @@ export const contractPaymentInstallmentsTable = pgTable("contract_payment_instal
   position: integer("position").notNull(),
   dueDate: date("due_date", { mode: "string" }).notNull(),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
-  paymentMethod: text("payment_method"),
+  paymentMethod: text("payment_method").$type<"cash"|"cheque"|"bank_transfer"|"other">(),
+  // Historical charge identity carried into a new agreement; never reissued.
+  carriedChargeId: integer("carried_charge_id"),
 }, t => [
   unique("contract_payment_installments_position_uq").on(t.planId, t.position),
+  unique("contract_payment_installments_carry_uq").on(t.planId,t.carriedChargeId),
+  check("contract_payment_installments_carry_ck",sql`${t.carriedChargeId} > 0`),
   check("contract_payment_installments_position_ck", sql`${t.position} > 0`),
   check("contract_payment_installments_amount_ck", sql`${t.amount} > 0`),
   check("contract_payment_installments_method_ck", sql`${t.paymentMethod} in ('cash', 'cheque', 'bank_transfer', 'other')`),
