@@ -99,6 +99,13 @@
       "when": 1796666400001,
       "tag": "0013_charge_adjustments",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796796000000,
+      "tag": "0014_installment_payment_method",
+      "breakpoints": true
     }
   ]
 }

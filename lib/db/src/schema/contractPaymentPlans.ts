@@ -30,9 +30,11 @@ export const contractPaymentInstallmentsTable = pgTable("contract_payment_instal
   position: integer("position").notNull(),
   dueDate: date("due_date", { mode: "string" }).notNull(),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  paymentMethod: text("payment_method"),
 }, t => [
   unique("contract_payment_installments_position_uq").on(t.planId, t.position),
   check("contract_payment_installments_position_ck", sql`${t.position} > 0`),
   check("contract_payment_installments_amount_ck", sql`${t.amount} > 0`),
+  check("contract_payment_installments_method_ck", sql`${t.paymentMethod} in ('cash', 'cheque', 'bank_transfer', 'other')`),
   index("contract_payment_installments_due_date_idx").on(t.dueDate),
 ]);

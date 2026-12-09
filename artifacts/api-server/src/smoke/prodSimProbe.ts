@@ -256,6 +256,7 @@ async function main(): Promise<void> {
   ];
   check((await req("POST", planPath + "/draft", {expectedRevision: 0, rows: [{dueDate: "2097-04-11", amount: "1"}]})).status === 400, "draft rejects out-of-term date");
   check((await req("POST", planPath + "/draft", {expectedRevision: 0, rows: [{dueDate: "2097-04-10", amount: "268001"}]})).status === 400, "draft rejects overscheduling");
+  check((await req("POST",planPath+"/draft",{expectedRevision:0,rows:[{dueDate:"2096-04-11",amount:"1",paymentMethod:"invalid"}]})).status===400,"draft rejects invalid payment method");
   const firstDraft = await req("POST", planPath + "/draft", {expectedRevision: 0, rows: planRows.slice(0, 3)});
   if (firstDraft.status !== 201) throw new Error("draft fixture: " + firstDraft.status + " " + await firstDraft.text());
   const draft = await firstDraft.json() as { complete: boolean; difference: string };

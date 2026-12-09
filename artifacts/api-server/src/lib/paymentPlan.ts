@@ -5,13 +5,17 @@
  * separately by the accounting integration. No writes or legacy behaviour.
  */
 export type PaymentAmount = number | string;
+export const PAYMENT_METHODS = ["cash","cheque","bank_transfer","other"] as const;
+export type PaymentMethod = typeof PAYMENT_METHODS[number];
 export interface PaymentPlanRow {
   dueDate: string;
   amount: PaymentAmount;
+  paymentMethod?: PaymentMethod | null;
 }
 export interface ValidatedPaymentRow {
   dueDate: string;
   amountCents: number;
+  paymentMethod?: PaymentMethod | null;
 }
 export interface ValidatedPaymentPlan {
   rows: ValidatedPaymentRow[];
@@ -77,7 +81,8 @@ export function validatePaymentPlan(input: {
     }
     const amountCents = paymentAmountCents(row.amount);
     if (amountCents <= 0) throw new Error("Instalment must be positive");
-    return { dueDate: row.dueDate, amountCents };
+    if (row.paymentMethod != null && !PAYMENT_METHODS.includes(row.paymentMethod)) throw new Error("Invalid agreed payment method");
+    return { dueDate: row.dueDate, amountCents, ...(row.paymentMethod != null ? {paymentMethod:row.paymentMethod} : {}) };
   });
   let scheduledCents = 0;
   for (const row of rows) {

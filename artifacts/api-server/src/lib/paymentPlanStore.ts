@@ -75,7 +75,7 @@ export async function savePaymentPlanDraft(contractId: number, rows: readonly Pa
     }).returning();
     const installments = validated.rows.length === 0 ? [] : await tx.insert(contractPaymentInstallmentsTable)
       .values(validated.rows.map((row, index) => ({ planId: plan.id, position: index + 1,
-        dueDate: row.dueDate, amount: (row.amountCents / 100).toFixed(2) }))).returning();
+        dueDate: row.dueDate, amount: (row.amountCents / 100).toFixed(2), paymentMethod: row.paymentMethod??null }))).returning();
     await logAction(user, "CREATE", "contract_payment_plan", plan.id,
       JSON.stringify({ contractId, revision: plan.revision, count: installments.length, total: agreement.total, scheduled: (validated.scheduledCents / 100).toFixed(2) }), tx);
     return { agreement, plan, installments, complete: validated.complete, difference: (validated.differenceCents / 100).toFixed(2) };
