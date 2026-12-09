@@ -1,3 +1,4 @@
+import { ContractBalancePanel, summarizeBalances } from "@/components/ContractBalancePanel";
 import {FinancialAction} from "@/components/FinancialOperations";
 import { Coins as PageIcon } from "lucide-react";
 import { useLocation } from "wouter";
@@ -11,7 +12,7 @@ import { useTenantContext, useEntityContext } from "@/lib/tenant-context";
 import { TableReportOutput } from "@/components/TableReportOutput";
 import { useMemo, useState } from "react";
 import {
-  useListRentCharges, useListTenants,
+  useListRentCharges, useListTenants, useListContracts,
 } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,9 @@ export default function Receivables() {
   usePermissionEffect(()=>{setAdjustId(null);},[tenantFilter,chargeId,contractId]);
   const linked=rows.find(c=>c.id===chargeId&&(contextId===null||c.tenantId===contextId));
   const current=chargeId!==null?(linked&&!isError?{tenantId:linked.tenantId,chargeId:linked.id}:null):center;
+  const contractQuery=useListContracts();
+  const scopedContracts=(contractQuery.data??[]).filter(c=>contractId!==null?c.id===contractId:chargeId!==null?c.id===linked?.contractId:c.status==="active"&&(!tenantIdNum||c.tenantId===tenantIdNum));
+  const balance=summarizeBalances(scopedContracts);
   const amountDue = useMemo(
     () => rows.filter((c) => c.status !== "cancelled").reduce((s, c) => s + (Number(c.amountILS) - Number(c.allocatedILS)), 0),
     [rows],
@@ -62,12 +66,13 @@ export default function Receivables() {
           <h1 className="text-2xl font-bold"><PageIcon size={24} aria-hidden="true" />الذمم والاستحقاقات</h1>
           <p className="text-muted-foreground text-sm">استحقاقات الإيجار وما هو مستحق على المستأجرين</p>
         </div>
-        {!isLoading && !isError && !isFetching && <TableReportOutput title="الذمم والاستحقاقات" filename="receivables" context={contractId!==null?"العقد #"+contractId:tenantIdNum ? ((tenants as any[]).find(t=>t.id===tenantIdNum)?.name ?? "#"+tenantIdNum) : "كل المستأجرين"} headers={["المستأجر","الفترة","الاستحقاق","المبلغ (₪)","المسدَّد (₪)","المتبقّي (₪)","الحالة"]} rows={[...rows.map(c => [c.tenantName ?? "#"+c.tenantId,formatDate(c.periodStart)+" — "+formatDate(c.periodEnd),formatDate(c.dueDate),Number(c.amountILS),Number(c.allocatedILS),c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS),statusLabel[c.status]??c.status]),["إجمالي المستحق",null,null,null,null,amountDue,null]]} />}
+        {!isLoading && !isError && !isFetching && <TableReportOutput title="الذمم والاستحقاقات" filename="receivables" context={contractId!==null?"العقد #"+contractId:tenantIdNum ? ((tenants as any[]).find(t=>t.id===tenantIdNum)?.name ?? "#"+tenantIdNum) : "كل المستأجرين"} headers={["المستأجر","الفترة","الاستحقاق","المبلغ (₪)","المسدَّد (₪)","المتبقّي (₪)","الحالة"]} rows={[...rows.map(c => [c.tenantName ?? "#"+c.tenantId,formatDate(c.periodStart)+" — "+formatDate(c.periodEnd),formatDate(c.dueDate),Number(c.amountILS),Number(c.allocatedILS),c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS),statusLabel[c.status]??c.status]),["متبقي الاستحقاقات الصادرة",null,null,null,null,amountDue,null],["المتبقي لنهاية العقد",null,null,null,null,contractQuery.isError||contractQuery.isFetching||!contractQuery.data?null:balance.remainingContractILS,null],["المتبقي لنهاية العام",null,null,null,null,contractQuery.isError||contractQuery.isFetching||!contractQuery.data?null:balance.remainingYearILS,null]]} />}
         <PermissionButton onClick={()=>setGenOpen(true)} disabled={tenantsLoading||tenantsError||chargeId!==null||contractId!==null}>
           <Plus className="ms-1 h-4 w-4" /> توليد استحقاقات
         </PermissionButton>
       </div>
 
+      {!contractQuery.isError&&!contractQuery.isFetching&&contractQuery.data&&<ContractBalancePanel contracts={scopedContracts} scope={contractId!==null||chargeId!==null?"العقد المحدد":"العقود النشطة ضمن نطاق العرض"}/>}
       <Card>
         <CardContent className="flex flex-wrap items-end gap-4 p-4">
           <div className="min-w-56">
@@ -83,7 +88,7 @@ export default function Receivables() {
           </div>
           {tenantIdNum ? (
             <div className="ms-auto text-end">
-              <div className="text-muted-foreground text-xs">إجمالي المستحق</div>
+              <div className="text-muted-foreground text-xs">متبقي الاستحقاقات الصادرة</div>
               <div className="text-xl font-bold">{formatAmount(amountDue)}</div>
             </div>
           ) : null}
