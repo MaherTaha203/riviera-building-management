@@ -5,7 +5,7 @@ import { validatePaymentPlan, convertPaymentPlanToILS, type PaymentPlanRow } fro
 import { contractOutstanding } from "./contractOutstanding";
 
 type InstallmentRow=PaymentPlanRow & {id:number;carriedChargeId:number|null};
-type IssuedRow={id:number;installmentId:number|null;periodStart:string;dueDate:string;amount:string;adjustment:string;paid:string};
+type IssuedRow={id:number;installmentId:number|null;periodStart:string;dueDate:string;amount:string;adjustment:string;paid:string;postedAllocated:string};
 const cents=(value:string|number)=>Math.round(Number(value)*100);
 
 // One query and one statement snapshot instead of three independent reads.
@@ -19,7 +19,7 @@ export async function listContracts(contractId?:number) {
     hasFinancialHistory:sql<boolean>`exists(select 1 from ${rentChargesTable} c where c.contract_id="contracts"."id")`,
     adjustmentsILS: sql<string>`coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a join ${rentChargesTable} c on c.id=a.charge_id where c.contract_id="contracts"."id" and c.kind='rent' and c.status<>'cancelled'),0)`,
     installmentRows: sql<InstallmentRow[]>`coalesce((select jsonb_agg(jsonb_build_object('id',i.id,'carriedChargeId',i.carried_charge_id,'dueDate', i.due_date::text, 'amount', i.amount::text) order by i.position) from ${contractPaymentInstallmentsTable} i where i.plan_id = ${contractPaymentPlansTable.id}), '[]'::jsonb)`,
-    issuedRows: sql<IssuedRow[]>`coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'installmentId',r.payment_installment_id,'periodStart',r.period_start::text,'dueDate',r.due_date::text,'amount',r.amount_ils::text,'adjustment',coalesce((select sum(a.delta_ils) from charge_adjustments a where a.charge_id=r.id),0)::text,'paid',coalesce((select sum(x.amount_ils) from receipt_allocations x join receipt_vouchers v on v.id=x.receipt_voucher_id where x.rent_charge_id=r.id and (v.payment_method<>'cheque' or exists(select 1 from cheques ch where ch.receipt_voucher_id=v.id and ch.status='cleared'))),0)::text)) from rent_charges r where r.contract_id="contracts"."id" and r.kind='rent' and r.status<>'cancelled'),'[]'::jsonb)`,
+    issuedRows: sql<IssuedRow[]>`coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'installmentId',r.payment_installment_id,'periodStart',r.period_start::text,'dueDate',r.due_date::text,'amount',r.amount_ils::text,'postedAllocated',r.allocated_ils::text,'adjustment',coalesce((select sum(a.delta_ils) from charge_adjustments a where a.charge_id=r.id),0)::text,'paid',coalesce((select sum(x.amount_ils) from receipt_allocations x join receipt_vouchers v on v.id=x.receipt_voucher_id where x.rent_charge_id=r.id and (v.payment_method<>'cheque' or exists(select 1 from cheques ch where ch.receipt_voucher_id=v.id and ch.status='cleared'))),0)::text)) from rent_charges r where r.contract_id="contracts"."id" and r.kind='rent' and r.status<>'cancelled'),'[]'::jsonb)`,
     linkedAdvance: sql<string>`coalesce((select sum(greatest(0,v.amount_ils-coalesce((select sum(x.amount_ils) from receipt_allocations x where x.receipt_voucher_id=v.id),0))) from receipt_vouchers v where v.contract_id="contracts"."id" and v.tenant_id="contracts"."tenant_id" and (v.payment_method<>'cheque' or exists(select 1 from cheques ch where ch.receipt_voucher_id=v.id and ch.status='cleared'))),0)`,
     unlinkedCredit: sql<string>`coalesce((select sum(greatest(0,v.amount_ils-coalesce((select sum(x.amount_ils) from receipt_allocations x where x.receipt_voucher_id=v.id),0))) from receipt_vouchers v where v.contract_id is null and v.tenant_id="contracts"."tenant_id" and (v.payment_method<>'cheque' or exists(select 1 from cheques ch where ch.receipt_voucher_id=v.id and ch.status='cleared'))),0)`,
   }).from(contractsTable)
@@ -34,7 +34,7 @@ export async function listContracts(contractId?:number) {
     }),plan.totalILS).map((p,i)=>({...p,id:installmentRows[i].id,carriedChargeId:installmentRows[i].carriedChargeId})).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)) : null;
     const schedule=manual?manual.map(p=>({key:"i:"+p.id,dueDate:p.dueDate,cents:p.amountILSCents})):periods.map(p=>({key:"p:"+p.periodStart,dueDate:p.periodStart,cents:cents(p.amountILS)}));
     const today=new Date().toISOString().slice(0,10),cutoff=today.slice(0,4)+"-12-31";
-    const issued=issuedRows.map(r=>({key:manual?"i:"+(manual.find(p=>p.carriedChargeId===r.id)?.id??r.installmentId):"p:"+r.periodStart,dueDate:r.dueDate,amountCents:cents(r.amount),adjustmentCents:cents(r.adjustment),paidCents:cents(r.paid)}));
+    const issued=issuedRows.map(r=>({key:manual?"i:"+(manual.find(p=>p.carriedChargeId===r.id)?.id??r.installmentId):"p:"+r.periodStart,dueDate:r.dueDate,amountCents:cents(r.amount),adjustmentCents:cents(r.adjustment),paidCents:cents(r.paid),postedAllocatedCents:cents(r.postedAllocated)}));
     const contractualBalance=contractOutstanding(schedule,issued,cents(linkedAdvance),cents(unlinkedCredit),cutoff,today);
     return {
       ...c,

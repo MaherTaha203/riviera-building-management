@@ -33,7 +33,7 @@ const BUDGETS = {
   entry: 100 * KB,   // index-*.js — the app shell (~66KB)
   vendor: 230 * KB,  // each vendor-*.js chunk (~181KB largest)
   route: 60 * KB,    // any single lazily-loaded page/component chunk (~15KB largest)
-  totalJs: 960 * KB, // UX-03: 953.7 KiB measured with two contextual profiles; retain entry/vendor/route limits
+  totalJs: 975 * KB, // CTR-BAL-01: new contractual balance panels + contextual actions; +15 KiB total only; individual chunk limits unchanged
 };
 
 function categorize(name) {

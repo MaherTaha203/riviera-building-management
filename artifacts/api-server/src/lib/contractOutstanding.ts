@@ -1,13 +1,14 @@
 // Read-only contractual projection, distinct from issued accounting charges.
 export type ScheduledRent = { key:string; dueDate:string; cents:number };
-export type IssuedRent = { key:string; amountCents:number; adjustmentCents:number; paidCents:number; dueDate:string };
+export type IssuedRent = { key:string; amountCents:number; adjustmentCents:number; paidCents:number; postedAllocatedCents?:number; dueDate:string };
 export function contractOutstanding(schedule:ScheduledRent[], issued:IssuedRent[], attributedAdvanceCents:number, unattributedCreditCents:number, cutoff:string, today:string) {
   const expected=new Map(schedule.map(r=>[r.key,r]));
   const posted=new Map<string,IssuedRent>();
   let review=false, cutoffReview=false, adjustmentReview=false;
   let allocated=0, postedOutstanding=0;
   for(const r of issued){
-    allocated+=r.paidCents; postedOutstanding+=r.amountCents-r.paidCents;
+    allocated+=r.paidCents; postedOutstanding+=r.amountCents-(r.postedAllocatedCents??r.paidCents);
+    if(r.postedAllocatedCents!=null&&r.postedAllocatedCents!==r.paidCents)review=true;
     const match=expected.get(r.key);
     if(!match||posted.has(r.key)){review=true;cutoffReview=true; if(r.adjustmentCents)adjustmentReview=true;continue;}
     posted.set(r.key,r);

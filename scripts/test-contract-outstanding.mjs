@@ -30,3 +30,8 @@ test("unmatched posted rent blocks cutoff but not agreed total",()=>{
  const b=balance([r("a","2027-01-01",10000)],[charge("z","2026-12-01",2000,1000)],0,0,cutoff,today);
  assert.equal(b.remainingContractILS,90);assert.equal(b.remainingYearILS,null);assert.equal(b.needsReview,true);
 });
+
+test("posted debt remains separate when payment confirmation and allocations disagree",()=>{
+ const b=balance([r("a","2026-12-31",10000)],[{...charge("a","2026-12-31",10000,0),postedAllocatedCents:4000}],0,0,cutoff,today);
+ assert.equal(b.remainingContractILS,100);assert.equal(b.postedRentRemainingILS,60);assert.equal(b.needsReview,true);
+});
