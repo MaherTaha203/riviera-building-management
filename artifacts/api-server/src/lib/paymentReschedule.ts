@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { db, contractsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, rentChargesTable, chargeAdjustmentsTable, financialPeriodsTable } from "@workspace/db";
+import { db, contractsTable, unitsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, rentChargesTable, chargeAdjustmentsTable, financialPeriodsTable } from "@workspace/db";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
-import { approvedPaymentSchedule, contractChargeSchedule, lockTenantReceivables } from "./receivables";
+import { approvedPaymentSchedule, recognitionForPlan, enumerateChargePeriods, addDays, lockTenantReceivables } from "./receivables";
 import { paymentAgreement, PaymentPlanError } from "./paymentPlanStore";
-import { paymentAmountCents, validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, type PaymentPlanRow, type PaymentMethod } from "./paymentPlan";
+import { paymentAmountCents, validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, type PaymentPlanRow, type PaymentMethod, type RecognitionPeriod } from "./paymentPlan";
+import { resolvePeriodForDate } from "./ledger";
 import { logAction } from "./audit";
 import type { JwtPayload } from "./auth";
 
@@ -16,18 +17,19 @@ const cents=(n:number)=>(n/100).toFixed(2);
 /** Only unissued collection installments are revised. A posted rent charge
  * keeps its identity, amount, allocation, due date and recognition slices.
  * Legacy conversion is deliberately restricted to exact ILS schedule prefixes. */
-async function context(tx:Tx,contractId:number){
+async function context(tx:Tx,contractId:number,economic=false){
   const [initial]=await tx.select().from(contractsTable).where(eq(contractsTable.id,contractId));
   if(!initial)throw new PaymentPlanError(404,"العقد غير موجود");
   await lockTenantReceivables(tx,initial.tenantId);
   const [contract]=await tx.select().from(contractsTable).where(eq(contractsTable.id,contractId)).for("update");
   if(!contract || contract.tenantId!==initial.tenantId || contract.status!=="active")throw conflict("العقد غير نشط أو تغير سياقه");
-  const agreement=paymentAgreement(contract);
   const [latest]=await tx.select().from(contractPaymentPlansTable).where(eq(contractPaymentPlansTable.contractId,contractId)).orderBy(desc(contractPaymentPlansTable.revision)).limit(1);
   const active=await approvedPaymentSchedule(tx,contract);
+  const agreement=paymentAgreement(contract,active?.plan);
+  if(economic&&(agreement.currency!=="ILS"||Number(agreement.exchangeRate)!==1))throw conflict("ملحق القيمة والمدة متاح حالياً لعقود الشيكل فقط");
   const charges=await tx.select({id:rentChargesTable.id,periodStart:rentChargesTable.periodStart,periodEnd:rentChargesTable.periodEnd,dueDate:rentChargesTable.dueDate,installmentId:rentChargesTable.paymentInstallmentId,amountILS:rentChargesTable.amountILS,allocatedILS:rentChargesTable.allocatedILS,base:sql<string>`(${rentChargesTable.amountILS}-coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a where a.charge_id="rent_charges"."id"),0))`}).from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contractId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).orderBy(asc(rentChargesTable.id));
-  if(!charges.length)throw conflict("لا توجد استحقاقات سابقة؛ استخدم جدول الدفعات المعتاد");
-  const recognition=contractChargeSchedule(contract,contract.endDate).map(p=>({periodStart:p.periodStart,periodEnd:p.periodEnd,amountILSCents:Math.round(p.amountILS*100)})).filter(p=>p.amountILSCents>0);
+  if(!charges.length&&!economic)throw conflict("لا توجد استحقاقات سابقة؛ استخدم جدول الدفعات المعتاد");
+  const recognition=recognitionForPlan(contract,active?.plan);
   let rows:Row[]=[];
   let oldSlices:ReturnType<typeof matchPaymentRecognition>;
   if(active){
@@ -55,17 +57,17 @@ async function context(tx:Tx,contractId:number){
   if(rows.some((r,i)=>i>0&&r.dueDate<rows[i-1].dueDate))throw conflict("الجدول السابق غير مرتب زمنياً؛ يلزم مسار مراجعة خاص");
   const locked=rows.filter(r=>r.carriedChargeId!==null);
   if(locked.length!==charges.length||new Set(locked.map(r=>r.carriedChargeId)).size!==charges.length||rows.slice(0,locked.length).some(r=>r.carriedChargeId===null))throw conflict("الاستحقاقات الصادرة ليست جزءاً زمنياً متصلاً من الجدول");
-  if(locked.length===rows.length)throw conflict("جميع الدفعات مولدة؛ إعادة توزيع الاستحقاقات الصادرة تحتاج إلى تسوية مستقلة");
+  if(locked.length===rows.length&&!economic)throw conflict("جميع الدفعات مولدة؛ إعادة توزيع الاستحقاقات الصادرة تحتاج إلى تسوية مستقلة");
   const minDate=[today(),locked.at(-1)?.dueDate??contract.startDate,contract.startDate].sort().at(-1)!;
-  if(minDate>contract.endDate)throw conflict("انتهت مدة العقد؛ استخدم إجراء ملحق العقد");
+  if(minDate>contract.endDate&&!economic)throw conflict("انتهت مدة العقد؛ استخدم إجراء ملحق العقد");
   const [closed]=await tx.select({end:financialPeriodsTable.endDate}).from(financialPeriodsTable).where(eq(financialPeriodsTable.status,"closed")).orderBy(desc(financialPeriodsTable.endDate)).limit(1);
   const remaining=paymentAmountCents(agreement.total)-locked.reduce((n,r)=>n+paymentAmountCents(r.amount),0);
-  if(remaining<=0)throw conflict("لا يوجد مبلغ غير مولد قابل لإعادة الجدولة");
-  return {contract,agreement,revision:latest?.revision??0,activeRevision:active?.plan.revision??null,locked,editable:rows.slice(locked.length),remaining:cents(remaining),recognition,oldSlices,charges,minDate,closedEnd:closed?.end??null};
+  if(remaining<=0&&!economic)throw conflict("لا يوجد مبلغ غير مولد قابل لإعادة الجدولة");
+  return {contract,agreement,revision:latest?.revision??0,activeRevision:active?.plan.revision??null,recognitionSnapshot:active?.plan.recognitionSnapshot??null,locked,editable:rows.slice(locked.length),remaining:cents(remaining),recognition,oldSlices,charges,minDate,closedEnd:closed?.end??null};
 }
-export async function getProspectiveReschedule(id:number){
+export async function getProspectiveReschedule(id:number,economic=false){
   return db.transaction(async tx=>{
-    const c=await context(tx,id);
+    const c=await context(tx,id,economic);
     return {agreement:c.agreement,revision:c.revision,activeRevision:c.activeRevision,locked:c.locked,editable:c.editable,remaining:c.remaining,minDate:c.minDate};
   });
 }
@@ -94,11 +96,70 @@ export async function reviewProspectiveReschedule(id:number,request:Request,user
     const review={reviewToken,effectiveDate,reason,previousRevision:c.revision,lockedCount:c.locked.length,remaining:c.remaining,before:c.editable,after:proposed.slice(c.locked.length),currency:c.agreement.currency};
     if(!apply)return review;
     if(request.reviewToken!==reviewToken)throw conflict("تغيرت البيانات بعد المراجعة؛ أعد المعاينة قبل الاعتماد");
+    const firstNew=slices.find(s=>s.installmentId>c.locked.length);if(firstNew)await resolvePeriodForDate(tx,firstNew.periodStart);
     await tx.update(contractPaymentPlansTable).set({status:"superseded"}).where(and(eq(contractPaymentPlansTable.contractId,id),eq(contractPaymentPlansTable.status,"approved")));
-    const [plan]=await tx.insert(contractPaymentPlansTable).values({contractId:id,revision:c.revision+1,status:"approved",currency:c.agreement.currency,exchangeRate:c.agreement.exchangeRate,total:c.agreement.total,totalILS:c.agreement.totalILS,revisionReason:reason,effectiveDate,createdBy:user.userId}).returning();
+    const [plan]=await tx.insert(contractPaymentPlansTable).values({contractId:id,revision:c.revision+1,status:"approved",currency:c.agreement.currency,exchangeRate:c.agreement.exchangeRate,total:c.agreement.total,totalILS:c.agreement.totalILS,revisionReason:reason,effectiveDate,recognitionSnapshot:c.recognitionSnapshot,createdBy:user.userId}).returning();
     await tx.insert(contractPaymentInstallmentsTable).values(proposed.map((r,i)=>({...r,planId:plan.id,position:i+1})));
     await approvedPaymentSchedule(tx,c.contract);
     await logAction(user,"UPDATE","contract_payment_plan",plan.id,JSON.stringify({contractId:id,revision:plan.revision,review,carriedChargeIds:c.locked.map(r=>r.carriedChargeId)}),tx);
+    return {...review,plan};
+  });
+}
+
+type AmendmentRequest=Request&{effectiveDate:string;newEndDate:string;remainingAmount:string};
+const validDay=(d:string)=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+/** Economic addendum: preserve periods touched by issued charges and all
+ * periods preceding the effective date. Distribute the revised remaining
+ * amount evenly over eligible recognition periods, with exact cents. */
+export async function reviewEconomicAmendment(id:number,request:AmendmentRequest,user:JwtPayload,apply=false){
+  return db.transaction(async tx=>{
+    const c=await context(tx,id,true);
+    if(c.revision!==request.expectedRevision)throw conflict("تغير الإصدار؛ أعد التحميل");
+    const reason=request.reason.trim(), effectiveDate=request.effectiveDate, end=request.newEndDate;
+    if(!reason||reason.length>1000||!validDay(effectiveDate)||!validDay(end)||effectiveDate<today()||effectiveDate>end||end<c.contract.endDate||end>addDays(c.contract.endDate,1827))throw new PaymentPlanError(400,"راجع تاريخ السريان والنهاية؛ لا يُقصّر العقد أو يمدد بأثر رجعي");
+    if(end>c.contract.endDate&&addDays(c.contract.endDate,1)<today())throw conflict("التمديد الرجعي يحتاج إلى مراجعة منفصلة");
+    await tx.select({id:unitsTable.id}).from(unitsTable).where(eq(unitsTable.id,c.contract.unitId)).for("update");
+    const others=await tx.select().from(contractsTable).where(eq(contractsTable.unitId,c.contract.unitId));
+    if(others.some(o=>o.id!==id&&o.status!=="terminated"&&o.startDate<=end&&o.endDate>=c.contract.startDate))throw conflict("المدة الجديدة تتداخل مع عقد آخر للوحدة");
+    let remaining:number;
+    try{remaining=paymentAmountCents(request.remainingAmount);}catch{throw new PaymentPlanError(400,"قيمة الدفعات المتبقية غير صالحة");}
+    if(remaining<=0)throw new PaymentPlanError(400,"قيمة الدفعات المتبقية يجب أن تكون موجبة");
+    const fixedSlices=c.oldSlices.filter(s=>s.installmentId<=c.locked.length);
+    const frozen=new Set(fixedSlices.map(s=>s.periodStart));
+    const ext=end===c.contract.endDate?[]:enumerateChargePeriods({startDate:addDays(c.contract.endDate,1),endDate:end,paymentCount:null,paymentFrequency:c.contract.paymentFrequency},end).map(p=>({...p,amountILSCents:0}));
+    const recognition:RecognitionPeriod[]=[...c.recognition.map(p=>({...p})),...ext];
+    const adjustable=recognition.filter(p=>p.periodStart>=effectiveDate&&!frozen.has(p.periodStart));
+    if(!adjustable.length||recognition.length>600)throw conflict("لا توجد فترات غير مولدة متاحة لتعديل القيمة بعد تاريخ السريان");
+    const fixedTotal=recognition.filter(p=>!adjustable.includes(p)).reduce((n,p)=>n+p.amountILSCents,0);
+    const lockedTotal=c.locked.reduce((n,r)=>n+paymentAmountCents(r.amount),0);
+    const total=lockedTotal+remaining;
+    const distributable=total-fixedTotal;
+    if(!Number.isSafeInteger(total)||distributable<adjustable.length)throw new PaymentPlanError(400,"القيمة المقترحة أقل من الفترات المثبتة أو غير صالحة");
+    const share=Math.floor(distributable/adjustable.length);
+    adjustable.forEach((p,i)=>{p.amountILSCents=i===adjustable.length-1?distributable-share*(adjustable.length-1):share;});
+    if(recognition.some(p=>p.amountILSCents<=0))throw new PaymentPlanError(400,"يجب أن تغطي القيمة جميع فترات التمديد؛ اختر تاريخ سريان مناسباً");
+    const minDate=[today(),c.contract.startDate,c.locked.at(-1)?.dueDate??c.contract.startDate].sort().at(-1)!;
+    let proposed:Row[],slices:ReturnType<typeof matchPaymentRecognition>;
+    try{
+      const tail=validatePaymentPlan({total:cents(remaining),startDate:minDate,endDate:end,rows:request.rows,requireComplete:true});
+      proposed=[...c.locked,...tail.rows.map(r=>({dueDate:r.dueDate,amount:cents(r.amountCents),paymentMethod:r.paymentMethod??null,carriedChargeId:null})).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))];
+      const valid=validatePaymentPlan({total:cents(total),startDate:c.contract.startDate,endDate:end,rows:proposed,requireComplete:true});
+      slices=matchPaymentRecognition(recognition,convertPaymentPlanToILS(valid,cents(total)).map((r,i)=>({...r,id:i+1})));
+    }catch{throw new PaymentPlanError(400,"يجب مطابقة مجموع الدفعات الجديدة مع كامل القيمة المتبقية");}
+    if(JSON.stringify(fixedSlices)!==JSON.stringify(slices.filter(s=>s.installmentId<=c.locked.length)))throw conflict("الملحق يغير الاعتراف التاريخي؛ تم رفضه");
+    const firstNew=slices.find(s=>s.installmentId>c.locked.length);
+    if(c.closedEnd&&slices.some(s=>s.installmentId>c.locked.length&&s.periodStart<=c.closedEnd!))throw conflict("الملحق يتطلب ترحيلاً ضمن فترات محاسبية مقفلة");
+    const reviewToken=createHash("sha256").update(JSON.stringify({id,revision:c.revision,agreement:c.agreement,oldRecognition:c.recognition,charges:c.charges,recognition,proposed,reason,effectiveDate,end,closed:c.closedEnd})).digest("hex");
+    const review={reviewToken,effectiveDate,reason,previousRevision:c.revision,lockedCount:c.locked.length,remaining:cents(remaining),currency:"ILS",before:c.editable,after:proposed.slice(c.locked.length),previousTotal:c.agreement.total,newTotal:cents(total),previousEndDate:c.contract.endDate,newEndDate:end,recognitionBefore:c.recognition,recognitionAfter:recognition};
+    if(!apply)return review;
+    if(request.reviewToken!==reviewToken)throw conflict("تغيرت البيانات بعد المراجعة؛ أعد المعاينة");
+    if(firstNew)await resolvePeriodForDate(tx,firstNew.periodStart);
+    await tx.update(contractPaymentPlansTable).set({status:"superseded"}).where(and(eq(contractPaymentPlansTable.contractId,id),eq(contractPaymentPlansTable.status,"approved")));
+    const [updated]=await tx.update(contractsTable).set({endDate:end}).where(eq(contractsTable.id,id)).returning();
+    const [plan]=await tx.insert(contractPaymentPlansTable).values({contractId:id,revision:c.revision+1,status:"approved",currency:"ILS",exchangeRate:"1",total:cents(total),totalILS:cents(total),recognitionSnapshot:recognition,revisionReason:reason,effectiveDate,createdBy:user.userId}).returning();
+    await tx.insert(contractPaymentInstallmentsTable).values(proposed.map((r,i)=>({...r,planId:plan.id,position:i+1})));
+    await approvedPaymentSchedule(tx,updated);
+    await logAction(user,"UPDATE","contract_payment_plan",plan.id,JSON.stringify({contractId:id,revision:plan.revision,kind:"economic_amendment",review,originalTerms:c.contract,carriedChargeIds:c.locked.map(r=>r.carriedChargeId)}),tx);
     return {...review,plan};
   });
 }
