@@ -943,9 +943,13 @@ def exercise_unified_contract(page):
     invalid={**body,"initialPaymentRows":[{"dueDate":"2097-01-01","amount":"47999"}]}
     before=api(page,"GET","/contracts")
     receipts_before=api(page,"GET","/receipt-vouchers")
+    cheques_before=api(page,"GET","/cheques")
     api(page,"POST","/contracts/with-payment-plan",invalid,400)
     assert len(api(page,"GET","/contracts"))==len(before)
     api(page,"POST","/contracts/with-payment-plan",body,400)
+    bad_split={**body,"initialPaymentRows":[{"dueDate":"2097-01-01","amount":"48000","paymentDetails":{"parts":[{"method":"cash","amount":"1000"},{"method":"cheque","amount":"2000"}]}}]}
+    api(page,"POST","/contracts/with-payment-plan",bad_split,400)
+    assert api(page,"GET","/contracts")==before
     page.goto(FRONT+"/contracts")
     page.get_by_role("button",name="إضافة عقد",exact=True).first.click()
     dlg=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="إضافة عقد جديد"))
@@ -966,7 +970,15 @@ def exercise_unified_contract(page):
     expect(builder.get_by_test_id("initial-payment-row")).to_have_count(2)
     expect(builder.get_by_label("مبلغ الدفعة 1",exact=True)).to_have_value("24000.00")
     builder.get_by_label("وسيلة دفع الدفعة 1",exact=True).select_option("cheque")
-    builder.get_by_label("وسيلة دفع الدفعة 2",exact=True).select_option("cash")
+    expect(builder.get_by_label("ملاحظة الدفعة 1",exact=True)).to_have_value("")
+    builder.get_by_label("وسيلة دفع الدفعة 2",exact=True).select_option("mixed")
+    second=builder.get_by_test_id("initial-payment-row").nth(1)
+    second.get_by_label("مبلغ الوسيلة 1 للدفعة 2",exact=True).fill("4000")
+    second.get_by_label("مبلغ الوسيلة 2 للدفعة 2",exact=True).fill("19999")
+    expect(dlg.get_by_role("button",name="مراجعة وحفظ العقد",exact=True)).to_be_disabled()
+    second.get_by_label("مبلغ الوسيلة 2 للدفعة 2",exact=True).fill("20000")
+    second.get_by_label("ملاحظة الوسيلة 2 للدفعة 2",exact=True).fill("شيك متوقع فقط")
+    second.get_by_label("ملاحظة الدفعة 2",exact=True).fill("اتفاق مختلط")
     dlg.get_by_role("button",name="مراجعة وحفظ العقد",exact=True).click()
     expect(dlg.get_by_test_id("initial-contract-review")).to_be_visible()
     assert len(api(page,"GET","/contracts"))==len(before)
@@ -976,12 +988,37 @@ def exercise_unified_contract(page):
     cid=created["id"]
     plan=api(page,"GET",f"/contracts/{cid}/payment-plans")
     assert plan["active"]["revision"]==1 and plan["latest"]["status"]=="approved"
-    assert [(r["dueDate"],r["amount"],r["paymentMethod"]) for r in plan["installments"]]==[("2097-01-01","24000.00","cheque"),("2097-07-01","24000.00","cash")]
+    assert [(r["dueDate"],r["amount"],r["paymentMethod"]) for r in plan["installments"]]==[("2097-01-01","24000.00","cheque"),("2097-07-01","24000.00",None)]
+    assert plan["installments"][0]["paymentDetails"] is None
+    details=plan["installments"][1]["paymentDetails"]
+    assert details["note"]=="اتفاق مختلط" and details["parts"]==[{"method":"cash","amount":"4000.00"},{"method":"cheque","amount":"20000.00","note":"شيك متوقع فقط"}]
     assert not api(page,"GET",f"/rent-charges?contractId={cid}")
     assert api(page,"GET","/receipt-vouchers")==receipts_before
-    issued=api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
+    assert api(page,"GET","/cheques")==cheques_before
+    rows=[{"dueDate":r["dueDate"],"amount":r["amount"],"paymentMethod":r["paymentMethod"],"paymentDetails":r["paymentDetails"]} for r in plan["installments"]]
+    rows[0]["paymentDetails"]={"note":"رقم الشيك يمكن استكماله لاحقاً"}
+    api(page,"POST",f"/contracts/{cid}/payment-plans/draft",{"expectedRevision":1,"rows":rows},201)
+    api(page,"POST",f"/contracts/{cid}/payment-plans/approve",{"expectedRevision":2})
+    revised=api(page,"GET",f"/contracts/{cid}/payment-plans")
+    assert revised["installments"][0]["paymentDetails"]==rows[0]["paymentDetails"]
+    assert revised["installments"][1]["paymentDetails"]==details
+    assert api(page,"GET","/receipt-vouchers")==receipts_before and api(page,"GET","/cheques")==cheques_before
+    issued=api(page,"POST","/rent-charges/generate",{"contractId":cid,"upToDate":"2097-01-01"},201)
+    assert len(issued)==1 and issued[0]["amountILS"]==24000
+    path=f"/contracts/{cid}/payment-plans/reschedule"
+    context=api(page,"GET",path)
+    assert context["locked"][0]["paymentDetails"]==rows[0]["paymentDetails"]
+    revised_tail={"dueDate":"2097-08-01","amount":"24000","paymentDetails":details}
+    request={"expectedRevision":2,"reason":"QA optional notes carried forward","rows":[revised_tail]}
+    review=api(page,"POST",path+"/preview",request)
+    api(page,"POST",path+"/apply",{**request,"reviewToken":review["reviewToken"]})
+    latest=api(page,"GET",f"/contracts/{cid}/payment-plans")
+    assert latest["installments"][0]["paymentDetails"]==rows[0]["paymentDetails"]
+    assert latest["installments"][1]["paymentDetails"]==details
+    issued+=api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
     assert len(issued)==2 and sum(c["amountILS"] for c in issued)==48000
     assert not api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
+    print("PASS SIM-02B: blank cheque details, exact split amounts, optional notes, immutable revision carry, no cheque or receipt side effects")
     print("PASS SIM-02A: one-step contract and semiannual schedule, independent payment methods, invalid total rollback, no accidental receipts, exact generation")
 
 

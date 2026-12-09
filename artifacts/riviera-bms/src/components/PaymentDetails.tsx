@@ -1,3 +1,4 @@
+import {useState} from "react";
 import {Input} from "@/components/ui/input";
 import {Button} from "@/components/ui/button";
 import {Plus,Trash2} from "lucide-react";
@@ -29,7 +30,9 @@ export function paymentDetailsLabel(method?:AgreedMethod|null,details?:PaymentDe
 }
 export function PaymentDetailsFields({index,method,details,amount,currency,onChange,disabled=false}:{index:number;method?:AgreedMethod|null;details?:PaymentDetails|null;amount:string;currency:string;onChange:(v:PaymentDetails|null)=>void;disabled?:boolean}){
   const parts=details?.parts, note=details?.note??"";
+  const [noteOpen,setNoteOpen]=useState(false);
   if(disabled&&!note&&!parts)return null;
+  if(!disabled&&!note&&!parts&&method!=="cheque"&&!noteOpen)return <Button type="button" variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={()=>setNoteOpen(true)}><Plus size={12}/>إضافة ملاحظة اختيارية</Button>;
   const editPart=(i:number,patch:Partial<NonNullable<PaymentDetails["parts"]>[number]>)=>onChange({...details,parts:parts!.map((p,j)=>i===j?{...p,...patch}:p)});
   return <div className="space-y-2 rounded-md bg-muted/30 p-2" data-testid="payment-details">
     {parts&&<>
