@@ -37,8 +37,7 @@ const noticeGroups=[{label:"الكل",value:"all"},{label:"التحصيل",value
 const noticeCategory=(key:string)=>key.startsWith("cq")||key.startsWith("cb")?"cheques":key.startsWith("cm")||key.startsWith("co")?"charges":key.slice(0,2);
 
 export default function Dashboard(){
-  const {data:summary,isError:summaryFailed,isFetching:summaryFetching,refetch:refetchSummary,dataUpdatedAt}=useGetDashboardSummary();
-  const s=summary as (typeof summary & {activeContractRemainingILS?:number|null;activeContractYearRemainingILS?:number|null;activeContractReviewCount?:number});
+  const {data:s,isError:summaryFailed,isFetching:summaryFetching,refetch:refetchSummary,dataUpdatedAt}=useGetDashboardSummary();
   const {data:activities,isLoading:isLoadingActivities,isError:activitiesFailed,refetch:refetchActivities}=useGetDashboardRecentActivity();
   const {data:latestData=[],isLoading:isLoadingReceipts,isError:receiptsFailed,refetch:refetchReceipts}=useGetDashboardLatestReceipts();
   const {notices,failed:noticesFailed,loading:noticesLoading,refresh:refreshNotices}=useNotices();

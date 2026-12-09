@@ -12,6 +12,20 @@ import type { ContractRentBasis } from './contractRentBasis';
 import type { ContractStatus } from './contractStatus';
 
 export interface Contract {
+  contractualBalance?: {
+    grossILS: number;
+    paidILS: number;
+    postedRentRemainingILS: number;
+    unattributedTenantCreditILS: number;
+    netILS: number | null;
+    remainingContractILS: number | null;
+    remainingYearILS: number | null;
+    remainingTodayILS: number | null;
+    creditILS: number | null;
+    needsReview: boolean;
+    adjustmentReview: boolean;
+    cutoff: string;
+  };
   id: number;
   contractNumber: string;
   tenantId: number;
