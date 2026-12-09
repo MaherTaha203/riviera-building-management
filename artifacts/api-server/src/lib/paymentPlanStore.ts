@@ -1,5 +1,5 @@
 import { db, contractsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, rentChargesTable } from "@workspace/db";
-import { asc, desc, eq, and } from "drizzle-orm";
+import { asc, desc, eq, and, ne } from "drizzle-orm";
 import { contractChargeSchedule, lockTenantReceivables, approvedPaymentSchedule } from "./receivables";
 import { paymentAmountCents, validatePaymentPlan, type PaymentPlanRow } from "./paymentPlan";
 import { logAction } from "./audit";
@@ -40,7 +40,8 @@ export async function readPaymentPlans(contractId: number) {
   const installments = latest ? await db.select().from(contractPaymentInstallmentsTable)
     .where(eq(contractPaymentInstallmentsTable.planId, latest.id)).orderBy(asc(contractPaymentInstallmentsTable.position)) : [];
   const [history] = await db.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
-  return { agreement: paymentAgreement(contract,plans.find(p=>p.status==="approved")), latest, installments, revisions: plans, active: plans.find(p=>p.status==="approved")??null, hasHistory: !!history };
+  const issued = await db.select({id:rentChargesTable.id,installmentId:rentChargesTable.paymentInstallmentId,amountILS:rentChargesTable.amountILS,allocatedILS:rentChargesTable.allocatedILS,status:rentChargesTable.status}).from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contractId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled")));
+  return { agreement: paymentAgreement(contract,plans.find(p=>p.status==="approved")), latest, installments:installments.map(r=>({...r,issued:issued.find(c=>r.carriedChargeId!=null?c.id===r.carriedChargeId:c.installmentId===r.id)??null})), revisions: plans, active: plans.find(p=>p.status==="approved")??null, hasHistory: !!history };
 }
 
 /** Append a revision; never edit or remove a saved installment. Saving a draft

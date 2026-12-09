@@ -156,7 +156,7 @@ export function ContractDoc({ c, attachments }: { c: any; attachments?: any[] })
   const items: any[] = [
     ["تاريخ البداية", <span className="ltr-nums">{fmtDate(c.startDate)}</span>],
     ["تاريخ النهاية", <span className="ltr-nums">{fmtDate(c.endDate)}</span>],
-    [c.rentBasis === "annual" ? "إيجار كامل مدة العقد" : "إيجار فترة الدفع", <span className="ltr-nums">{fmtMoney(c.rentAmount, c.currency)}</span>],
+    [c.manualPaymentSchedule ? "الإيجار وفق أساس العقد الأصلي" : c.rentBasis === "annual" ? "إيجار كامل مدة العقد" : "إيجار فترة الدفع", <span className="ltr-nums">{fmtMoney(c.rentAmount, c.currency)}</span>],
     ["العملة", c.currency],
     ["سعر الصرف", <span className="ltr-nums">{c.exchangeRate}</span>],
     ["دورية الدفع", frequencyLabel(c.paymentFrequency)],
@@ -176,7 +176,7 @@ export function ContractDoc({ c, attachments }: { c: any; attachments?: any[] })
         <div className="c"><div className="l">رقم العقد</div><div className="v ltr-nums">{c.contractNumber ?? "-"}</div></div>
       </div>
       <KV items={items} />
-      <AmountBand label={c.rentBasis === "annual" ? "قيمة كامل مدة العقد (بالشيكل)" : "إيجار فترة الدفع (بالشيكل)"} value={fmtMoney(c.rentAmountILS, "ILS")} />
+      <AmountBand label={c.manualPaymentSchedule ? "قيمة العقد المتفق عليها (بالشيكل)" : c.rentBasis === "annual" ? "قيمة كامل مدة العقد (بالشيكل)" : "إيجار فترة الدفع (بالشيكل)"} value={fmtMoney(c.manualPaymentSchedule?.totalILS ?? c.rentAmountILS, "ILS")} />
       {c.additionalTerms && <div className="print-note"><b>شروط إضافية:</b> {c.additionalTerms}</div>}
       {c.notes && <div className="print-note"><b>ملاحظات:</b> {c.notes}</div>}
       {attachments && attachments.length > 0 && (
