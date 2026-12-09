@@ -1,11 +1,11 @@
 import { db, contractsTable, tenantsTable, unitsTable, rentChargesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, chargeAdjustmentsTable } from "@workspace/db";
 import { and, eq, ne, sql } from "drizzle-orm";
-import { contractChargeSchedule } from "./receivables";
+import { contractChargeSchedule, recognitionForPlan } from "./receivables";
 import { validatePaymentPlan, convertPaymentPlanToILS, type PaymentPlanRow } from "./paymentPlan";
 
 // One query and one statement snapshot instead of three independent reads.
 // Keep the original schedule function, currency conversion and response fields.
-export async function listContracts() {
+export async function listContracts(contractId?:number) {
   const rows = await db.select({
     contract: contractsTable,
     tenantName: tenantsTable.name,
@@ -17,9 +17,9 @@ export async function listContracts() {
     .leftJoin(tenantsTable, eq(tenantsTable.id, contractsTable.tenantId))
     .leftJoin(unitsTable, eq(unitsTable.id, contractsTable.unitId))
     .leftJoin(contractPaymentPlansTable,and(eq(contractPaymentPlansTable.contractId,contractsTable.id),eq(contractPaymentPlansTable.status,"approved")))
-    .orderBy(contractsTable.createdAt);
+    .where(contractId==null?undefined:eq(contractsTable.id,contractId)).orderBy(contractsTable.createdAt);
   return rows.map(({contract:c, tenantName, unitNumber, plan, installmentRows, adjustmentsILS}) => {
-    const periods = contractChargeSchedule(c, c.endDate);
+    const periods = plan?.recognitionSnapshot?recognitionForPlan(c,plan).map(p=>({periodStart:p.periodStart,periodEnd:p.periodEnd,amountILS:p.amountILSCents/100})):contractChargeSchedule(c,c.endDate);
     const manual = plan ? convertPaymentPlanToILS(validatePaymentPlan({
       total:plan.total,startDate:c.startDate,endDate:c.endDate,rows:installmentRows,requireComplete:true,
     }),plan.totalILS).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)) : null;

@@ -4,7 +4,7 @@ export function contractDisplay(c: DisplayContract) {
   const s = c.displaySchedule;
   const annualCount = ({ monthly: 12, quarterly: 4, annually: 1 } as Record<string,number>)[c.paymentFrequency];
   const m = c.manualPaymentSchedule;
-  return { frequency: m ? "يدوي" : frequencyLabel(c.paymentFrequency), count: m?.count ?? s?.count ?? null, first: m?.firstILS ?? s?.firstILS ?? null, last: m?.lastILS ?? s?.lastILS ?? null, total: s?.totalILS ?? null,
+  return { frequency: m ? "جدول مخصص" : frequencyLabel(c.paymentFrequency), count: m?.count ?? s?.count ?? null, first: m?.firstILS ?? s?.firstILS ?? null, last: m?.lastILS ?? s?.lastILS ?? null, total: m?.totalILS ?? s?.totalILS ?? null,
     annual: s && s.count > 0 && annualCount ? Math.round(s.totalILS / s.count * annualCount * 100) / 100 : null };
 }
 export function paymentLabel(c: DisplayContract, format: (n: number) => string) {
