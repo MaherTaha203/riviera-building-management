@@ -35,6 +35,8 @@ export const contractPaymentInstallmentsTable = pgTable("contract_payment_instal
   dueDate: date("due_date", { mode: "string" }).notNull(),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
   paymentMethod: text("payment_method").$type<"cash"|"cheque"|"bank_transfer"|"other">(),
+  // Optional contractual instructions only; never an actual receipt or cheque.
+  paymentDetails: jsonb("payment_details").$type<{note?:string;parts?:Array<{method:"cash"|"cheque"|"bank_transfer"|"other";amount:string;note?:string}>}>(),
   // Historical charge identity carried into a new agreement; never reissued.
   carriedChargeId: integer("carried_charge_id").references(():AnyPgColumn=>rentChargesTable.id,{onDelete:"restrict"}),
 }, t => [

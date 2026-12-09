@@ -85,7 +85,7 @@ router.post(["/contracts","/contracts/with-payment-plan"], authMiddleware, valid
       const agreement=paymentAgreement(inserted);
       const rows=validatePaymentPlan({...agreement,rows:[...initialRows].sort((a,b)=>a.dueDate.localeCompare(b.dueDate)),requireComplete:true}).rows;
       const [plan]=await tx.insert(contractPaymentPlansTable).values({contractId:inserted.id,revision:1,status:"approved",currency:agreement.currency,exchangeRate:agreement.exchangeRate,total:agreement.total,totalILS:agreement.totalILS,createdBy:user.userId}).returning();
-      await tx.insert(contractPaymentInstallmentsTable).values(rows.map((row,i)=>({planId:plan.id,position:i+1,dueDate:row.dueDate,amount:(row.amountCents/100).toFixed(2),paymentMethod:row.paymentMethod??null})));
+      await tx.insert(contractPaymentInstallmentsTable).values(rows.map((row,i)=>({planId:plan.id,position:i+1,dueDate:row.dueDate,amount:(row.amountCents/100).toFixed(2),paymentMethod:row.paymentMethod??null,paymentDetails:row.paymentDetails??null})));
       try{await approvedPaymentSchedule(tx,inserted);}catch{throw new PaymentPlanError(400,"تعذر مطابقة الدفعات مع الفترات المحاسبية");}
       await logAction(user,"CREATE","contract_payment_plan",plan.id,JSON.stringify({contractId:inserted.id,revision:1,status:"approved",source:"unified_contract"}),tx);
     }
