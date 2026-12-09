@@ -22,7 +22,7 @@ router.get("/contracts/:id/payment-plans", authMiddleware, async (req, res): Pro
   }
 });
 
-router.post("/contracts/:id/payment-plans/draft", authMiddleware, async (req, res): Promise<void> => {
+router.post(["/contracts/:id/payment-plans/draft","/contracts/:id/payment-plans/replace"], authMiddleware, async (req, res): Promise<void> => {
   const id = contractIdOf(req.params.id);
   const body = req.body;
   if (id === null || !body || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0 ||
@@ -33,7 +33,7 @@ router.post("/contracts/:id/payment-plans/draft", authMiddleware, async (req, re
     res.status(400).json({ error: "بيانات جدول الدفعات غير صالحة" }); return;
   }
   const user = (req as typeof req & {user: JwtPayload}).user;
-  try { res.status(201).json(await savePaymentPlanDraft(id, body.rows, body.expectedRevision, user)); }
+  try { res.status(201).json(await savePaymentPlanDraft(id, body.rows, body.expectedRevision, user,req.path.endsWith("/replace"))); }
   catch (error) {
     if (error instanceof PaymentPlanError) { res.status(error.status).json({ error: error.message }); return; }
     throw error;

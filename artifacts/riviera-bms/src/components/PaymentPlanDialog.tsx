@@ -31,7 +31,7 @@ function cents(value: string): number | null {
 }
 const money = (n: number) => (n / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contractId: number; onClose: () => void }) {
+function DraftEditor({ data, contractId, onClose, unified=false }: { data: PlanResponse; contractId: number; onClose: () => void; unified?:boolean }) {
   const [rows, setRows] = useState<Array<Row&{key:number}>>(() => data.installments.map((r, i) => ({ dueDate: r.dueDate, amount: r.amount, paymentMethod:r.paymentMethod??null,paymentDetails:r.paymentDetails??null, key: i })));
   const [nextKey, setNextKey] = useState(data.installments.length);
   const [revise,setRevise] = useState(false);
@@ -54,8 +54,8 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
   });
   const viewer = !usePermissions().canWrite;
   const save = useMutation({
-    mutationFn: () => customFetch(path + "/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedRevision: data.latest?.revision ?? 0, rows: rows.map(({dueDate,amount,paymentMethod,paymentDetails}) => ({dueDate,amount,...(paymentMethod?{paymentMethod}:{}),...(cleanPaymentDetails(paymentDetails)?{paymentDetails:cleanPaymentDetails(paymentDetails)}:{})})) }) }),
-    onSuccess: async () => { await invalidateFinancial(qc); toast({title:"تم حفظ مسودة جدول الدفعات"}); onClose(); },
+    mutationFn: () => customFetch(path + (unified?"/replace":"/draft"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedRevision: data.latest?.revision ?? 0, rows: rows.map(({dueDate,amount,paymentMethod,paymentDetails}) => ({dueDate,amount,...(paymentMethod?{paymentMethod}:{}),...(cleanPaymentDetails(paymentDetails)?{paymentDetails:cleanPaymentDetails(paymentDetails)}:{})})) }) }),
+    onSuccess: async () => { await invalidateFinancial(qc); toast({title:unified?"تم اعتماد جدول الدفعات":"تم حفظ مسودة جدول الدفعات"}); onClose(); },
     onError: (e: Error) => toast({ title:"تعذر الحفظ", description:e.message, variant:"destructive" }),
   });
   const [confirmApproval,setConfirmApproval] = useState(false);
@@ -66,7 +66,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
     onSuccess: async () => {await invalidateFinancial(qc);toast({title:"تم اعتماد جدول الدفعات؛ توليد الاستحقاقات إجراء مستقل"});onClose();},
     onError:(e:Error)=>{setConfirmApproval(false);toast({title:"تعذر الاعتماد",description:e.message,variant:"destructive"});},
   });
-  const locked = viewer || (!!data.active && !!data.hasHistory) || (approved && !revise) || save.isPending || approve.isPending;
+  const locked = viewer || (!!data.hasHistory && (unified||!!data.active)) || (approved && !revise && !unified) || save.isPending || approve.isPending;
   const remaining = total===null?0:total-sum;
   const buildRemaining = () => {
     setAutoError("");
@@ -194,6 +194,14 @@ function RescheduleForm({data,path,onBack,onClose,economic}:{data:RescheduleCont
     </div>
     <DialogFooter className="shrink-0 border-t pt-3 gap-2"><Button variant="outline" disabled={busy&&canWrite} onClick={onBack}>رجوع إلى الجدول</Button><Button disabled={busy||!valid} onClick={()=>review?apply.mutate():preview.mutate()}>{review?(economic?"تأكيد اعتماد الملحق":"تأكيد إعادة الجدولة"):"معاينة التعديل"}</Button></DialogFooter>
   </>;
+}
+
+export function InlinePaymentPlan({contractId,onClose}:{contractId:number;onClose:()=>void}){
+  const path="/api/contracts/"+contractId+"/payment-plans";
+  const query=useQuery({queryKey:[path],queryFn:()=>customFetch<PlanResponse>(path),staleTime:0});
+  if(query.isFetching)return <p className="p-3 text-sm">جارٍ تحميل اتفاق الدفعات…</p>;
+  if(query.isError||!query.data)return <div className="p-3 space-y-2"><p role="alert" className="text-destructive text-sm">تعذر تحميل الجدول.</p><Button variant="outline" onClick={()=>query.refetch()}>إعادة المحاولة</Button><Button variant="outline" onClick={onClose}>إغلاق</Button></div>;
+  return <DraftEditor unified key={contractId+":"+(query.data.latest?.revision??0)} data={query.data} contractId={contractId} onClose={onClose}/>;
 }
 
 export function PaymentPlanDialog({ contract, onClose }: { contract: {id:number;contractNumber:string} | null; onClose:()=>void }) {

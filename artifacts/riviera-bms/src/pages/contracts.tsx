@@ -9,7 +9,7 @@ import { PermissionButton, usePermissions } from "@/lib/permissions";
 import { cleanPaymentDetails } from "@/components/PaymentDetails";
 import { InitialPaymentSchedule, emptyInitialSchedule, validInitialSchedule } from "@/components/InitialPaymentSchedule";
 import { customFetch } from "@workspace/api-client-react";
-import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
+import { PaymentPlanDialog, InlinePaymentPlan } from "@/components/PaymentPlanDialog";
 import { openStoredDocument } from "@/lib/safe-document";
 import { useState, useRef } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
@@ -89,6 +89,8 @@ export default function Contracts() {
 
   const [open, setOpen] = useState(false);
   const [planContract, setPlanContract] = useState<{id:number;contractNumber:string} | null>(null);
+  const [editSection,setEditSection]=useState<"terms"|"schedule">("terms");
+  const baseline=useRef("");
   const [editing, setEditing] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...empty });
@@ -205,11 +207,11 @@ export default function Contracts() {
   const perPeriodILS = schedule?.periods?.[0]?.amountILS ?? null;
   const lastPeriodILS = schedule?.periods?.length ? schedule.periods[schedule.periods.length - 1].amountILS : null;
 
-  const openNew = () => { setEditing(null);setInitialPlan(emptyInitialSchedule());setReviewNew(false);setCreateUncertain(false); setForm({ ...empty,rentBasis:"annual", tenantId:contextId===null?"":String(contextId),unitId:unitScope===null?"":String(unitScope) }); reset(); setOpen(true); };
+  const openNew = () => { setEditSection("terms");setEditing(null);setInitialPlan(emptyInitialSchedule());setReviewNew(false);setCreateUncertain(false); setForm({ ...empty,rentBasis:"annual", tenantId:contextId===null?"":String(contextId),unitId:unitScope===null?"":String(unitScope) }); reset(); setOpen(true); };
   useOpenNewSignal("/contracts",openNew);
   const openEdit = (c: any) => {
-    setEditing(c.id);setReviewNew(false);
-    setForm({
+    setEditing(c.id);setEditSection("terms");setCreateUncertain(false);setReviewNew(false);
+    const original={
       tenantId: String(c.tenantId), unitId: String(c.unitId),
       startDate: c.startDate, endDate: c.endDate,
       rentAmount: String(c.rentAmount), currency: c.currency,
@@ -220,7 +222,7 @@ export default function Contracts() {
       paymentCount: c.paymentCount != null ? String(c.paymentCount) : "",
       paymentMethod: c.paymentMethod ?? "",
       additionalTerms: c.additionalTerms ?? "",
-    });
+    };baseline.current=JSON.stringify(original);setForm(original);
     reset();
     setOpen(true);
   };
@@ -341,7 +343,7 @@ export default function Contracts() {
               <TableHeader>
                 <TableRow>
                   {listLabels.slice(0,10).map((label,i)=><TableHead key={label} className={[6,8,9].includes(i)?"rv-money":[0,2,3,4,7].includes(i)?"rv-center":undefined}>{label}</TableHead>)}
-                  <TableHead className="rv-center">الحالة</TableHead>
+                  <TableHead className="rv-center">الحالة</TableHead>{canWrite&&<TableHead className="rv-center">الإجراءات</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -351,7 +353,7 @@ export default function Contracts() {
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
                       {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{[5,7,8].includes(i)?<span className="ltr-nums">{value}</span>:value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{formatAmount(c.netContractTotalILS,"ILS")}</span></div>}</TableCell>)}
-                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>
+                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>{canWrite&&<TableCell className="rv-center"><PermissionButton size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>openEdit(c)}>تعديل العقد</PermissionButton></TableCell>}
                     </TableRow>
                   );
                 })}
@@ -361,7 +363,7 @@ export default function Contracts() {
         </CardContent>
       </Card>
 
-      {contractId!==null&&<EntityProfile title={"ملف العقد — "+(selected?.contractNumber??"#"+contractId)} description={!canWrite?"للاطلاع فقط":"بيانات العقد وإجراءاته"} testId="contract-center" onClose={()=>{if(!open&&!deleteId&&!attachContract&&!planContract)closeProfile();}}>
+      {contractId!==null&&!open&&<EntityProfile title={"ملف العقد — "+(selected?.contractNumber??"#"+contractId)} description={!canWrite?"للاطلاع فقط":"بيانات العقد وإجراءاته"} testId="contract-center" onClose={()=>{if(!open&&!deleteId&&!attachContract&&!planContract)closeProfile();}}>
         {selected&&display?<><ProfileFields fields={[
           ["المستأجر",<ProfileLink onClick={()=>navigate(tenantPath("/tenants",selected.tenantId))}>{selected.tenantName}</ProfileLink>],
           ["الوحدة",<ProfileLink onClick={()=>navigate(entityPath("/units","unitId",selected.unitId))}>{selected.unitNumber}</ProfileLink>],
@@ -386,6 +388,8 @@ export default function Contracts() {
       <Dialog open={canWrite && (open)} onOpenChange={v=>{if(!createLock.current)setOpen(v);}}>
         <DialogContent className="sm:max-w-[850px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل عقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
+          {editing!==null&&<div className="flex flex-wrap gap-2 items-center"><Button variant={editSection==="terms"?"default":"outline"} size="sm" onClick={()=>setEditSection("terms")} disabled={editSection==="schedule"}>بيانات العقد</Button><Button variant={editSection==="schedule"?"default":"outline"} size="sm" disabled={JSON.stringify(form)!==baseline.current||update.isPending||editSection==="schedule"} onClick={()=>setEditSection("schedule")}>اتفاق الدفعات</Button>{editSection==="terms"&&JSON.stringify(form)!==baseline.current&&<span className="text-xs text-muted-foreground">احفظ تعديل البيانات قبل تعديل الاتفاق.</span>}</div>}
+          {editing!==null&&editSection==="schedule"?<InlinePaymentPlan contractId={editing} onClose={()=>setOpen(false)}/>:<>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={reviewNew||creatingPlan||createUncertain}>
             <h3 className="text-xs font-semibold text-muted-foreground">بيانات العقد</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -517,7 +521,7 @@ export default function Contracts() {
             <PermissionButton onClick={handleSave} disabled={creatingPlan || update.isPending || (!editing&&(createUncertain||!validInitialSchedule(initialPlan,form.rentAmount,form.startDate,form.endDate)))}>{creatingPlan || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : reviewNew?"تأكيد حفظ العقد":"مراجعة وحفظ العقد"}</PermissionButton>
             {reviewNew&&!creatingPlan&&<Button variant="outline" onClick={()=>setReviewNew(false)}>رجوع للتعديل</Button>}
             <Button variant="outline" disabled={creatingPlan} onClick={() => setOpen(false)}>إلغاء</Button>
-          </DialogFooter>
+          </DialogFooter></>}
         </DialogContent>
       </Dialog>
 
