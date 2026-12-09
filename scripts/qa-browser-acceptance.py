@@ -1145,8 +1145,10 @@ def exercise_sim_integrated_workflow(page):
     row=page.locator("tbody tr").filter(has_text="QA-SIM08-CHEQUE")
     row.get_by_role("button",name="محصل",exact=True).click()
     page.get_by_role("alertdialog").get_by_role("button",name="تأكيد",exact=True).click()
+    expect(row.locator("td").nth(7)).to_have_text("محصل",timeout=30000)
     expect(row.get_by_role("button",name="محصل",exact=True)).to_have_count(0,timeout=30000)
-    assert bank_balance()==55 and statement()==before_due-115
+    observed=(bank_balance(),statement())
+    assert observed==(55,before_due-115), f"settled cheque balance mismatch: observed={observed}, expected={(55,before_due-115)}"
     assert len(api(page,"GET","/receipt-vouchers"))==receipt_count
     ledger=api(page,"GET","/reports/trial-balance")
     assert abs(float(ledger["totalDebit"])-float(ledger["totalCredit"]))<.005
