@@ -24,7 +24,7 @@ export const rentChargesTable = pgTable("rent_charges", {
   // For a late fee: the overdue rent charge it penalizes (one late fee per charge).
   sourceChargeId: integer("source_charge_id").references((): AnyPgColumn => rentChargesTable.id, { onDelete: "restrict" }),
   // Manual agreement instalment identity; legacy rows retain NULL.
-  paymentInstallmentId: integer("payment_installment_id").references(() => contractPaymentInstallmentsTable.id, { onDelete: "restrict" }),
+  paymentInstallmentId: integer("payment_installment_id").references(():AnyPgColumn => contractPaymentInstallmentsTable.id, { onDelete: "restrict" }),
   amountILS: numeric("amount_ils", { precision: 14, scale: 2 }).notNull(),
   // Kept in sync with Σ receipt_allocations for this charge (fast "amount due").
   allocatedILS: numeric("allocated_ils", { precision: 14, scale: 2 }).notNull().default("0"),

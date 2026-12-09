@@ -168,7 +168,7 @@ export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike
   if (recognition.reduce((sum,p)=>sum+p.amountILSCents,0) !== paymentAmountCents(plan.totalILS)) {
     throw Object.assign(new Error("قيمة العقد تغيّرت عن جدول الدفعات المعتمد"), {status:409, expose:true});
   }
-  const installments = convertPaymentPlanToILS(validated, plan.totalILS).map((p,i)=>({...p,id:rows[i].id}));
+  const installments = convertPaymentPlanToILS(validated, plan.totalILS).map((p,i)=>({...p,id:rows[i].id,carriedChargeId:rows[i].carriedChargeId}));
   const slices = matchPaymentRecognition(recognition,installments);
   return { plan, installments, slices };
 }
@@ -189,12 +189,14 @@ export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike
 export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null, fromDate = contract.startDate) {
   const manual = await approvedPaymentSchedule(tx, contract);
   if (manual) {
-    const live = await tx.select({id:rentChargesTable.paymentInstallmentId}).from(rentChargesTable).where(and(
+    const live = await tx.select({id:rentChargesTable.id,installmentId:rentChargesTable.paymentInstallmentId}).from(rentChargesTable).where(and(
       eq(rentChargesTable.contractId,contract.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"),
     ));
-    if (live.some(r=>r.id === null)) throw Object.assign(new Error("توجد استحقاقات قديمة لا تتوافق مع الجدول اليدوي"),{status:409,expose:true});
-    const taken = new Set(live.map(r=>r.id));
-    const pending = manual.installments.filter(p=>p.dueDate>=fromDate && p.dueDate<=upToDate && !taken.has(p.id));
+    const carried = new Set(manual.installments.flatMap(p=>p.carriedChargeId==null?[]:[p.carriedChargeId]));
+    const ids = new Set(manual.installments.map(p=>p.id));
+    if (live.some(r=>!carried.has(r.id)&&(r.installmentId==null||!ids.has(r.installmentId))) || [...carried].some(id=>!live.some(r=>r.id===id))) throw Object.assign(new Error("توجد استحقاقات لا تتوافق مع الجدول المعتمد؛ أوقف التوليد للمراجعة"),{status:409,expose:true});
+    const taken = new Set(live.map(r=>r.installmentId));
+    const pending = manual.installments.filter(p=>p.carriedChargeId==null && p.dueDate>=fromDate && p.dueDate<=upToDate && !taken.has(p.id));
     if (!pending.length) return [];
     return tx.insert(rentChargesTable).values(pending.map(p=>{
       const slices = manual.slices.filter(s=>s.installmentId===p.id);
