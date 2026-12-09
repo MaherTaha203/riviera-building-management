@@ -1049,8 +1049,9 @@ def exercise_sim_integrated_workflow(page):
     page.goto(FRONT+"/contracts")
     row=page.locator("tbody tr").filter(has_text=tenant["name"])
     row.get_by_role("button",name="عرض العقد",exact=True).click()
-    page.get_by_test_id("contract-center").get_by_role("button",name="تعديل بيانات العقد",exact=True).click()
-    dlg=page.get_by_role("dialog")
+    contract_center=page.get_by_test_id("contract-center")
+    contract_center.get_by_role("button",name="تعديل بيانات العقد",exact=True).click()
+    dlg=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="تعديل بيانات العقد",exact=True))
     dlg.get_by_role("button",name="اتفاق الدفعات",exact=True).click()
     builder=dlg.get_by_test_id("initial-payment-schedule")
     expect(builder.get_by_test_id("initial-payment-row")).to_have_count(2)
@@ -1063,6 +1064,7 @@ def exercise_sim_integrated_workflow(page):
     assert api(page,"GET",planpath)["active"]["revision"]==1
     dlg.get_by_role("button",name="تأكيد حفظ الجدول",exact=True).evaluate("(b)=>{b.click();b.click()}")
     expect(dlg).to_have_count(0,timeout=30000)
+    expect(contract_center).to_be_visible()
     plan=api(page,"GET",planpath)
     assert plan["active"]["revision"]==2
     assert [r["amount"] for r in plan["installments"]]==["800.00","1200.00"]
