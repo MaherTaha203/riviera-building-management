@@ -355,7 +355,7 @@ export default function Contracts() {
           ["الوحدة",<ProfileLink onClick={()=>navigate(entityPath("/units","unitId",selected.unitId))}>{selected.unitNumber}</ProfileLink>],
           ...listLabels.slice(3).map((label,i)=>[label,display[i+3]] as [string,React.ReactNode]),
           ["الحالة",statusLabels[selected.status]?.label??selected.status],
-          [selected.rentBasis==="annual"?"إيجار كامل مدة العقد":"إيجار فترة الدفع",formatAmount(selected.rentAmount,selected.currency)],
+          [selected.manualPaymentSchedule?"الإيجار وفق أساس العقد الأصلي":selected.rentBasis==="annual"?"إيجار كامل مدة العقد":"إيجار فترة الدفع",formatAmount(selected.rentAmount,selected.currency)],
           ["مبلغ التأمين",selected.depositAmount==null?"—":formatAmount(selected.depositAmount,selected.currency)],
           ["طريقة الدفع",payMethodLabels[selected.paymentMethod]??selected.paymentMethod],
           ["ملاحظات",selected.notes],["شروط إضافية",selected.additionalTerms]

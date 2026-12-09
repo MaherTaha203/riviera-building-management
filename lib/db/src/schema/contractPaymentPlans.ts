@@ -1,4 +1,4 @@
-import { pgTable, serial, integer, text, numeric, timestamp, date, unique, check, index, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, numeric, jsonb, timestamp, date, unique, check, index, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { contractsTable } from "./contracts";
 import { usersTable } from "./users";
@@ -15,6 +15,7 @@ export const contractPaymentPlansTable = pgTable("contract_payment_plans", {
   exchangeRate: numeric("exchange_rate", { precision: 10, scale: 4 }).notNull(),
   total: numeric("total", { precision: 14, scale: 2 }).notNull(),
   totalILS: numeric("total_ils", { precision: 14, scale: 2 }).notNull(),
+  recognitionSnapshot: jsonb("recognition_snapshot").$type<Array<{periodStart:string;periodEnd:string;amountILSCents:number}>>(),
   revisionReason: text("revision_reason"),
   effectiveDate: date("effective_date", {mode:"string"}),
   createdBy: integer("created_by").notNull().references(() => usersTable.id, { onDelete: "restrict" }),

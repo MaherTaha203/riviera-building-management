@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { PaymentPlanError, readPaymentPlans, savePaymentPlanDraft, approvePaymentPlan } from "../lib/paymentPlanStore";
-import { getProspectiveReschedule, reviewProspectiveReschedule } from "../lib/paymentReschedule";
+import { getProspectiveReschedule, reviewProspectiveReschedule, reviewEconomicAmendment } from "../lib/paymentReschedule";
 import type { PaymentPlanRow } from "../lib/paymentPlan";
 
 const router = Router();
@@ -67,4 +67,16 @@ for(const apply of [false,true]){
   });
 }
 
+router.get("/contracts/:id/payment-plans/amendment",authMiddleware,async(req,res):Promise<void>=>{
+  const id=contractIdOf(req.params.id);
+  if(id===null){res.status(400).json({error:"رقم العقد غير صالح"});return;}
+  try{res.json(await getProspectiveReschedule(id,true));}catch(e){if(e instanceof PaymentPlanError){res.status(e.status).json({error:e.message});return;}throw e;}
+});
+for(const apply of [false,true]){
+  router.post("/contracts/:id/payment-plans/amendment/"+(apply?"apply":"preview"),authMiddleware,async(req,res):Promise<void>=>{
+    const id=contractIdOf(req.params.id), b=req.body;
+    if(id===null||!b||!Number.isSafeInteger(b.expectedRevision)||b.expectedRevision<0||b.expectedRevision>=2147483647||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000||typeof b.remainingAmount!=="string"||typeof b.effectiveDate!=="string"||typeof b.newEndDate!=="string"||!Array.isArray(b.rows)||b.rows.length>600||b.rows.some((r:unknown)=>!r||typeof r!=="object"||typeof (r as PaymentPlanRow).dueDate!=="string"||!["string","number"].includes(typeof (r as PaymentPlanRow).amount))||(apply&&(typeof b.reviewToken!=="string"||!(/^[a-f0-9]{64}$/).test(b.reviewToken)))){res.status(400).json({error:"بيانات الملحق غير صالحة"});return;}
+    try{res.json(await reviewEconomicAmendment(id,b,(req as typeof req&{user:JwtPayload}).user,apply));}catch(e){if(e instanceof PaymentPlanError){res.status(e.status).json({error:e.message});return;}throw e;}
+  });
+}
 export default router;

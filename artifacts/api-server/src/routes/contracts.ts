@@ -54,6 +54,9 @@ router.post("/contracts", authMiddleware, validateBody(CreateContractBody), asyn
   // Atomically generate contract number + insert + sync unit occupancy in one
   // transaction, so the unit can never be left in a stale occupancy state.
   const contract = await db.transaction(async (tx) => {
+    await tx.select({id:unitsTable.id}).from(unitsTable).where(eq(unitsTable.id,Number(unitId))).for("update");
+    const concurrent=await tx.select().from(contractsTable).where(eq(contractsTable.unitId,Number(unitId)));
+    if(concurrent.some(c=>c.status!=="terminated"&&c.startDate<=endDate&&c.endDate>=startDate))throw Object.assign(new Error("تداخل مدة العقد مع عقد آخر للوحدة"),{status:409,expose:true});
     const contractNumber = await generateContractNumber(tx);
     const [inserted] = await tx.insert(contractsTable).values({
       contractNumber, tenantId: Number(tenantId), unitId: Number(unitId), startDate, endDate,
@@ -118,9 +121,9 @@ router.get("/contracts/charge-schedule", authMiddleware, async (req, res): Promi
 
 router.get("/contracts/:id", authMiddleware, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const [contract] = await db.select().from(contractsTable).where(eq(contractsTable.id, id));
+  const [contract] = await listContracts(id);
   if (!contract) { res.status(404).json({ error: "Contract not found" }); return; }
-  res.json({ ...contract, rentAmount: Number(contract.rentAmount), exchangeRate: Number(contract.exchangeRate), rentAmountILS: Number(contract.rentAmountILS), depositAmount: contract.depositAmount != null ? Number(contract.depositAmount) : null });
+  res.json(contract);
 });
 
 router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody), async (req, res): Promise<void> => {
@@ -187,6 +190,10 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
     await lockTenantReceivables(tx,existing.tenantId);
     const [current] = await tx.select().from(contractsTable).where(eq(contractsTable.id,id)).for("update");
     if (!current) return null;
+    await tx.select({id:unitsTable.id}).from(unitsTable).where(eq(unitsTable.id,current.unitId)).for("update");
+    const actualStart=startDate??current.startDate,actualEnd=endDate??current.endDate,actualStatus=status??current.status;
+    const concurrent=await tx.select().from(contractsTable).where(eq(contractsTable.unitId,current.unitId));
+    if(actualStart>actualEnd||actualStatus!=="terminated"&&concurrent.some(c=>c.id!==id&&c.status!=="terminated"&&c.startDate<=actualEnd&&c.endDate>=actualStart))throw Object.assign(new Error("تداخل مدة العقد مع عقد آخر للوحدة أو تاريخ غير صالح"),{status:409,expose:true});
     const [approved] = await tx.select({id:contractPaymentPlansTable.id}).from(contractPaymentPlansTable).where(and(
       eq(contractPaymentPlansTable.contractId,id),eq(contractPaymentPlansTable.status,"approved"),
     ));

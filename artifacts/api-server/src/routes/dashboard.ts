@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable, chargeAdjustmentsTable, rentChargesTable, financialMovementsTable, accountsTable } from "@workspace/db";
+import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable, chargeAdjustmentsTable, rentChargesTable, financialMovementsTable, accountsTable, contractPaymentPlansTable } from "@workspace/db";
 import { desc, and, eq, lte, gte, inArray, ne } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
@@ -37,6 +37,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     db.select({ count: sql<number>`count(*)` }).from(tenantsTable),
     db.select({
       startDate: contractsTable.startDate,
+      approvedTotal:sql<string|null>`(select p.total_ils from ${contractPaymentPlansTable} p where p.contract_id="contracts"."id" and p.status='approved')`,
       adjustmentsILS: sql<string>`coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a join ${rentChargesTable} c on c.id=a.charge_id where c.contract_id="contracts"."id" and c.kind='rent' and c.status<>'cancelled'),0)`,
       endDate: contractsTable.endDate,
       rentAmountILS: contractsTable.rentAmountILS,
@@ -65,7 +66,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
   ]);
   const totalBankBalance = [...bankBalances.values()].reduce((s, v) => s + v, 0);
   // Full contractual value, independent of charge generation and collections.
-  const activeContractTotalILS = contracts.reduce((sum, c) => sum + contractChargeSchedule(c, c.endDate).reduce((cents, p) => cents + Math.round(p.amountILS * 100), 0), 0) / 100;
+  const activeContractTotalILS = contracts.reduce((sum, c) => sum + (c.approvedTotal==null?contractChargeSchedule(c, c.endDate).reduce((cents, p) => cents + Math.round(p.amountILS * 100), 0):Math.round(Number(c.approvedTotal)*100)), 0) / 100;
   const activeContractAdjustmentsILS = contracts.reduce((sum,c)=>sum+Math.round(Number(c.adjustmentsILS)*100),0)/100;
   const activeContractNetTotalILS = Math.round((activeContractTotalILS+activeContractAdjustmentsILS)*100)/100;
   const pendingIncomingChequesILS = Number(cheques[0]?.incoming ?? 0);

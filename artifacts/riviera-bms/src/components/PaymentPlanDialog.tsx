@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { usePermissions } from "@/lib/permissions";
 import { invalidateFinancial } from "@/lib/invalidate";
+import { TableReportOutput } from "@/components/TableReportOutput";
 import { Plus, Trash2 } from "lucide-react";
 
 type Method = "cash"|"cheque"|"bank_transfer"|"other";
@@ -14,11 +15,11 @@ const methods: {value:Method|"", label:string}[]=[{value:"",label:"غير محد
 type Row = { dueDate: string; amount: string; paymentMethod?: Method|null };
 type PlanResponse = {
   agreement: { total: string; totalILS: string; currency: string; startDate: string; endDate: string };
-  latest: { revision: number; status: string; total: string; currency: string } | null;
+  latest: { revision: number; status: string; total: string; currency: string; revisionReason?:string|null;effectiveDate?:string|null } | null;
   active?: {revision:number; status:string} | null;
   hasHistory?: boolean;
-  installments: Array<Row & { id: number }>;
-  revisions: Array<{ id: number; revision: number; status: string; createdAt: string }>;
+  installments: Array<Row & { id: number; carriedChargeId?:number|null;issued?:{id:number;amountILS:string;allocatedILS:string;status:string}|null }>;
+  revisions: Array<{ id: number; revision: number; status: string; createdAt: string; revisionReason?:string|null;effectiveDate?:string|null }>;
 };
 
 function cents(value: string): number | null {
@@ -34,6 +35,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
   const [nextKey, setNextKey] = useState(data.installments.length);
   const [revise,setRevise] = useState(false);
   const [reschedule,setReschedule] = useState(false);
+  const [amendment,setAmendment] = useState(false);
   const [autoOpen,setAutoOpen] = useState(false);
   const [autoCount,setAutoCount] = useState("");
   const [autoStart,setAutoStart] = useState(data.agreement.startDate);
@@ -88,7 +90,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
   };
   const canApprove = !locked && unchanged && valid && rows.length>0 && sum===total && data.latest?.status==="draft" && !data.hasHistory;
   const add = () => {setRows(old => [...old, {key: nextKey, dueDate:data.agreement.startDate, amount:"", paymentMethod:null}]); setNextKey(k=>k+1);};
-  if(reschedule) return <RescheduleEditor contractId={contractId} onBack={()=>setReschedule(false)} onClose={onClose}/>;
+  if(reschedule||amendment) return <RescheduleEditor economic={amendment} contractId={contractId} onBack={()=>{setReschedule(false);setAmendment(false);}} onClose={onClose}/>;
   return <>
     <div className="min-h-0 overflow-y-auto space-y-3 px-1 py-2">
       <div className="rounded-md border p-3 text-sm space-y-1">
@@ -100,10 +102,13 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
       <p className="text-xs text-muted-foreground">{approved ? "جدول معتمد — توليد الاستحقاقات إجراء مستقل، والتغييرات المالية تتطلب إجراءً موثقاً." : "احفظ المسودة أولاً ثم اعتمدها. الاعتماد لا يولّد استحقاقات ولا يقبض أموالاً."}</p>
       {approved && !viewer && !revise && !data.hasHistory && <Button variant="outline" size="sm" onClick={()=>setRevise(true)}>إعداد مراجعة جديدة للجدول</Button>}
       {data.hasHistory && <p className="text-xs text-muted-foreground">للعقد استحقاقات سابقة؛ يمكن مراجعة الدفعات غير المولدة دون تغيير الاستحقاقات الصادرة.</p>}
+      {!viewer && <Button size="sm" variant="outline" onClick={()=>setAmendment(true)}>ملحق القيمة والمدة</Button>}
       {data.hasHistory && !viewer && <Button size="sm" variant="outline" onClick={()=>setReschedule(true)}>إعادة جدولة الدفعات غير المولدة</Button>}
       {data.active && !approved && <p className="text-xs text-muted-foreground">الإصدار المعتمد حالياً: {data.active.revision} — المسودة لا تغير الاستحقاقات.</p>}
       {approved && revise && <p role="status" className="text-xs text-muted-foreground">يبقى الجدول المعتمد سارياً حتى اعتماد المراجعة الجديدة. إذا وُجدت استحقاقات مولدة، سيرفض الخادم هذه العملية لحماية التاريخ المالي.</p>}
-      {data.latest && <p className="text-xs text-muted-foreground">الإصدار {data.latest.revision} · {data.revisions.length} إصدار محفوظ</p>}
+      {data.latest && <p className="text-xs text-muted-foreground">الإصدار {data.latest.revision} · {data.revisions.length} إصدار محفوظ {data.latest.effectiveDate&&<>· السريان {data.latest.effectiveDate}</>}{data.latest.revisionReason&&<> · {data.latest.revisionReason}</>}</p>}
+      {approved&&unchanged&&data.latest&&<TableReportOutput title="جدول الدفعات المعتمد" filename={"contract-"+contractId+"-revision-"+data.latest.revision} context={"عقد #"+contractId+" · إصدار "+data.latest.revision+" · "+data.agreement.currency+" · "+(data.latest.effectiveDate??"")} headers={["التاريخ","المبلغ المتفق عليه","وسيلة الدفع","حالة الإصدار"]} rows={[...data.installments.map(r=>[r.dueDate,Number(r.amount),methods.find(m=>m.value===(r.paymentMethod??""))?.label??"غير محددة",r.issued?"استحقاق #"+r.issued.id:"غير مولدة"]),["الإجمالي",Number(data.agreement.total),"",""]]} note={(data.latest.revisionReason??"") + " — هذا جدول اتفاق وليس إثبات قبض. الأرصدة في كشف الحساب."}/>}
+      {data.revisions.length>1&&<details className="text-xs border rounded-md p-2"><summary className="cursor-pointer">سجل الإصدارات</summary>{data.revisions.map(p=><div className="py-1 border-b last:border-0" key={p.id}>إصدار {p.revision} · {p.status==="approved"?"معتمد":p.status==="superseded"?"سابق":"مسودة"} · {p.effectiveDate??p.createdAt.slice(0,10)} {p.revisionReason??""}</div>)}</details>}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_40px] gap-2 text-xs text-muted-foreground"><span>تاريخ الدفعة</span><span>المبلغ ({data.agreement.currency})</span><span>وسيلة الدفع</span><span/></div>
       {rows.map((r,i) => <div key={r.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_40px] gap-2 items-center">
         <Input type="date" dir="ltr" aria-label={"تاريخ الدفعة " + (i+1)} min={data.agreement.startDate} max={data.agreement.endDate} value={r.dueDate} disabled={locked} onChange={e=>setRows(old=>old.map(x=>x.key===r.key?{...x,dueDate:e.target.value}:x))}/>
@@ -129,18 +134,21 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
 
 
 type RescheduleContext={agreement:PlanResponse["agreement"];revision:number;activeRevision:number|null;locked:Array<Row&{carriedChargeId:number}>;editable:Row[];remaining:string;minDate:string};
-type ScheduleReview={reviewToken:string;effectiveDate:string;lockedCount:number;remaining:string;currency:string;before:Row[];after:Row[]};
-function RescheduleEditor({contractId,onBack,onClose}:{contractId:number;onBack:()=>void;onClose:()=>void}){
-  const path="/api/contracts/"+contractId+"/payment-plans/reschedule";
+type ScheduleReview={reviewToken:string;effectiveDate:string;lockedCount:number;remaining:string;currency:string;before:Row[];after:Row[];previousTotal?:string;newTotal?:string;previousEndDate?:string;newEndDate?:string;recognitionAfter?:Array<{periodStart:string;periodEnd:string;amountILSCents:number}>};
+function RescheduleEditor({contractId,onBack,onClose,economic}:{contractId:number;onBack:()=>void;onClose:()=>void;economic:boolean}){
+  const path="/api/contracts/"+contractId+"/payment-plans/"+(economic?"amendment":"reschedule");
   const q=useQuery({queryKey:[path],queryFn:()=>customFetch<RescheduleContext>(path),staleTime:0});
   if(q.isFetching)return <p className="p-3 text-sm">جارٍ التحقق من الاستحقاقات…</p>;
   if(q.isError||!q.data)return <div className="space-y-3 p-3"><p role="alert" className="text-sm text-destructive">{q.error instanceof Error?q.error.message:"تعذر التحقق من إمكانية إعادة الجدولة"}</p><Button variant="outline" onClick={onBack}>رجوع إلى الجدول</Button></div>;
-  return <RescheduleForm data={q.data} path={path} onBack={onBack} onClose={onClose}/>;
+  return <RescheduleForm data={q.data} path={path} economic={economic} onBack={onBack} onClose={onClose}/>;
 }
-function RescheduleForm({data,path,onBack,onClose}:{data:RescheduleContext;path:string;onBack:()=>void;onClose:()=>void}){
+function RescheduleForm({data,path,onBack,onClose,economic}:{data:RescheduleContext;path:string;onBack:()=>void;onClose:()=>void;economic:boolean}){
   const [rows,setRows]=useState(()=>data.editable.map((r,i)=>({...r,key:i})));
   const [next,setNext]=useState(data.editable.length);
   const [reason,setReason]=useState("");
+  const [remainingAmount,setRemainingAmount]=useState(data.remaining);
+  const [newEndDate,setNewEndDate]=useState(data.agreement.endDate);
+  const [effectiveDate,setEffectiveDate]=useState(data.minDate);
   const [review,setReview]=useState<ScheduleReview|null>(null);
   const [count,setCount]=useState("2");
   const [firstDate,setFirstDate]=useState(data.minDate);
@@ -148,10 +156,11 @@ function RescheduleForm({data,path,onBack,onClose}:{data:RescheduleContext;path:
   const [autoError,setAutoError]=useState("");
   const qc=useQueryClient(),{toast}=useToast();
   const {canWrite}=usePermissions();
-  const total=cents(data.remaining)??0;
+  const total=cents(economic?remainingAmount:data.remaining)??0;
+  const end=economic?newEndDate:data.agreement.endDate;
   const sum=rows.reduce((n,r)=>n+(cents(r.amount)??0),0);
-  const valid=rows.length>0&&rows.length+data.locked.length<=600&&sum===total&&rows.every(r=>(cents(r.amount)??0)>0&&r.dueDate>=data.minDate&&r.dueDate<=data.agreement.endDate)&&!!reason.trim();
-  const body=()=>({expectedRevision:data.revision,reason:reason.trim(),rows:rows.map(({dueDate,amount,paymentMethod})=>({dueDate,amount,paymentMethod:paymentMethod??null}))});
+  const valid=rows.length>0&&rows.length+data.locked.length<=600&&sum===total&&rows.every(r=>(cents(r.amount)??0)>0&&r.dueDate>=data.minDate&&r.dueDate<=end)&&total>0&&!!reason.trim()&&(!economic||(!!effectiveDate&&newEndDate>=data.agreement.endDate));
+  const body=()=>({expectedRevision:data.revision,reason:reason.trim(),...(economic?{remainingAmount,newEndDate,effectiveDate}:{}),rows:rows.map(({dueDate,amount,paymentMethod})=>({dueDate,amount,paymentMethod:paymentMethod??null}))});
   const preview=useMutation({mutationFn:()=>customFetch<ScheduleReview>(path+"/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body())}),onSuccess:setReview,onError:(e:Error)=>toast({title:"تعذرت المراجعة",description:e.message,variant:"destructive"})});
   const apply=useMutation({mutationFn:()=>customFetch(path+"/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...body(),reviewToken:review?.reviewToken})}),onSuccess:async()=>{await invalidateFinancial(qc);await qc.invalidateQueries({queryKey:[path]});toast({title:"تم اعتماد الإصدار الجديد"});onClose();},onError:(e:Error)=>{setReview(null);toast({title:"تعذر الاعتماد",description:e.message,variant:"destructive"});}});
   const busy=preview.isPending||apply.isPending||!canWrite;
@@ -164,23 +173,24 @@ function RescheduleForm({data,path,onBack,onClose}:{data:RescheduleContext;path:
       const d=new Date(firstDate+"T00:00:00Z");
       if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==firstDate)throw new Error("تاريخ غير صالح");
       const share=Math.floor(remaining/n);
-      const added=Array.from({length:n},(_,i)=>{const t=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+step*i,1));t.setUTCDate(Math.min(d.getUTCDate(),new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate()));const dueDate=t.toISOString().slice(0,10);if(dueDate<data.minDate||dueDate>data.agreement.endDate)throw new Error("تاريخ خارج المدة المتاحة");return {key:next+i,dueDate,amount:((i===n-1?remaining-share*(n-1):share)/100).toFixed(2),paymentMethod:null};});
+      const added=Array.from({length:n},(_,i)=>{const t=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+step*i,1));t.setUTCDate(Math.min(d.getUTCDate(),new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate()));const dueDate=t.toISOString().slice(0,10);if(dueDate<data.minDate||dueDate>end)throw new Error("تاريخ خارج المدة المتاحة");return {key:next+i,dueDate,amount:((i===n-1?remaining-share*(n-1):share)/100).toFixed(2),paymentMethod:null};});
       setRows(old=>[...old,...added]);setNext(k=>k+n);
     }catch(e){setAutoError(e instanceof Error?e.message:"تعذر التقسيم");}
   };
   return <>
     <div className="min-h-0 overflow-y-auto space-y-3 px-1 py-2" data-testid="prospective-reschedule">
-      <h3 className="font-semibold">إعادة جدولة الدفعات غير المولدة</h3>
-      <p className="text-xs text-muted-foreground">تظل الاستحقاقات الصادرة وتخصيصاتها وقيودها كما هي. لا يغير هذا الإجراء مبلغ العقد ولا يسجل قبضاً أو صرفاً.</p>
+      <h3 className="font-semibold">{economic?"ملحق القيمة والمدة":"إعادة جدولة الدفعات غير المولدة"}</h3>
+      <p className="text-xs text-muted-foreground">تظل الاستحقاقات الصادرة وتخصيصاتها وقيودها كما هي. {economic?"يعدل الملحق قيمة الفترات غير المولدة أو يمدد المدة، ولا يسجل قبضاً أو صرفاً.":"لا يغير هذا الإجراء مبلغ العقد ولا يسجل قبضاً أو صرفاً."}</p>
+      {economic&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2 border rounded-md p-3"><label className="text-xs">قيمة الدفعات غير المولدة الجديدة (₪)<Input dir="ltr" inputMode="decimal" value={remainingAmount} disabled={busy} onChange={e=>{setRemainingAmount(e.target.value);setReview(null);}}/></label><label className="text-xs">تاريخ السريان<Input type="date" dir="ltr" value={effectiveDate} disabled={busy} onChange={e=>{setEffectiveDate(e.target.value);setReview(null);}}/></label><label className="text-xs">نهاية العقد الجديدة<Input type="date" dir="ltr" min={data.agreement.endDate} value={newEndDate} disabled={busy} onChange={e=>{setNewEndDate(e.target.value);setReview(null);}}/></label><p className="text-xs text-muted-foreground sm:col-span-3">يُوزع الفرق بالتساوي على فترات الاعتراف غير المولدة بعد تاريخ السريان؛ يعرض النظام القيم قبل الاعتماد.</p></div>}
       <div className="rounded-md border p-3 text-sm space-y-1"><div>الاستحقاقات المثبتة: {data.locked.length}</div><div className="flex justify-between"><span>المبلغ غير المولد ({data.agreement.currency})</span><strong dir="ltr">{money(total)}</strong></div><div className="flex justify-between"><span>المتبقي للتوزيع</span><strong dir="ltr">{money(total-sum)}</strong></div></div>
       <details className="rounded-md border p-2 text-xs"><summary className="cursor-pointer">عرض الاستحقاقات المثبتة (للقراءة فقط)</summary>{data.locked.map(r=><div className="flex flex-wrap justify-between gap-2 py-1" key={r.carriedChargeId}><span dir="ltr">{r.dueDate}</span><span dir="ltr">{r.amount}</span><span>استحقاق #{r.carriedChargeId}</span></div>)}</details>
-      {rows.map((r,i)=><div key={r.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_40px] gap-2 items-center"><Input type="date" dir="ltr" min={data.minDate} max={data.agreement.endDate} aria-label={"تاريخ الدفعة الجديدة "+(i+1)} value={r.dueDate} disabled={busy} onChange={e=>edit(r.key,{dueDate:e.target.value})}/><Input dir="ltr" inputMode="decimal" aria-label={"مبلغ الدفعة الجديدة "+(i+1)} value={r.amount} disabled={busy} onChange={e=>edit(r.key,{amount:e.target.value})}/><select className="h-9 min-w-0 rounded-md border bg-background text-xs" aria-label={"وسيلة الدفعة الجديدة "+(i+1)} value={r.paymentMethod??""} disabled={busy} onChange={e=>edit(r.key,{paymentMethod:(e.target.value as Method)||null})}>{methods.map(m=><option key={m.value} value={m.value}>{m.label}</option>)}</select><Button size="icon" variant="ghost" disabled={busy} aria-label={"حذف الدفعة الجديدة "+(i+1)} onClick={()=>{setReview(null);setRows(old=>old.filter(x=>x.key!==r.key));}}><Trash2 size={16}/></Button></div>)}
+      {rows.map((r,i)=><div key={r.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_40px] gap-2 items-center"><Input type="date" dir="ltr" min={data.minDate} max={end} aria-label={"تاريخ الدفعة الجديدة "+(i+1)} value={r.dueDate} disabled={busy} onChange={e=>edit(r.key,{dueDate:e.target.value})}/><Input dir="ltr" inputMode="decimal" aria-label={"مبلغ الدفعة الجديدة "+(i+1)} value={r.amount} disabled={busy} onChange={e=>edit(r.key,{amount:e.target.value})}/><select className="h-9 min-w-0 rounded-md border bg-background text-xs" aria-label={"وسيلة الدفعة الجديدة "+(i+1)} value={r.paymentMethod??""} disabled={busy} onChange={e=>edit(r.key,{paymentMethod:(e.target.value as Method)||null})}>{methods.map(m=><option key={m.value} value={m.value}>{m.label}</option>)}</select><Button size="icon" variant="ghost" disabled={busy} aria-label={"حذف الدفعة الجديدة "+(i+1)} onClick={()=>{setReview(null);setRows(old=>old.filter(x=>x.key!==r.key));}}><Trash2 size={16}/></Button></div>)}
       <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={busy||rows.length+data.locked.length>=600} onClick={()=>{setReview(null);setRows(old=>[...old,{key:next,dueDate:data.minDate,amount:"",paymentMethod:null}]);setNext(n=>n+1);}}>إضافة دفعة جديدة</Button><Button size="sm" variant="outline" disabled={busy||!rows.length} onClick={()=>{setRows([]);setReview(null);}}>إفراغ الدفعات غير المولدة</Button></div>
-      <details className="border rounded-md p-2 space-y-2"><summary className="cursor-pointer text-sm">تقسيم المتبقي تلقائياً</summary><div className="grid sm:grid-cols-3 gap-2"><label className="text-xs">العدد<Input type="number" value={count} onChange={e=>setCount(e.target.value)}/></label><label className="text-xs">البداية<Input type="date" value={firstDate} min={data.minDate} max={data.agreement.endDate} onChange={e=>setFirstDate(e.target.value)}/></label><label className="text-xs">الفاصل بالأشهر<Input type="number" value={interval} onChange={e=>setInterval(e.target.value)}/></label></div>{autoError&&<p role="alert" className="text-xs text-destructive">{autoError}</p>}<Button size="sm" disabled={busy||total<=sum} onClick={addAutomatic}>إضافة التقسيم</Button></details>
+      <details className="border rounded-md p-2 space-y-2"><summary className="cursor-pointer text-sm">تقسيم المتبقي تلقائياً</summary><div className="grid sm:grid-cols-3 gap-2"><label className="text-xs">العدد<Input type="number" value={count} onChange={e=>setCount(e.target.value)}/></label><label className="text-xs">البداية<Input type="date" value={firstDate} min={data.minDate} max={end} onChange={e=>setFirstDate(e.target.value)}/></label><label className="text-xs">الفاصل بالأشهر<Input type="number" value={interval} onChange={e=>setInterval(e.target.value)}/></label></div>{autoError&&<p role="alert" className="text-xs text-destructive">{autoError}</p>}<Button size="sm" disabled={busy||total<=sum} onClick={addAutomatic}>إضافة التقسيم</Button></details>
       <label className="block text-sm">سبب التعديل<Input value={reason} maxLength={1000} disabled={busy} onChange={e=>{setReason(e.target.value);setReview(null);}}/></label>
-      {review&&<div className="border rounded-md p-3 text-sm space-y-2" data-testid="reschedule-review"><strong>مراجعة قبل الاعتماد</strong><p>تاريخ السريان: {review.effectiveDate} · {review.lockedCount} استحقاقات تبقى ثابتة · {review.before.length} دفعات سابقة ← {review.after.length} جديدة</p><div className="grid sm:grid-cols-2 gap-3">{[{title:"قبل",items:review.before},{title:"بعد",items:review.after}].map(g=><div key={g.title}><strong>{g.title}</strong>{g.items.map((r,i)=><div key={i} className="flex justify-between gap-1 text-xs"><span dir="ltr">{r.dueDate}</span><span dir="ltr">{r.amount}</span></div>)}</div>)}</div><p className="text-xs text-muted-foreground">لا تغيير في الأرصدة أو القيود الحالية.</p></div>}
+      {review&&<div className="border rounded-md p-3 text-sm space-y-2" data-testid="reschedule-review"><strong>مراجعة قبل الاعتماد</strong>{economic&&<><p>إجمالي العقد: {review.previousTotal} ← {review.newTotal} ₪</p><p>النهاية: {review.previousEndDate} ← {review.newEndDate}</p><details className="text-xs"><summary>فترات الاعتراف المقترحة</summary>{review.recognitionAfter?.map(p=><div key={p.periodStart} className="flex justify-between gap-2"><span dir="ltr">{p.periodStart} — {p.periodEnd}</span><span dir="ltr">{money(p.amountILSCents)}</span></div>)}</details></>}<p>تاريخ السريان: {review.effectiveDate} · {review.lockedCount} استحقاقات تبقى ثابتة · {review.before.length} دفعات سابقة ← {review.after.length} جديدة</p><div className="grid sm:grid-cols-2 gap-3">{[{title:"قبل",items:review.before},{title:"بعد",items:review.after}].map(g=><div key={g.title}><strong>{g.title}</strong>{g.items.map((r,i)=><div key={i} className="flex justify-between gap-1 text-xs"><span dir="ltr">{r.dueDate}</span><span dir="ltr">{r.amount}</span></div>)}</div>)}</div><p className="text-xs text-muted-foreground">لا تغيير في الأرصدة أو القيود الحالية.</p></div>}
     </div>
-    <DialogFooter className="shrink-0 border-t pt-3 gap-2"><Button variant="outline" disabled={busy&&canWrite} onClick={onBack}>رجوع إلى الجدول</Button><Button disabled={busy||!valid} onClick={()=>review?apply.mutate():preview.mutate()}>{review?"تأكيد إعادة الجدولة":"معاينة التعديل"}</Button></DialogFooter>
+    <DialogFooter className="shrink-0 border-t pt-3 gap-2"><Button variant="outline" disabled={busy&&canWrite} onClick={onBack}>رجوع إلى الجدول</Button><Button disabled={busy||!valid} onClick={()=>review?apply.mutate():preview.mutate()}>{review?(economic?"تأكيد اعتماد الملحق":"تأكيد إعادة الجدولة"):"معاينة التعديل"}</Button></DialogFooter>
   </>;
 }
 
