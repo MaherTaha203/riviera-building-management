@@ -200,8 +200,8 @@ export default function PaymentVouchers() {
       </Card>
 
       {/* Form Dialog */}
-      <VoucherProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} receipt={false} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<PaymentVoucherDoc v={selected}/>,{title:`سند صرف ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>
-      {canWrite&&open&&<PaymentVoucherForm voucher={editing!=null?(vouchers as any[]).find(v=>v.id===editing):undefined}  onClose={()=>setOpen(false)}/>}
+      {!open&&<VoucherProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} receipt={false} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<PaymentVoucherDoc v={selected}/>,{title:`سند صرف ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>}
+      {canWrite&&open&&(editing===null||(vouchers as any[]).some(v=>v.id===editing))&&<PaymentVoucherForm voucher={editing!=null?(vouchers as any[]).find(v=>v.id===editing):undefined}  onClose={()=>setOpen(false)}/>}
 
       {/* Delete Confirm */}
       <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={handleDelete} busy={del.isPending} description="سيُعكس الأثر المحاسبي للسند. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم."/>

@@ -210,8 +210,8 @@ export default function ReceiptVouchers() {
       </Card>
 
       {/* Form Dialog */}
-      <VoucherProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} receipt={true} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<ReceiptVoucherDoc v={selected}/>,{title:`سند قبض ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>
-      {canWrite&&open&&<ReceiptVoucherForm voucher={editing!=null?(vouchers as any[]).find(v=>v.id===editing):undefined} context={contextId!=null?{tenantId:contextId,tenantName:tenants.find(t=>t.id===contextId)?.name}:undefined} onClose={()=>setOpen(false)}/>}
+      {!open&&<VoucherProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} receipt={true} onEdit={()=>openEdit(selected)} onDelete={()=>setDeleteId(selected.id)} onPrint={()=>print(<ReceiptVoucherDoc v={selected}/>,{title:`سند قبض ${selected.voucherNumber}`,refNumber:selected.voucherNumber})}/>}
+      {canWrite&&open&&(editing===null||(vouchers as any[]).some(v=>v.id===editing))&&<ReceiptVoucherForm voucher={editing!=null?(vouchers as any[]).find(v=>v.id===editing):undefined} context={contextId!=null?{tenantId:contextId,tenantName:tenants.find(t=>t.id===contextId)?.name}:undefined} onClose={()=>setOpen(false)}/>}
 
       {/* Delete Confirm */}
       <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={handleDelete} busy={del.isPending} description="سيُعكس الأثر المحاسبي للسند وتُحرر تخصيصاته عند الاقتضاء. السند المرتبط بشيك محصل أو مرتجع أو فترة محمية يخضع لقيود الخادم."/>

@@ -1,3 +1,4 @@
+import {payMethodLabels} from "@/components/FinancialProfile";
 import { Receipt as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
@@ -52,6 +53,7 @@ export type ReceiptContext={tenantId?:number;tenantName?:string;contractId?:numb
 export function ReceiptVoucherForm({voucher,context,onClose}:{voucher?:any;context?:ReceiptContext;onClose:()=>void}){
   const {canWrite}=usePermissions(),{toast}=useToast(),qc=useQueryClient();
   const {errors,validate,clear}=useFormErrors();
+  const [review,setReview]=useState(false);
   const {data:rates}=useGetExchangeRates(),{data:bankAccounts=[]}=useListBankAccounts();
   const {data:tenants=[]}=useListTenants(),{data:contracts=[]}=useListContracts();
   const create=useCreateReceiptVoucher(),update=useUpdateReceiptVoucher();
@@ -85,6 +87,7 @@ export function ReceiptVoucherForm({voucher,context,onClose}:{voucher?:any;conte
   const handleSave = async () => {
     if (!canWrite || lock.current || uncertain) return;
     if(context?.tenantId!=null&&form.tenantId!==String(context.tenantId))return;
+    if(context?.contractId!=null&&form.contractId!==String(context.contractId))return;
     const isTransfer = form.paymentMethod === "bank_transfer";
     const isCheque = form.paymentMethod === "cheque";
     // Inline required-field validation before we hit the API. A cheque
@@ -133,6 +136,7 @@ export function ReceiptVoucherForm({voucher,context,onClose}:{voucher?:any;conte
       payload.amountILS = amountILS;
     }
 
+    if(!review){setReview(true);return;}
     lock.current=true;setPending(true);
     try {
       if (editing) {
@@ -147,7 +151,7 @@ export function ReceiptVoucherForm({voucher,context,onClose}:{voucher?:any;conte
     } catch (e: any) {
       if(!editing&&![400,401,403,404,409,422,429].includes(Number(e?.status)))setUncertain(true);
       toast({ title: "خطأ", description: e.message, variant: "destructive" });
-    }finally{lock.current=false;setPending(false);}
+    }finally{lock.current=false;setPending(false);setReview(false);}
   };
 
 
@@ -165,7 +169,7 @@ return <Dialog open={canWrite} onOpenChange={v=>{if(!v&&!lock.current)onClose();
               الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً — لا يمكن تعديل المبلغ أو العملة أو طريقة الدفع أو المستأجر؛ صحّح ذلك بسند جديد. التاريخ والملاحظات وتفاصيل الشيك تبقى قابلة للتعديل.
             </p>
           )}
-          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={pending||uncertain}>
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={pending||uncertain||review}>
             <h3 className="text-xs font-semibold text-muted-foreground">بيانات السند</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div><Label htmlFor="date">التاريخ *</Label><SmartDateInput id="date" value={form.date} onChange={v => { setForm(f => ({ ...f, date: v })); clear("date"); }} className="mt-1" invalid={!!errors.date} /><FieldError msg={errors.date} /></div>
@@ -200,10 +204,11 @@ return <Dialog open={canWrite} onOpenChange={v=>{if(!v&&!lock.current)onClose();
                   onChange={v => setForm(f => ({ ...f, contractId: v }))}
                   options={tenantContracts.map((c: any) => ({ value: String(c.id), label: c.contractNumber }))}
                   placeholder="اختر عقداً"
-                  disabled={!form.tenantId}
+                  disabled={!form.tenantId||context?.contractId!=null}
                 />
               </div>
             </div>
+            {context?.contractId!=null&&<p className="text-xs text-muted-foreground">يخصص القبض على أقدم استحقاقات المستأجر حسب سياسة النظام الحالية، ولا يضمن تخصيصه لهذا الاستحقاق وحده.</p>}
             <h3 className="border-t pt-2 text-xs font-semibold text-muted-foreground">المبلغ والعملة</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
@@ -265,11 +270,12 @@ return <Dialog open={canWrite} onOpenChange={v=>{if(!v&&!lock.current)onClose();
             <div><Label htmlFor="notes">ملاحظات</Label><Input id="notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           {uncertain&&<p role="alert" className="text-destructive text-xs">نتيجة الحفظ غير مؤكدة؛ تحقق من السندات قبل إعادة المحاولة.</p>}
+          {review&&<div className="rounded-md border p-2 text-sm" data-testid="voucher-review"><strong>مراجعة السند</strong><p>{form.date} · {formatAmount(Number(form.amount),form.currency)} · {payMethodLabels[form.paymentMethod]} · {form.payerName}</p><p className="text-xs text-muted-foreground">{form.paymentMethod==="cheque"?"يُسجل الشيك وفق سياسة التحصيل عند الاستحقاق، وليس قبضاً نقدياً.":"ستنعكس العملية في الحسابات والتقارير بعد الحفظ."}</p></div>}
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <PermissionButton data-save-btn onClick={handleSave} disabled={pending||uncertain||create.isPending || update.isPending}>
-              {create.isPending || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : "إصدار السند"}
+              {create.isPending || update.isPending ? "جارٍ الحفظ…" : review?"تأكيد السند":editing ? "مراجعة التعديلات" : "مراجعة السند"}
             </PermissionButton>
-            <Button variant="outline" onClick={onClose} disabled={pending}>إلغاء</Button>
+            {review&&!pending&&<Button variant="outline" onClick={()=>setReview(false)}>رجوع للتعديل</Button>}<Button variant="outline" onClick={onClose} disabled={pending}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>;

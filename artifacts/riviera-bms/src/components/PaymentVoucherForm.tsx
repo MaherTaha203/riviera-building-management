@@ -1,3 +1,4 @@
+import {payMethodLabels} from "@/components/FinancialProfile";
 import { CreditCard as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
@@ -51,6 +52,7 @@ export type PaymentContext={tenantId?:number;tenantName?:string;contractId?:numb
 export function PaymentVoucherForm({voucher,context,onClose}:{voucher?:any;context?:PaymentContext;onClose:()=>void}){
   const {canWrite}=usePermissions(),{toast}=useToast(),qc=useQueryClient();
   const {errors,validate,clear}=useFormErrors();
+  const [review,setReview]=useState(false);
   const {data:rates}=useGetExchangeRates(),{data:bankAccounts=[]}=useListBankAccounts();
   
   const create=useCreatePaymentVoucher(),update=useUpdatePaymentVoucher();
@@ -125,6 +127,7 @@ export function PaymentVoucherForm({voucher,context,onClose}:{voucher?:any;conte
       payload.amountILS = amountILS;
     }
 
+    if(!review){setReview(true);return;}
     lock.current=true;setPending(true);
     try {
       if (editing) {
@@ -139,7 +142,7 @@ export function PaymentVoucherForm({voucher,context,onClose}:{voucher?:any;conte
     } catch (e: any) {
       if(!editing&&![400,401,403,404,409,422,429].includes(Number(e?.status)))setUncertain(true);
       toast({ title: "خطأ", description: e.message, variant: "destructive" });
-    }finally{lock.current=false;setPending(false);}
+    }finally{lock.current=false;setPending(false);setReview(false);}
   };
 
 
@@ -154,7 +157,7 @@ return <Dialog open={canWrite} onOpenChange={v=>{if(!v&&!lock.current)onClose();
               الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً — لا يمكن تعديل المبلغ أو العملة أو طريقة الدفع؛ صحّح ذلك بسند جديد. التاريخ والملاحظات وتفاصيل الشيك تبقى قابلة للتعديل.
             </p>
           )}
-          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={pending||uncertain}>
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={pending||uncertain||review}>
             <h3 className="text-xs font-semibold text-muted-foreground">بيانات السند</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -256,11 +259,12 @@ return <Dialog open={canWrite} onOpenChange={v=>{if(!v&&!lock.current)onClose();
             <div><Label htmlFor="notes">ملاحظات</Label><Input id="notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           {uncertain&&<p role="alert" className="text-destructive text-xs">نتيجة الحفظ غير مؤكدة؛ تحقق من السندات قبل إعادة المحاولة.</p>}
+          {review&&<div className="rounded-md border p-2 text-sm" data-testid="voucher-review"><strong>مراجعة السند</strong><p>{form.date} · {formatAmount(Number(form.amount),form.currency)} · {payMethodLabels[form.paymentMethod]} · {form.beneficiaryName}</p><p className="text-xs text-muted-foreground">{form.paymentMethod==="cheque"?"يُسجل الشيك وفق سياسة التحصيل عند الاستحقاق، وليس قبضاً نقدياً.":"ستنعكس العملية في الحسابات والتقارير بعد الحفظ."}</p></div>}
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <PermissionButton data-save-btn onClick={handleSave} disabled={pending||uncertain||create.isPending || update.isPending}>
-              {create.isPending || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : "إصدار السند"}
+              {create.isPending || update.isPending ? "جارٍ الحفظ…" : review?"تأكيد السند":editing ? "مراجعة التعديلات" : "مراجعة السند"}
             </PermissionButton>
-            <Button variant="outline" onClick={onClose} disabled={pending}>إلغاء</Button>
+            {review&&!pending&&<Button variant="outline" onClick={()=>setReview(false)}>رجوع للتعديل</Button>}<Button variant="outline" onClick={onClose} disabled={pending}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>;
