@@ -871,6 +871,72 @@ def exercise_prospective_rescheduling(page):
     api(page,"GET",path,status=409)
     print("PASS CTR-FLEX-03: legacy and approved revisions, original charge/ledger/allocations unchanged, stale review, exact repeat generation")
 
+    # The fully issued contract may be extended without touching its old term.
+    amend=f"/contracts/{cid}/payment-plans/amendment"
+    before_charges=api(page,"GET",f"/rent-charges?contractId={cid}")
+    before_statement=stmt()
+    before_summary=api(page,"GET","/dashboard/summary")
+    before_trial=api(page,"GET","/reports/trial-balance?asOf=2098-06-30")
+    ac=api(page,"GET",amend)
+    assert ac["remaining"]=="0.00" and len(ac["locked"])==4
+    request={"expectedRevision":ac["revision"],"effectiveDate":"2098-05-01","newEndDate":"2098-06-30","remainingAmount":"2000.00","reason":"QA extension","rows":[{"dueDate":"2098-05-15","amount":"1000","paymentMethod":"cash"},{"dueDate":"2098-06-15","amount":"1000","paymentMethod":"cheque"}]}
+    api(page,"POST",amend+"/preview",{**request,"newEndDate":"2098-03-31"},400)
+    review=api(page,"POST",amend+"/preview",request)
+    assert review["previousTotal"]=="4000.00" and review["newTotal"]=="6000.00"
+    assert len(review["recognitionAfter"])==6
+    api(page,"POST",amend+"/apply",{**request,"reviewToken":review["reviewToken"]})
+    assert api(page,"GET",f"/rent-charges?contractId={cid}")==before_charges
+    assert api(page,"GET","/reports/trial-balance?asOf=2098-06-30")==before_trial
+    for key in ("entries","totalDebit","totalCredit","closingBalance"):
+        assert stmt()[key]==before_statement[key],key
+    current=api(page,"GET",f"/contracts/{cid}")
+    assert current["endDate"]=="2098-06-30" and current["displaySchedule"]["totalILS"]==6000
+    assert current["manualPaymentSchedule"]["totalILS"]==6000
+    assert api(page,"GET","/dashboard/summary")["activeContractTotalILS"]==before_summary["activeContractTotalILS"]+2000
+    # Real UI: revise the extension's unissued amount, then export the approved plan.
+    page.goto(FRONT+"/contracts?contractId="+str(cid))
+    center=page.get_by_test_id("contract-center")
+    center.get_by_role("button",name="جدول الدفعات",exact=True).click()
+    dialog=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name=re.compile("^جدول الدفعات")))
+    dialog.get_by_role("button",name="ملحق القيمة والمدة",exact=True).click()
+    form=dialog.get_by_test_id("prospective-reschedule")
+    expect(form).to_be_visible(timeout=30000)
+    form.get_by_label("قيمة الدفعات غير المولدة الجديدة (₪)",exact=True).fill("2400")
+    form.get_by_label("تاريخ السريان",exact=True).fill("2098-05-01")
+    form.get_by_label("مبلغ الدفعة الجديدة 1",exact=True).fill("1200")
+    form.get_by_label("مبلغ الدفعة الجديدة 2",exact=True).fill("1200")
+    form.get_by_label("سبب التعديل",exact=True).fill("QA amendment via UI")
+    dialog.get_by_role("button",name="معاينة التعديل",exact=True).click()
+    expect(dialog.get_by_test_id("reschedule-review")).to_contain_text("6400.00",timeout=30000)
+    dialog.get_by_role("button",name="تأكيد اعتماد الملحق",exact=True).click()
+    expect(dialog).to_have_count(0,timeout=30000)
+    assert api(page,"GET",f"/rent-charges?contractId={cid}")==before_charges
+    assert api(page,"GET",f"/contracts/{cid}")["displaySchedule"]["totalILS"]==6400
+    assert api(page,"GET","/dashboard/summary")["activeContractTotalILS"]==before_summary["activeContractTotalILS"]+2400
+    center.get_by_role("button",name="جدول الدفعات",exact=True).click()
+    expect(dialog.get_by_text("6,400.00",exact=True).first).to_be_visible(timeout=30000)
+    dialog.locator("[data-print-export]").click()
+    with page.expect_download() as download:
+        page.get_by_role("menuitem",name="Excel (.xlsx)",exact=True).click()
+    with tempfile.TemporaryDirectory() as folder:
+        file=Path(folder)/"approved-plan.xlsx"
+        download.value.save_as(file)
+        book=load_workbook(file)
+        try:
+            output=list(book.active.values)
+            assert any(row[0]=="الإجمالي" and row[1]==6400 for row in output)
+            assert any(row[2]=="شيك" for row in output if len(row)>2)
+        finally:
+            book.close()
+    dialog.get_by_role("button",name="إغلاق جدول الدفعات",exact=True).click()
+    extra=api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
+    assert len(extra)==2 and sum(c["amountILS"] for c in extra)==2400
+    assert not api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
+    assert stmt()["totalDebit"]==6400 and stmt()["totalCredit"]==400 and stmt()["closingBalance"]==6000
+    assert api(page,"GET","/reports/trial-balance?asOf=2098-06-30")["balanced"]
+    print("PASS CTR-FLEX-04–07: extension, prospective revaluation, real review UI, approved plan XLSX, exact reporting and generation")
+
+
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
@@ -980,7 +1046,7 @@ def exercise_roles(admin, browser, viewport):
             contract_center.get_by_role("button",name="جدول الدفعات",exact=True).click()
             dialog=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name=re.compile("^جدول الدفعات")))
             expect(dialog.get_by_text("إجمالي العقد",exact=False)).to_be_visible(timeout=30000)
-            for label in ("إضافة دفعة","حفظ مسودة","اعتماد الجدول"):
+            for label in ("إضافة دفعة","حفظ مسودة","اعتماد الجدول","ملحق القيمة والمدة","إعادة جدولة الدفعات غير المولدة"):
                 expect(dialog.get_by_role("button",name=label,exact=True)).to_have_count(0)
             expect(dialog.get_by_role("button",name="إغلاق جدول الدفعات")).to_be_enabled()
             page.goto(FRONT+"/units?unitId="+str(record["unitId"]))
