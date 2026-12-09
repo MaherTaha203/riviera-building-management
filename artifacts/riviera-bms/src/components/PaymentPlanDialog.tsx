@@ -105,8 +105,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
       <p className="text-xs text-muted-foreground">{approved ? "جدول معتمد — توليد الاستحقاقات إجراء مستقل، والتغييرات المالية تتطلب إجراءً موثقاً." : "احفظ المسودة أولاً ثم اعتمدها. الاعتماد لا يولّد استحقاقات ولا يقبض أموالاً."}</p>
       {approved && !viewer && !revise && !data.hasHistory && <Button variant="outline" size="sm" onClick={()=>setRevise(true)}>إعداد مراجعة جديدة للجدول</Button>}
       {data.hasHistory && <p className="text-xs text-muted-foreground">للعقد استحقاقات سابقة؛ يمكن مراجعة الدفعات غير المولدة دون تغيير الاستحقاقات الصادرة.</p>}
-      {!viewer && <Button size="sm" variant="outline" onClick={()=>setAmendment(true)}>ملحق القيمة والمدة</Button>}
-      {data.hasHistory && !viewer && <Button size="sm" variant="outline" onClick={()=>setReschedule(true)}>إعادة جدولة الدفعات غير المولدة</Button>}
+      {!viewer && <details className="rounded border p-2"><summary className="cursor-pointer text-sm font-medium">تغيير الاتفاق المالي</summary><div className="space-y-2 pt-2">{data.hasHistory&&<div><Button size="sm" variant="outline" onClick={()=>setReschedule(true)}>تعديل الدفعات القادمة</Button><p className="text-xs text-muted-foreground">توزيع الدفعات غير المولدة دون تغيير إجمالي الاتفاق.</p></div>}<div><Button size="sm" variant="outline" onClick={()=>setAmendment(true)}>تعديل قيمة العقد أو مدته</Button><p className="text-xs text-muted-foreground">ملحق مالي مع معاينة الأثر قبل الاعتماد.</p></div></div></details>}
       {data.active && !approved && <p className="text-xs text-muted-foreground">الإصدار المعتمد حالياً: {data.active.revision} — المسودة لا تغير الاستحقاقات.</p>}
       {approved && revise && <p role="status" className="text-xs text-muted-foreground">يبقى الجدول المعتمد سارياً حتى اعتماد المراجعة الجديدة. إذا وُجدت استحقاقات مولدة، سيرفض الخادم هذه العملية لحماية التاريخ المالي.</p>}
       {data.latest && <p className="text-xs text-muted-foreground">الإصدار {data.latest.revision} · {data.revisions.length} إصدار محفوظ {data.latest.effectiveDate&&<>· السريان {data.latest.effectiveDate}</>}{data.latest.revisionReason&&<> · {data.latest.revisionReason}</>}</p>}
@@ -233,7 +232,7 @@ export function PaymentPlanDialog({ contract, onClose }: { contract: {id:number;
   return <Dialog open={!!contract} onOpenChange={open=>{if(!open)onClose();}}>
     <DialogContent dir="rtl" className="sm:max-w-[760px] flex flex-col overflow-hidden">
       <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>اتفاق الدفعات — {contract?.contractNumber}</DialogTitle></DialogHeader>
-      {query.isFetching ? <p className="text-sm p-3">جارٍ التحميل…</p> : query.isError ? <div className="p-3 space-y-2"><p role="alert" className="text-destructive text-sm">تعذر تحميل الجدول.</p><Button variant="outline" onClick={()=>query.refetch()}>إعادة المحاولة</Button></div> : query.data && contract ? <UnifiedAgreementEditor key={contract.id+":"+(query.data.latest?.revision??0)} data={query.data} contractId={contract.id} onClose={onClose}/> : null}
+      {query.isFetching ? <p className="text-sm p-3">جارٍ التحميل…</p> : query.isError ? <div className="p-3 space-y-2"><p role="alert" className="text-destructive text-sm">تعذر تحميل الجدول.</p><Button variant="outline" onClick={()=>query.refetch()}>إعادة المحاولة</Button></div> : query.data && contract ? <DraftEditor key={contract.id+":"+(query.data.latest?.revision??0)} data={query.data} contractId={contract.id} onClose={onClose}/> : null}
     </DialogContent>
   </Dialog>;
 }
