@@ -1,3 +1,4 @@
+import {FinancialAction} from "@/components/FinancialOperations";
 import { SourceLink } from "@/components/FinancialProfile";
 import { useTenantContext } from "@/lib/tenant-context";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -136,7 +137,7 @@ export default function Arrears() {
                     <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground py-6">لا متأخرات</TableCell></TableRow>
                   ) : (overdue as any[]).map((t) => (
                     <TableRow key={t.tenantId}>
-                      <TableCell className="font-medium"><SourceLink path="/tenants" idKey="tenantId" id={t.tenantId}>{t.tenantName ?? `#${t.tenantId}`}</SourceLink></TableCell>
+                      <TableCell className="font-medium"><div className="flex flex-wrap items-center gap-2"><SourceLink path="/tenants" idKey="tenantId" id={t.tenantId}>{t.tenantName ?? `#${t.tenantId}`}</SourceLink><FinancialAction disabled={noticesFetching||noticesError} operation={{kind:"receipt",context:{tenantId:t.tenantId,tenantName:t.tenantName,amount:Number(t.overdueILS)}}}>تسجيل قبض</FinancialAction></div></TableCell>
                       <TableCell className="text-rose-600 font-medium rv-money"><span className="ltr-nums">{money(t.overdueILS)}</span></TableCell>
                       <TableCell className="rv-money"><span className="ltr-nums">{money(t.totalDueILS)}</span></TableCell>
                     </TableRow>

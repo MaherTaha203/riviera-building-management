@@ -1,3 +1,4 @@
+import {FinancialAction} from "@/components/FinancialOperations";
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useGetDashboardSummary, useGetDashboardRecentActivity, useGetDashboardLatestReceipts, useGetAgingReport, getGetAgingReportQueryKey } from "@workspace/api-client-react";
@@ -84,7 +85,7 @@ export default function Dashboard(){
       <Metric label="إشغال العمارة" value={slot(occupied===undefined?"—":occupied+"%")} detail={slot(<>{count(s?.occupiedUnits)} مؤجرة · {count(s?.vacantUnits)} شاغرة</>)} icon={Building2} onClick={()=>navigate("/units")}/>
       <Metric label="العقود النشطة" value={slot(count(s?.activeContracts))} detail={slot(<>{count(s?.expiringContractsSoon)} تنتهي خلال 30 يوماً</>)} icon={FileText} onClick={()=>navigate("/contracts")}/>
     </div>
-    {canWrite&&<Section title="الإجراءات السريعة" icon={FilePlus}><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{[{label:"سند قبض جديد",path:"/receipt-vouchers",icon:Receipt},{label:"سند صرف جديد",path:"/payment-vouchers",icon:CreditCard},{label:"عقد جديد",path:"/contracts",icon:FilePlus},{label:"مستأجر جديد",path:"/tenants",icon:UserRoundPlus}].map(a=><PermissionButton key={a.path} variant="outline" className="h-auto min-h-10 py-2 whitespace-normal" onClick={()=>requestOpenNew(a.path,navigate)}><a.icon size={16}/>{a.label}</PermissionButton>)}</div></Section>}
+    {canWrite&&<Section title="الإجراءات السريعة" icon={FilePlus}><div className="grid grid-cols-2 md:grid-cols-4 gap-2"><FinancialAction operation={{kind:"receipt"}}>سند قبض جديد</FinancialAction><FinancialAction operation={{kind:"payment"}}>سند صرف جديد</FinancialAction><FinancialAction operation={{kind:"transfer"}}>تحويل مالي</FinancialAction>{[{label:"عقد جديد",path:"/contracts",icon:FilePlus},{label:"مستأجر جديد",path:"/tenants",icon:UserRoundPlus}].map(a=><PermissionButton key={a.path} variant="outline" className="h-auto min-h-10 py-2 whitespace-normal" onClick={()=>requestOpenNew(a.path,navigate)}><a.icon size={16}/>{a.label}</PermissionButton>)}</div></Section>}
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
       <Section title="مركز المتابعة" icon={AlertTriangle} action={<span className="text-xs text-muted-foreground">{noticesFailed||noticesLoading?"—":notices.length+" تنبيه"}</span>}>
         <div className="flex flex-wrap gap-1 mb-2">{noticeGroups.map(g=><Button key={g.value} variant={noticeGroup===g.value?"default":"outline"} size="sm" aria-pressed={noticeGroup===g.value} onClick={()=>setNoticeGroup(g.value)}>{g.label}</Button>)}</div>
