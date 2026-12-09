@@ -478,6 +478,7 @@ export interface ContractInput {
   additionalTerms?: string | null;
   /** @nullable */
   paymentMethod?: ContractInputPaymentMethod;
+  initialPaymentRows?: {dueDate:string;amount:string|number;paymentMethod?:"cash"|"cheque"|"bank_transfer"|"other"|null}[];
 }
 
 export type ContractUpdateCurrency = typeof ContractUpdateCurrency[keyof typeof ContractUpdateCurrency];

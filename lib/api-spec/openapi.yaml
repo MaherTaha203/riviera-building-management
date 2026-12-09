@@ -378,6 +378,25 @@ paths:
         "400":
           description: Invalid or missing parameters
 
+  /contracts/with-payment-plan:
+    post:
+      operationId: createContractWithPaymentPlan
+      tags: [contracts]
+      summary: Atomically create a contract with an approved complete payment plan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContractInput"
+      responses:
+        "201":
+          description: Contract and plan created together
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contract"
+
   /contracts/{id}:
     get:
       operationId: getContract
@@ -2098,6 +2117,21 @@ components:
         paymentMethod:
           type: ["string", "null"]
           enum: [cash, cheque, bank_transfer, null]
+        initialPaymentRows:
+          description: Complete initial payment agreement, saved and approved atomically with the contract. Requires annual total and monthly recognition basis.
+          type: array
+          maxItems: 600
+          items:
+            type: object
+            required: [dueDate, amount]
+            properties:
+              dueDate:
+                type: string
+              amount:
+                type: [string, number]
+              paymentMethod:
+                type: [string, "null"]
+                enum: [cash, cheque, bank_transfer, other, null]
 
     ContractUpdate:
       type: object

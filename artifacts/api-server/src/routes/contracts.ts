@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, contractsTable, tenantsTable, unitsTable, contractPaymentPlansTable, chargeAdjustmentsTable, rentChargesTable } from "@workspace/db";
+import { db, contractsTable, tenantsTable, unitsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, chargeAdjustmentsTable, rentChargesTable } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -7,7 +7,9 @@ import { generateContractNumber } from "../lib/vouchers";
 import { syncUnitStatus } from "../lib/occupancy";
 import { validateBody } from "../lib/validate";
 import { CreateContractBody, UpdateContractBody } from "@workspace/api-zod";
-import { contractChargeSchedule, lockTenantReceivables } from "../lib/receivables";
+import { contractChargeSchedule, lockTenantReceivables, approvedPaymentSchedule } from "../lib/receivables";
+import { paymentAgreement, PaymentPlanError } from "../lib/paymentPlanStore";
+import { validatePaymentPlan, type PaymentPlanRow } from "../lib/paymentPlan";
 import { listContracts } from "../lib/listQueries";
 
 const router = Router();
@@ -16,9 +18,16 @@ router.get("/contracts", authMiddleware, async (_req, res): Promise<void> => {
   res.json(await listContracts());
 });
 
-router.post("/contracts", authMiddleware, validateBody(CreateContractBody), async (req, res): Promise<void> => {
+router.post(["/contracts","/contracts/with-payment-plan"], authMiddleware, validateBody(CreateContractBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const { tenantId, unitId, startDate, endDate, rentAmount, currency, exchangeRate, paymentFrequency, rentBasis, notes, depositAmount, paymentCount, additionalTerms, paymentMethod } = req.body;
+  const initialRows: PaymentPlanRow[]|undefined=req.body.initialPaymentRows;
+  if(req.path==="/contracts/with-payment-plan"&&!initialRows){res.status(400).json({error:"جدول الدفعات مطلوب"});return;}
+  if(initialRows){
+    const validDay=(d:string)=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    if(!validDay(startDate)||!validDay(endDate)||startDate>endDate||Date.parse(endDate)-Date.parse(startDate)>18261*86400000||rentBasis!=="annual"||paymentFrequency!=="monthly"||paymentCount!=null||!Number.isFinite(Number(exchangeRate??1))||Number(exchangeRate??1)<=0){res.status(400).json({error:"راجع إجمالي العقد ومدته وسعر الصرف؛ يجب أن يكون أساس الاعتراف شهرياً دون حد للدفعات"});return;}
+    try{validatePaymentPlan({total:rentAmount,startDate,endDate,rows:initialRows,requireComplete:true});}catch{res.status(400).json({error:"يجب أن يطابق مجموع الدفعات كامل قيمة العقد وأن تقع التواريخ ضمن مدته"});return;}
+  }
   if (!tenantId || !unitId || !startDate || !endDate || rentAmount == null || !currency) {
     res.status(400).json({ error: "Missing required fields" });
     return;
@@ -71,6 +80,15 @@ router.post("/contracts", authMiddleware, validateBody(CreateContractBody), asyn
       additionalTerms: additionalTerms ?? null,
       paymentMethod: paymentMethod ?? null,
     }).returning();
+    if(initialRows){
+      // All writes roll back together if the agreement or recognition crosswalk is invalid.
+      const agreement=paymentAgreement(inserted);
+      const rows=validatePaymentPlan({...agreement,rows:[...initialRows].sort((a,b)=>a.dueDate.localeCompare(b.dueDate)),requireComplete:true}).rows;
+      const [plan]=await tx.insert(contractPaymentPlansTable).values({contractId:inserted.id,revision:1,status:"approved",currency:agreement.currency,exchangeRate:agreement.exchangeRate,total:agreement.total,totalILS:agreement.totalILS,createdBy:user.userId}).returning();
+      await tx.insert(contractPaymentInstallmentsTable).values(rows.map((row,i)=>({planId:plan.id,position:i+1,dueDate:row.dueDate,amount:(row.amountCents/100).toFixed(2),paymentMethod:row.paymentMethod??null})));
+      try{await approvedPaymentSchedule(tx,inserted);}catch{throw new PaymentPlanError(400,"تعذر مطابقة الدفعات مع الفترات المحاسبية");}
+      await logAction(user,"CREATE","contract_payment_plan",plan.id,JSON.stringify({contractId:inserted.id,revision:1,status:"approved",source:"unified_contract"}),tx);
+    }
     await syncUnitStatus(tx, Number(unitId));
     await logAction(user, "CREATE", "contract", inserted.id, undefined, tx);
     return inserted;

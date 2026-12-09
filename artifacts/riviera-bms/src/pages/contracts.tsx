@@ -6,11 +6,13 @@ import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard, useEntityContext, entityPath, tenantPath } from "@/lib/tenant-context";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
+import { InitialPaymentSchedule, emptyInitialSchedule, validInitialSchedule } from "@/components/InitialPaymentSchedule";
+import { customFetch } from "@workspace/api-client-react";
 import { PaymentPlanDialog } from "@/components/PaymentPlanDialog";
 import { openStoredDocument } from "@/lib/safe-document";
 import { useState, useRef } from "react";
 import { PrintExportButton } from "@/components/PrintExportButton";
-import { useListContracts, useCreateContract, useUpdateContract, useDeleteContract, useListTenants, useListUnits, useGetExchangeRates, useListDocuments, useCreateDocument, useDeleteDocument, useGetContractChargeSchedule } from "@workspace/api-client-react";
+import { useListContracts, useUpdateContract, useDeleteContract, useListTenants, useListUnits, useGetExchangeRates, useListDocuments, useCreateDocument, useDeleteDocument, useGetContractChargeSchedule } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -78,7 +80,6 @@ export default function Contracts() {
   const { data: tenants = [] } = useListTenants();
   const { data: units = [] } = useListUnits();
   const { data: rates } = useGetExchangeRates();
-  const create = useCreateContract();
   const update = useUpdateContract();
   const del = useDeleteContract();
   const { toast } = useToast();
@@ -90,6 +91,11 @@ export default function Contracts() {
   const [editing, setEditing] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...empty });
+  const [initialPlan,setInitialPlan]=useState(emptyInitialSchedule);
+  const [reviewNew,setReviewNew]=useState(false);
+  const [creatingPlan,setCreatingPlan]=useState(false);
+  const createLock=useRef(false);
+  const [createUncertain,setCreateUncertain]=useState(false);
 
   // Contract attachments — reuse the Documents module (entityType="contract").
   const [attachContract, setAttachContract] = useState<any | null>(null);
@@ -198,10 +204,10 @@ export default function Contracts() {
   const perPeriodILS = schedule?.periods?.[0]?.amountILS ?? null;
   const lastPeriodILS = schedule?.periods?.length ? schedule.periods[schedule.periods.length - 1].amountILS : null;
 
-  const openNew = () => { setEditing(null); setForm({ ...empty, tenantId:contextId===null?"":String(contextId),unitId:unitScope===null?"":String(unitScope) }); reset(); setOpen(true); };
+  const openNew = () => { setEditing(null);setInitialPlan(emptyInitialSchedule());setReviewNew(false);setCreateUncertain(false); setForm({ ...empty,rentBasis:"annual", tenantId:contextId===null?"":String(contextId),unitId:unitScope===null?"":String(unitScope) }); reset(); setOpen(true); };
   useOpenNewSignal("/contracts",openNew);
   const openEdit = (c: any) => {
-    setEditing(c.id);
+    setEditing(c.id);setReviewNew(false);
     setForm({
       tenantId: String(c.tenantId), unitId: String(c.unitId),
       startDate: c.startDate, endDate: c.endDate,
@@ -232,6 +238,9 @@ export default function Contracts() {
       toast({ title: "يرجى إكمال الحقول المطلوبة", variant: "destructive" });
       return;
     }
+    if(!editing&&!validInitialSchedule(initialPlan,form.rentAmount,form.startDate,form.endDate)){toast({title:"أكمل جدول الدفعات بحيث يطابق قيمة العقد",variant:"destructive"});return;}
+    if(!editing&&!reviewNew){setReviewNew(true);return;}
+    if(createLock.current||(!editing&&createUncertain))return;
     const payload = {
       ...form,
       tenantId: Number(form.tenantId),
@@ -249,14 +258,16 @@ export default function Contracts() {
         await update.mutateAsync({ id: editing, data: payload as any });
         toast({ title: "تم التحديث" });
       } else {
-        await create.mutateAsync({ data: payload as any });
-        toast({ title: "تمت الإضافة" });
+        createLock.current=true;setCreatingPlan(true);
+        await customFetch("/api/contracts/with-payment-plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,rentBasis:"annual",paymentFrequency:"monthly",paymentCount:null,paymentMethod:null,initialPaymentRows:initialPlan.rows.map(r=>({dueDate:r.dueDate,amount:r.amount,paymentMethod:r.method||null}))})});
+        toast({ title: "تم حفظ العقد وجدول الدفعات معاً" });
       }
       invalidateFinancial(qc);
       setOpen(false);
     } catch (e: any) {
-      toast({ title: "خطأ", description: e.message, variant: "destructive" });
-    }
+      if(!editing&&!([400,401,403,404,409,422,429].includes(Number(e?.status))))setCreateUncertain(true);
+      setReviewNew(false);toast({ title: "خطأ", description: e.message, variant: "destructive" });
+    }finally{createLock.current=false;setCreatingPlan(false);}
   };
 
   const handleDelete = async () => {
@@ -371,10 +382,10 @@ export default function Contracts() {
       <PaymentPlanDialog contract={planContract} onClose={() => setPlanContract(null)} />
 
       {/* Form Dialog */}
-      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
+      <Dialog open={canWrite && (open)} onOpenChange={v=>{if(!createLock.current)setOpen(v);}}>
+        <DialogContent className="sm:max-w-[850px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل عقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
-          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
+          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={reviewNew||creatingPlan||createUncertain}>
             <h3 className="text-xs font-semibold text-muted-foreground">بيانات العقد</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -425,12 +436,13 @@ export default function Contracts() {
                   </SelectContent>
                 </Select>
               </div>
-              <div><Label htmlFor="rentAmount">مبلغ الإيجار *</Label><Input id="rentAmount" type="number" value={form.rentAmount} onChange={e => { setForm(f => ({ ...f, rentAmount: e.target.value })); clear("rentAmount"); }} aria-invalid={!!errors.rentAmount} className={`mt-1 ltr-nums ${errors.rentAmount ? "border-destructive" : ""}`} /><FieldError msg={errors.rentAmount} /></div>
+              <div><Label htmlFor="rentAmount">{editing?"مبلغ الإيجار *":"إجمالي إيجار كامل مدة العقد *"}</Label><Input id="rentAmount" type="number" value={form.rentAmount} onChange={e => { setForm(f => ({ ...f, rentAmount: e.target.value })); clear("rentAmount"); }} aria-invalid={!!errors.rentAmount} className={`mt-1 ltr-nums ${errors.rentAmount ? "border-destructive" : ""}`} /><FieldError msg={errors.rentAmount} /></div>
               <div><Label htmlFor="exchangeRate">سعر الصرف</Label><Input id="exchangeRate" type="number" step="0.0001" value={form.exchangeRate} onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value }))} className="mt-1 ltr-nums" /></div>
             </div>
             {form.currency !== "ILS" && (
               <p className="text-sm text-muted-foreground ltr-nums">المبلغ بالشيقل: {formatAmount(amountILS, "ILS")}</p>
             )}
+            {editing?<>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <Label htmlFor="paymentFrequency">دورية الدفع</Label>
@@ -475,9 +487,11 @@ export default function Contracts() {
                 )}
               </div>
             )}
+            </>:<InitialPaymentSchedule value={initialPlan} onChange={setInitialPlan} total={form.rentAmount} start={form.startDate} end={form.endDate} currency={form.currency}/>}
             <h3 className="border-t pt-2 text-xs font-semibold text-muted-foreground">شروط الدفع والملاحظات</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div><Label htmlFor="depositAmount">مبلغ التأمين</Label><Input id="depositAmount" type="number" value={form.depositAmount} onChange={e => setForm(f => ({ ...f, depositAmount: e.target.value }))} className="mt-1 ltr-nums" /></div>
+              {editing?<>
               <div><Label htmlFor="paymentCount">عدد الدفعات</Label><Input id="paymentCount" type="number" value={form.paymentCount} onChange={e => setForm(f => ({ ...f, paymentCount: e.target.value }))} className="mt-1 ltr-nums" /></div>
               <div>
                 <Label htmlFor="paymentMethod">طريقة الدفع</Label>
@@ -491,13 +505,17 @@ export default function Contracts() {
                   </SelectContent>
                 </Select>
               </div>
+              </>:null}
             </div>
             <div><Label htmlFor="additionalTerms">شروط إضافية</Label><Input id="additionalTerms" value={form.additionalTerms} onChange={e => setForm(f => ({ ...f, additionalTerms: e.target.value }))} className="mt-1" /></div>
             <div><Label htmlFor="notes">ملاحظات</Label><Input id="notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
+          {!editing&&reviewNew&&<div className="border rounded-md p-3 text-sm" data-testid="initial-contract-review"><strong>مراجعة العقد قبل الحفظ</strong><p>إجمالي العقد: {formatAmount(Number(form.rentAmount),form.currency)} · {initialPlan.rows.length} دفعات · {form.startDate} — {form.endDate}</p><p className="text-xs text-muted-foreground">سيحفظ العقد وجدول الدفعات معاً دون تسجيل قبض أو توليد استحقاقات.</p></div>}
+          {createUncertain&&<p role="alert" className="text-sm text-destructive">نتيجة الحفظ غير مؤكدة؛ أغلق النموذج وتحقق من قائمة العقود قبل المحاولة مجدداً.</p>}
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <PermissionButton onClick={handleSave} disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : "إضافة العقد"}</PermissionButton>
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
+            <PermissionButton onClick={handleSave} disabled={creatingPlan || update.isPending || (!editing&&(createUncertain||!validInitialSchedule(initialPlan,form.rentAmount,form.startDate,form.endDate)))}>{creatingPlan || update.isPending ? "جارٍ الحفظ…" : editing ? "حفظ التعديلات" : reviewNew?"تأكيد حفظ العقد":"مراجعة وحفظ العقد"}</PermissionButton>
+            {reviewNew&&!creatingPlan&&<Button variant="outline" onClick={()=>setReviewNew(false)}>رجوع للتعديل</Button>}
+            <Button variant="outline" disabled={creatingPlan} onClick={() => setOpen(false)}>إلغاء</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

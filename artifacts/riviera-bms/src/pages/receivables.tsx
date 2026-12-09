@@ -2,6 +2,7 @@ import { Coins as PageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { useEffect as usePermissionEffect } from "react";
 import { PermissionButton, usePermissions } from "@/lib/permissions";
+import { ChargeAdjustmentDialog } from "@/components/ChargeAdjustmentDialog";
 import { TenantCenter } from "@/components/TenantCenter";
 import { RentChargeGenerationDialog } from "@/components/RentChargeGenerationDialog";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -28,7 +29,7 @@ const statusColor: Record<string, "default" | "secondary" | "destructive" | "out
 
 export default function Receivables() {
   const { canWrite } = usePermissions();
-  usePermissionEffect(() => { if (!canWrite) setGenOpen(false); }, [canWrite]);
+  usePermissionEffect(() => { if (!canWrite) {setGenOpen(false);setAdjustId(null);} }, [canWrite]);
   const contextId=useTenantContext(),chargeId=useEntityContext("chargeId"),contractId=useEntityContext("contractId");
   const [,navigate]=useLocation();
   const [view, setView] = usePersistedView("receivables", "filters", { tenantId: "all" });
@@ -38,8 +39,11 @@ export default function Receivables() {
   const { data: charges = [], isLoading, isError, isFetching } = useListRentCharges(tenantIdNum ? { tenantId: tenantIdNum } : undefined);
   const {data:tenants=[],isLoading:tenantsLoading,isError:tenantsError}=useListTenants();
   const [genOpen,setGenOpen]=useState(false);
+  const [adjustId,setAdjustId]=useState<number|null>(null);
   const [center,setCenter]=useState<{tenantId:number;chargeId:number}|null>(null);
   const rows = (charges as any[]).filter(c=>contractId===null||c.contractId===contractId);
+  const adjust=rows.find(c=>c.id===adjustId&&c.status!=="cancelled");
+  usePermissionEffect(()=>{setAdjustId(null);},[tenantFilter,chargeId,contractId]);
   const linked=rows.find(c=>c.id===chargeId&&(contextId===null||c.tenantId===contextId));
   const current=chargeId!==null?(linked&&!isError?{tenantId:linked.tenantId,chargeId:linked.id}:null):center;
   const amountDue = useMemo(
@@ -98,13 +102,14 @@ export default function Receivables() {
                   <TableHead className="rv-money">المسدَّد</TableHead>
                   <TableHead className="rv-money">المتبقّي</TableHead>
                   <TableHead className="rv-center">الحالة</TableHead>
+                  {canWrite&&<TableHead className="rv-center">الإجراءات</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">جارٍ التحميل…</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={canWrite?8:7} className="text-center text-muted-foreground py-8">جارٍ التحميل…</TableCell></TableRow>
                 ) : rows.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">لا استحقاقات — استخدم «توليد استحقاقات» لإنشائها من العقود</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={canWrite?8:7} className="text-center text-muted-foreground py-8">لا استحقاقات — استخدم «توليد استحقاقات» لإنشائها من العقود</TableCell></TableRow>
                 ) : rows.map((c) => {
                   const remaining = Number(c.amountILS) - Number(c.allocatedILS);
                   return (
@@ -116,6 +121,7 @@ export default function Receivables() {
                       <TableCell className="rv-money"><span className="ltr-nums">{formatAmount(Number(c.allocatedILS))}</span></TableCell>
                       <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</span></TableCell>
                       <TableCell className="rv-center"><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
+                      {canWrite&&<TableCell className="rv-center">{c.status!=="cancelled"&&<PermissionButton size="sm" variant="outline" disabled={isError||isFetching||!!current||genOpen} onClick={()=>setAdjustId(c.id)}>تعديل مالي</PermissionButton>}</TableCell>}
 
                     </TableRow>
                   );
@@ -126,6 +132,7 @@ export default function Receivables() {
         </CardContent>
       </Card>
 
+      {canWrite&&adjust&&!isError&&<ChargeAdjustmentDialog key={adjust.id} charge={{id:adjust.id,tenantName:adjust.tenantName,dueDate:adjust.dueDate,amountILS:Number(adjust.amountILS),allocatedILS:Number(adjust.allocatedILS)}} onClose={()=>setAdjustId(null)}/>}
       {canWrite&&genOpen&&<RentChargeGenerationDialog initialTenantId={tenantIdNum} lockedTenantId={contextId??undefined} onClose={()=>setGenOpen(false)}/>}
       {current&&!isError&&<TenantCenter key={current.tenantId+":"+current.chargeId} tenantId={current.tenantId} initialChargeId={current.chargeId} initialTab="charges" onClose={()=>{setCenter(null);if(chargeId!==null)navigate(contextId!==null?"/receivables?tenantId="+contextId:"/receivables");}}/>}
     </div>

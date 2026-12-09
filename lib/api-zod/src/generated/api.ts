@@ -302,7 +302,8 @@ export const CreateContractBody = zod.object({
   "depositAmount": zod.number().nullish(),
   "paymentCount": zod.number().nullish(),
   "additionalTerms": zod.string().nullish(),
-  "paymentMethod": zod.union([zod.literal('cash'),zod.literal('cheque'),zod.literal('bank_transfer'),zod.literal(null)]).nullish()
+  "paymentMethod": zod.union([zod.literal('cash'),zod.literal('cheque'),zod.literal('bank_transfer'),zod.literal(null)]).nullish(),
+  "initialPaymentRows": zod.array(zod.object({"dueDate":zod.string(),"amount":zod.union([zod.string(),zod.number()]),"paymentMethod":zod.enum(["cash","cheque","bank_transfer","other"]).nullish()})).max(600).optional()
 })
 
 
