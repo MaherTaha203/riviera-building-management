@@ -278,13 +278,8 @@ def exercise_adjustment(page, tenant):
     assert charge["amountILS"]==1000 and charge["allocatedILS"]==300
     page.goto(FRONT+"/receivables")
     row=page.locator("tbody tr").filter(has_text=tenant["name"]).first
-    expect(row.get_by_role("button",name="تعديل مالي",exact=True)).to_have_count(0)
-    expect(row.get_by_role("button",name="إلغاء",exact=True)).to_have_count(0)
-    row.get_by_role("button",name=tenant["name"],exact=True).click()
-    center=page.get_by_test_id("tenant-center")
-    expect(center.get_by_role("tab",name="الاستحقاقات",exact=True)).to_have_attribute("aria-selected","true")
-    expect(center.get_by_test_id("tenant-charge-"+str(charge["id"]))).to_have_attribute("aria-pressed","true")
-    center.get_by_role("button",name="تعديل مالي",exact=True).click()
+    row.get_by_role("button",name="تعديل مالي",exact=True).click()
+    expect(page.get_by_test_id("tenant-center")).to_have_count(0)
     dialog=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="تعديل مالي على المستأجر"))
     expect(dialog.get_by_role("heading",name="تعديل مالي على المستأجر")).to_be_visible()
     dialog.get_by_label("المبلغ بالشيكل").fill("100")
@@ -294,7 +289,10 @@ def exercise_adjustment(page, tenant):
     confirm=dialog.get_by_role("button",name="تأكيد التنفيذ",exact=True)
     confirm.evaluate("(b)=>{b.click();b.click()}")
     expect(dialog).not_to_be_visible(timeout=30000)
-    expect(center).to_be_visible()
+    expect(page.get_by_test_id("tenant-center")).to_have_count(0)
+    expect(row).to_contain_text("900.00")
+    row.get_by_role("button",name=tenant["name"],exact=True).click()
+    center=page.get_by_test_id("tenant-center")
     center.get_by_role("button",name="سجل التعديلات",exact=True).click()
     expect(center).to_contain_text("QA browser discount")
     events=api(page,"GET",f"/rent-charges/{charge['id']}/adjustments")
@@ -937,6 +935,55 @@ def exercise_prospective_rescheduling(page):
     print("PASS CTR-FLEX-04–07: extension, prospective revaluation, real review UI, approved plan XLSX, exact reporting and generation")
 
 
+
+def exercise_unified_contract(page):
+    unit=api(page,"POST","/units",{"unitNumber":"QA-SIM-02","floor":"1","type":"office","area":25,"status":"vacant"},201)
+    tenant=api(page,"POST","/tenants",{"name":"QA-SIM-02","type":"individual","phone":"0000000000"},201)
+    body={"tenantId":tenant["id"],"unitId":unit["id"],"startDate":"2097-01-01","endDate":"2097-12-31","rentAmount":48000,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":None}
+    invalid={**body,"initialPaymentRows":[{"dueDate":"2097-01-01","amount":"47999"}]}
+    before=api(page,"GET","/contracts")
+    api(page,"POST","/contracts/with-payment-plan",invalid,400)
+    assert len(api(page,"GET","/contracts"))==len(before)
+    api(page,"POST","/contracts/with-payment-plan",body,400)
+    page.goto(FRONT+"/contracts")
+    page.get_by_role("button",name="إضافة عقد",exact=True).first.click()
+    dlg=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="إضافة عقد جديد"))
+    dlg.locator("#tenantId").click()
+    page.get_by_role("option",name=tenant["name"],exact=True).click()
+    dlg.locator("#unitId").click()
+    page.get_by_role("option",name="وحدة QA-SIM-02",exact=True).click()
+    # SmartDateInput accepts its ISO value through the native date input.
+    dlg.locator("#startDate").fill("01/01/2097")
+    dlg.locator("#endDate").fill("31/12/2097")
+    dlg.locator("#rentAmount").fill("48000")
+    builder=dlg.get_by_test_id("initial-payment-schedule")
+    expect(builder.get_by_role("button",name="تلقائي",exact=True)).to_have_attribute("aria-pressed","false")
+    builder.get_by_role("button",name="تلقائي",exact=True).click()
+    builder.get_by_label("أول موعد للدفع",exact=True).fill("2097-01-01")
+    builder.get_by_label("دورية التقسيم",exact=True).select_option("6")
+    builder.get_by_role("button",name="توليد الدفعات",exact=True).click()
+    expect(builder.get_by_test_id("initial-payment-row")).to_have_count(2)
+    expect(builder.get_by_label("مبلغ الدفعة 1",exact=True)).to_have_value("24000.00")
+    builder.get_by_label("وسيلة دفع الدفعة 1",exact=True).select_option("cheque")
+    builder.get_by_label("وسيلة دفع الدفعة 2",exact=True).select_option("cash")
+    dlg.get_by_role("button",name="مراجعة وحفظ العقد",exact=True).click()
+    expect(dlg.get_by_test_id("initial-contract-review")).to_be_visible()
+    assert len(api(page,"GET","/contracts"))==len(before)
+    dlg.get_by_role("button",name="تأكيد حفظ العقد",exact=True).click()
+    expect(dlg).to_have_count(0,timeout=30000)
+    created=next(c for c in api(page,"GET","/contracts") if c["tenantId"]==tenant["id"])
+    cid=created["id"]
+    plan=api(page,"GET",f"/contracts/{cid}/payment-plans")
+    assert plan["active"]["revision"]==1 and plan["latest"]["status"]=="approved"
+    assert [(r["dueDate"],r["amount"],r["paymentMethod"]) for r in plan["installments"]]==[("2097-01-01","24000.00","cheque"),("2097-07-01","24000.00","cash")]
+    assert not api(page,"GET",f"/rent-charges?contractId={cid}")
+    assert not api(page,"GET",f"/receipt-vouchers?tenantId={tenant['id']}")
+    issued=api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
+    assert len(issued)==2 and sum(c["amountILS"] for c in issued)==48000
+    assert not api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
+    print("PASS SIM-02A: one-step contract and semiannual schedule, independent payment methods, invalid total rollback, no accidental receipts, exact generation")
+
+
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
@@ -1101,6 +1148,7 @@ def main():
                     exercise_financial_periods(page)
                     exercise_numeric_dashboard(page)
                     exercise_flexible_payment_draft(page)
+                    exercise_unified_contract(page)
                     exercise_prospective_rescheduling(page)
                 inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
