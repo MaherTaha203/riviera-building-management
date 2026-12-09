@@ -356,7 +356,7 @@ export default function Contracts() {
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
                       {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{[5,7,8].includes(i)?<span className="ltr-nums">{value}</span>:value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{formatAmount(c.netContractTotalILS,"ILS")}</span></div>}</TableCell>)}
-                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>{canWrite&&<TableCell className="rv-center"><PermissionButton size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>openEdit(c)}>تعديل العقد</PermissionButton></TableCell>}
+                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>{canWrite&&<TableCell className="rv-center"><PermissionButton size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>openEdit(c)}>تعديل البيانات</PermissionButton></TableCell>}
                     </TableRow>
                   );
                 })}
@@ -367,7 +367,23 @@ export default function Contracts() {
       </Card>
 
       {contractId!==null&&!open&&<EntityProfile title={"ملف العقد — "+(selected?.contractNumber??"#"+contractId)} description={!canWrite?"للاطلاع فقط":"بيانات العقد وإجراءاته"} testId="contract-center" onClose={()=>{if(!open&&!deleteId&&!attachContract&&!planContract)closeProfile();}}>
-        {selected&&display?<><ProfileFields fields={[
+        {selected&&display?<>
+        <div className="rounded-md border p-3 space-y-2" data-testid="contract-action-panel">
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={!ready} onClick={()=>setPlanContract({id:selected.id,contractNumber:selected.contractNumber})}>اتفاق الدفعات</Button>
+            <PermissionButton variant="outline" disabled={!ready} onClick={()=>openEdit(selected)}>تعديل بيانات العقد</PermissionButton>
+          </div>
+          <p className="text-xs text-muted-foreground">اتفاق الدفعات لتحديد المبالغ والتواريخ؛ تعديل البيانات للمعلومات الإدارية فقط عند وجود قيود مالية.</p>
+          <details className="border-t pt-2">
+            <summary className="cursor-pointer text-sm font-medium">إجراءات أخرى</summary>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <Button variant="outline" disabled={!ready||documentOutputBlocked} onClick={()=>print(<ContractDoc c={selected} attachments={attachmentsByContract[selected.id]??[]}/>,{title:"عقد إيجار "+selected.contractNumber,refNumber:selected.contractNumber})}>طباعة</Button>
+              <Button variant="outline" disabled={!ready} onClick={()=>setAttachContract(selected)}>المرفقات</Button>
+              <PermissionButton variant="destructive" disabled={!ready} onClick={()=>setDeleteId(selected.id)}>حذف العقد</PermissionButton>
+            </div>
+          </details>
+        </div>
+        <ProfileFields fields={[
           ["المستأجر",<ProfileLink onClick={()=>navigate(tenantPath("/tenants",selected.tenantId))}>{selected.tenantName}</ProfileLink>],
           ["الوحدة",<ProfileLink onClick={()=>navigate(entityPath("/units","unitId",selected.unitId))}>{selected.unitNumber}</ProfileLink>],
           ...listLabels.slice(3).map((label,i)=>[label,display[i+3]] as [string,React.ReactNode]),
@@ -377,13 +393,7 @@ export default function Contracts() {
           ["طريقة الدفع",payMethodLabels[selected.paymentMethod]??selected.paymentMethod],
           ["ملاحظات",selected.notes],["شروط إضافية",selected.additionalTerms]
         ]}/>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={!ready||documentOutputBlocked} onClick={()=>print(<ContractDoc c={selected} attachments={attachmentsByContract[selected.id]??[]}/>,{title:"عقد إيجار "+selected.contractNumber,refNumber:selected.contractNumber})}>طباعة</Button>
-          <Button variant="outline" disabled={!ready} onClick={()=>setAttachContract(selected)}>المرفقات</Button>
-          <Button variant="outline" disabled={!ready} onClick={()=>setPlanContract({id:selected.id,contractNumber:selected.contractNumber})}>جدول الدفعات</Button>
-          <PermissionButton disabled={!ready} onClick={()=>openEdit(selected)}>تعديل العقد</PermissionButton>
-          <PermissionButton variant="destructive" disabled={!ready} onClick={()=>setDeleteId(selected.id)}>حذف العقد</PermissionButton>
-        </div></>:<p role="status">{isFetching?"جاري التحميل...":"العقد غير متاح في هذا السياق"}</p>}
+</>:<p role="status">{isFetching?"جاري التحميل...":"العقد غير متاح في هذا السياق"}</p>}
       </EntityProfile>}
       <PaymentPlanDialog contract={planContract} onClose={() => setPlanContract(null)} />
 
