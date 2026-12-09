@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useState,useEffect} from "react";
 import {useListRentCharges} from "@workspace/api-client-react";
 import {PermissionButton,usePermissions} from "@/lib/permissions";
 import {ChargeAdjustmentDialog,ChargeAdjustmentHistory,useChargeAdjustmentHistory} from "@/components/ChargeAdjustmentDialog";
@@ -28,5 +28,7 @@ export function FinancialOperationDialog({operation,onClose}:{operation:Operatio
 export function FinancialAction({operation,children,disabled=false}:{operation:Operation;children:React.ReactNode;disabled?:boolean}){
  const [open,setOpen]=useState(false);
  const {canWrite}=usePermissions();
+ const scope=operation.kind==="receipt"||operation.kind==="payment"?JSON.stringify(operation.context??{}):JSON.stringify(operation);
+ useEffect(()=>{setOpen(false);},[scope,canWrite]);
  return <>{operation.kind==="history"?<Button size="sm" variant="outline" disabled={disabled} onClick={()=>setOpen(true)}>{children}</Button>:<PermissionButton size="sm" variant="outline" disabled={disabled} onClick={()=>setOpen(true)}>{children}</PermissionButton>}{open&&(canWrite||operation.kind==="history")&&<FinancialOperationDialog operation={operation} onClose={()=>setOpen(false)}/>}</>;
 }

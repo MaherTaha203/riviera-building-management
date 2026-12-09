@@ -489,6 +489,7 @@ def exercise_financial_centers(page, tenant):
     expect(center.get_by_role("button",name="حذف الشيك",exact=True)).to_be_disabled()
     center.get_by_role("button",name="محصل",exact=True).click()
     page.get_by_role("alertdialog").get_by_role("button",name="تأكيد",exact=True).click()
+    expect(center).to_be_visible(timeout=30000)
     expect(center.get_by_role("button",name="محصل",exact=True)).to_have_count(0)
     assert api(page,"GET","/bank-accounts/"+str(bank["id"]))["balanceILS"]==25
     assert api(page,"GET","/account-statements?tenantId="+str(tenant["id"]))["closingBalance"]==initial_stmt-25
