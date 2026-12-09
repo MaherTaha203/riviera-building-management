@@ -1,5 +1,5 @@
 import { db, contractsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, rentChargesTable } from "@workspace/db";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, and } from "drizzle-orm";
 import { contractChargeSchedule, lockTenantReceivables, approvedPaymentSchedule } from "./receivables";
 import { paymentAmountCents, validatePaymentPlan, type PaymentPlanRow } from "./paymentPlan";
 import { logAction } from "./audit";
@@ -38,7 +38,8 @@ export async function readPaymentPlans(contractId: number) {
   const latest = plans[0] ?? null;
   const installments = latest ? await db.select().from(contractPaymentInstallmentsTable)
     .where(eq(contractPaymentInstallmentsTable.planId, latest.id)).orderBy(asc(contractPaymentInstallmentsTable.position)) : [];
-  return { agreement: paymentAgreement(contract), latest, installments, revisions: plans };
+  const [history] = await db.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
+  return { agreement: paymentAgreement(contract), latest, installments, revisions: plans, active: plans.find(p=>p.status==="approved")??null, hasHistory: !!history };
 }
 
 /** Append a revision; never edit or remove a saved installment. Saving a draft
@@ -57,7 +58,11 @@ export async function savePaymentPlanDraft(contractId: number, rows: readonly Pa
     if ((latest?.revision ?? 0) !== expectedRevision) {
       throw new PaymentPlanError(409, "تم تغيير جدول الدفعات؛ أعد تحميله قبل الحفظ");
     }
-    if (latest?.status === "approved") throw new PaymentPlanError(409, "الجدول المعتمد يحتاج إلى إجراء إعادة جدولة مستقل");
+    const [active] = await tx.select({id:contractPaymentPlansTable.id}).from(contractPaymentPlansTable).where(and(eq(contractPaymentPlansTable.contractId,contractId),eq(contractPaymentPlansTable.status,"approved"))).limit(1);
+    if (active) {
+      const [history] = await tx.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
+      if (history) throw new PaymentPlanError(409,"توجد استحقاقات سابقة؛ يلزم مسار إعادة الجدولة المحاسبي المخصص");
+    }
     const agreement = paymentAgreement(contract);
     let validated;
     try { validated = validatePaymentPlan({ ...agreement, rows }); }
@@ -104,6 +109,8 @@ export async function approvePaymentPlan(contractId: number, expectedRevision: n
       .where(eq(contractPaymentInstallmentsTable.planId,latest.id)).orderBy(asc(contractPaymentInstallmentsTable.position));
     try { validatePaymentPlan({...agreement,rows,requireComplete:true}); }
     catch { throw new PaymentPlanError(400,"مجموع الدفعات وتواريخها يجب أن يطابق كامل العقد"); }
+    // Supersede the old approved plan only in the same successful transaction.
+    await tx.update(contractPaymentPlansTable).set({status:"superseded"}).where(and(eq(contractPaymentPlansTable.contractId,contractId),eq(contractPaymentPlansTable.status,"approved")));
     const [plan] = await tx.update(contractPaymentPlansTable).set({status:"approved"}).where(eq(contractPaymentPlansTable.id,latest.id)).returning();
     // Verify the entire recognition crosswalk before committing the approval.
     try { await approvedPaymentSchedule(tx,contract); }

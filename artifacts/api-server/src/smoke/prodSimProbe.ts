@@ -280,7 +280,13 @@ async function main(): Promise<void> {
   if(!approval.ok) throw new Error("approval failed "+approval.status+" "+await approval.text());
   check((await read(planPath)).latest.status==="approved","complete plan approved");
   check((await read("/rent-charges?contractId="+planContract.id)).length===0,"approval does not issue charges");
-  check((await req("POST",planPath+"/draft",{expectedRevision:2,rows:planRows})).status===409,"approved schedule cannot be overwritten by draft");
+  check((await req("POST",planPath+"/draft",{expectedRevision:2,rows:planRows})).status===201,"unissued approved schedule permits a new draft");
+  const reviewDraft = await read(planPath);
+  check(reviewDraft.active?.revision===2 && reviewDraft.latest?.revision===3 && reviewDraft.latest?.status==="draft","new draft preserves the active approval");
+  check((await read("/rent-charges?contractId="+planContract.id)).length===0,"revision draft does not issue charges");
+  check((await req("POST",planPath+"/approve",{expectedRevision:3})).ok,"unissued revision can be approved explicitly");
+  const revised = await read(planPath);
+  check(revised.active?.revision===3 && revised.revisions.find((p:{revision:number})=>p.revision===2)?.status==="superseded","approval retains old plan and activates new version");
   check((await req("PATCH","/contracts/"+planContract.id,{rentAmount:269000})).status===409,"approved agreement cannot be silently repriced");
   const manualContract=(await read("/contracts")).find((x:{id:number})=>x.id===planContract.id);
   check(manualContract.manualPaymentSchedule?.count===4 && manualContract.manualPaymentSchedule?.uniform===false && manualContract.manualPaymentSchedule?.totalILS===268000,"contract list shows approved manual installments");
@@ -292,6 +298,8 @@ async function main(): Promise<void> {
   if(!firstGeneration.ok) throw new Error("manual generation "+firstGeneration.status+" "+await firstGeneration.text());
   const firstRows=await firstGeneration.json() as Array<{id:number;paymentInstallmentId:number;dueDate:string;amountILS:number}>;
   check(firstRows.length===2 && firstRows.reduce((n,r)=>n+r.amountILS,0)===110000 && new Set(firstRows.map(r=>r.paymentInstallmentId)).size===2,"two same-day independent charges");
+  check((await req("POST",planPath+"/draft",{expectedRevision:3,rows:planRows})).status===409,"issued schedule cannot be replaced by draft");
+  check((await read(planPath)).active?.revision===3,"rejected revision preserves active approval");
   const restGeneration=await req("POST","/rent-charges/generate",{contractId:planContract.id});
   if(!restGeneration.ok) throw new Error("full-term manual generation "+restGeneration.status+" "+await restGeneration.text());
   const remainingRows=await restGeneration.json() as Array<{id:number;amountILS:number}>;
