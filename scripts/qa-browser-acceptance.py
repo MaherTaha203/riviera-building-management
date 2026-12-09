@@ -1023,7 +1023,137 @@ def exercise_unified_contract(page):
     print("PASS SIM-02A: one-step contract and semiannual schedule, independent payment methods, invalid total rollback, no accidental receipts, exact generation")
 
 
-WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
+def exercise_sim_integrated_workflow(page):
+    # Real writes only in the isolated CI database; exact reconciliation across modules.
+    unit=api(page,"POST","/units",{"unitNumber":"QA-SIM08","floor":"1","type":"office","area":25,"status":"vacant"},201)
+    tenant=api(page,"POST","/tenants",{"name":"QA-SIM08","type":"individual","phone":"0000000000"},201)
+    tid=tenant["id"]
+    contract=api(page,"POST","/contracts/with-payment-plan",{
+        "tenantId":tid,"unitId":unit["id"],"startDate":"2026-04-01","endDate":"2026-05-31",
+        "rentAmount":2000,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":None,
+        "initialPaymentRows":[{"dueDate":"2026-04-01","amount":"1000","paymentMethod":"cash"},{"dueDate":"2026-05-01","amount":"1000","paymentMethod":"cheque"}]},201)
+    cid=contract["id"]
+    planpath=f"/contracts/{cid}/payment-plans"
+    initial=api(page,"GET",planpath)
+    receipts=api(page,"GET","/receipt-vouchers")
+    cheques=api(page,"GET","/cheques")
+    api(page,"POST",planpath+"/replace",{"expectedRevision":1,"rows":[{"dueDate":"2026-04-01","amount":"999"}]},400)
+    assert api(page,"GET",planpath)["active"]["revision"]==initial["active"]["revision"]
+    page.goto(FRONT+"/contracts")
+    row=page.locator("tbody tr").filter(has_text=tenant["name"])
+    row.get_by_role("button",name="تعديل العقد",exact=True).click()
+    dlg=page.get_by_role("dialog")
+    dlg.get_by_role("button",name="اتفاق الدفعات",exact=True).click()
+    builder=dlg.get_by_test_id("initial-payment-schedule")
+    expect(builder.get_by_test_id("initial-payment-row")).to_have_count(2)
+    builder.get_by_label("مبلغ الدفعة 1",exact=True).fill("800")
+    expect(dlg.get_by_role("button",name="مراجعة وحفظ الجدول",exact=True)).to_be_disabled()
+    builder.get_by_label("مبلغ الدفعة 2",exact=True).fill("1200")
+    expect(builder.get_by_label("ملاحظة الدفعة 2",exact=True)).to_have_value("")
+    dlg.get_by_role("button",name="مراجعة وحفظ الجدول",exact=True).click()
+    expect(dlg.get_by_test_id("agreement-review")).to_be_visible()
+    assert api(page,"GET",planpath)["active"]["revision"]==1
+    dlg.get_by_role("button",name="تأكيد حفظ الجدول",exact=True).evaluate("(b)=>{b.click();b.click()}")
+    expect(dlg).to_have_count(0,timeout=30000)
+    plan=api(page,"GET",planpath)
+    assert plan["active"]["revision"]==2
+    assert [r["amount"] for r in plan["installments"]]==["800.00","1200.00"]
+    assert api(page,"GET","/receipt-vouchers")==receipts and api(page,"GET","/cheques")==cheques
+    assert api(page,"GET",f"/rent-charges?contractId={cid}")==[]
+    rows=[{k:r[k] for k in ("dueDate","amount","paymentMethod","paymentDetails")} for r in plan["installments"]]
+    api(page,"POST",planpath+"/replace",{"expectedRevision":1,"rows":rows},409)
+    issued=api(page,"POST","/rent-charges/generate",{"contractId":cid,"upToDate":"2026-04-01"},201)
+    assert len(issued)==1 and issued[0]["amountILS"]==800
+    api(page,"POST",planpath+"/replace",{"expectedRevision":2,"rows":rows},409)
+    api(page,"PATCH",f"/contracts/{cid}",{"rentAmount":2100},409)
+    assert next(c for c in api(page,"GET","/contracts") if c["id"]==cid)["hasFinancialHistory"] is True
+    # Direct receipt uses the same guarded form, with tenant and contract locked.
+    cash=lambda:api(page,"GET","/cash-fund")["balanceILS"]
+    statement=lambda:api(page,"GET",f"/account-statements?tenantId={tid}")["closingBalance"]
+    before_cash=cash()
+    before_due=statement()
+    page.goto(FRONT+f"/receivables?tenantId={tid}")
+    row=page.locator("tbody tr").filter(has_text=tenant["name"])
+    row.get_by_role("button",name="تسجيل قبض",exact=True).click()
+    dlg=page.get_by_role("dialog")
+    expect(dlg.locator("#tenantId")).to_be_disabled()
+    expect(dlg.locator("#contractId")).to_be_disabled()
+    expect(dlg.locator("#amount")).to_have_value("800")
+    dlg.locator("#date").fill("15/04/2026")
+    dlg.locator("#amount").fill("100")
+    dlg.get_by_role("button",name="مراجعة السند",exact=True).click()
+    expect(dlg.get_by_test_id("voucher-review")).to_be_visible()
+    assert cash()==before_cash and statement()==before_due
+    dlg.get_by_role("button",name="تأكيد السند",exact=True).evaluate("(b)=>{b.click();b.click()}")
+    expect(dlg).to_have_count(0,timeout=30000)
+    assert cash()==before_cash+100 and statement()==before_due-100
+    assert len(api(page,"GET","/receipt-vouchers"))==len(receipts)+1
+    assert api(page,"GET",f"/rent-charges?contractId={cid}")[0]["allocatedILS"]==100
+    # Payment in place, no route change and one accounting effect.
+    page.goto(FRONT+"/cash-fund")
+    page.get_by_role("button",name="صرف نقدي",exact=True).click()
+    dlg=page.get_by_role("dialog")
+    expect(dlg.locator("#paymentMethod")).to_be_disabled()
+    dlg.locator("#date").fill("16/04/2026")
+    dlg.locator("#beneficiaryName").fill("QA SIM08 Expense")
+    dlg.locator("#category").click()
+    page.get_by_role("option",name="صيانة",exact=True).click()
+    dlg.locator("#amount").fill("20")
+    dlg.get_by_role("button",name="مراجعة السند",exact=True).click()
+    assert cash()==before_cash+100
+    dlg.get_by_role("button",name="تأكيد السند",exact=True).click()
+    expect(dlg).to_have_count(0,timeout=30000)
+    expect(page).to_have_url(FRONT+"/cash-fund")
+    assert cash()==before_cash+80 and statement()==before_due-100
+    # Direct transfer from cash, with locked origin. Transfer is not income/expense.
+    bank=api(page,"POST","/bank-accounts",{"bankName":"QA SIM08 Bank","accountNumber":"SIM08001","accountName":"QA SIM08 Bank","currency":"ILS"},201)
+    bank_balance=lambda:api(page,"GET",f"/bank-accounts/{bank['id']}")["balanceILS"]
+    page.reload()
+    page.get_by_role("button",name="إيداع في البنك",exact=True).click()
+    dlg=page.get_by_role("dialog")
+    expect(dlg.locator("#transfer-from")).to_be_disabled()
+    dlg.locator("#transfer-to").click()
+    page.get_by_role("option",name=re.compile("QA SIM08 Bank")).first.click()
+    dlg.locator("#transfer-date").fill("17/04/2026")
+    dlg.locator("#transfer-amount").fill("30")
+    dlg.locator("#transfer-reference").fill("QA SIM08 transfer")
+    dlg.get_by_role("button",name="مراجعة التحويل",exact=True).click()
+    expect(dlg.get_by_test_id("transfer-review")).to_be_visible()
+    assert cash()==before_cash+80 and bank_balance()==0
+    dlg.get_by_role("button",name="تأكيد التحويل",exact=True).click()
+    expect(dlg).to_have_count(0,timeout=30000)
+    assert cash()==before_cash+50 and bank_balance()==30 and statement()==before_due-100
+    # Direct bank card receipt is scoped to that bank and preserves cash.
+    page.goto(FRONT+"/bank-accounts")
+    card=page.get_by_test_id("bank-account-"+str(bank["id"]))
+    card.get_by_role("button",name="قبض",exact=True).click()
+    dlg=page.get_by_role("dialog")
+    expect(dlg.locator("#bankAccountId")).to_be_disabled()
+    expect(dlg.locator("#paymentMethod")).to_be_disabled()
+    dlg.locator("#date").fill("18/04/2026")
+    dlg.locator("#payerName").fill("QA SIM08 Bank receipt")
+    dlg.locator("#amount").fill("10")
+    dlg.get_by_role("button",name="مراجعة السند",exact=True).click()
+    dlg.get_by_role("button",name="تأكيد السند",exact=True).click()
+    expect(dlg).to_have_count(0,timeout=30000)
+    assert bank_balance()==40 and cash()==before_cash+50
+    # Direct cheque settlement from its row, never a second receipt.
+    receipt=api(page,"POST","/receipt-vouchers",{"date":"2026-04-19","payerName":tenant["name"],"tenantId":tid,"contractId":cid,"amount":15,"currency":"ILS","exchangeRate":1,"amountILS":15,"paymentMethod":"cheque","bankAccountId":bank["id"],"chequeNumber":"QA-SIM08-CHEQUE","bankName":bank["bankName"],"chequeDate":"2026-04-19","dueDate":"2026-04-20","accountHolderName":tenant["name"]},201)
+    assert bank_balance()==40 and statement()==before_due-100
+    receipt_count=len(api(page,"GET","/receipt-vouchers"))
+    page.goto(FRONT+f"/cheques?tenantId={tid}")
+    row=page.locator("tbody tr").filter(has_text="QA-SIM08-CHEQUE")
+    row.get_by_role("button",name="محصل",exact=True).click()
+    page.get_by_role("alertdialog").get_by_role("button",name="تأكيد",exact=True).click()
+    expect(row.get_by_role("button",name="محصل",exact=True)).to_have_count(0,timeout=30000)
+    assert bank_balance()==55 and statement()==before_due-115
+    assert len(api(page,"GET","/receipt-vouchers"))==receipt_count
+    ledger=api(page,"GET","/reports/trial-balance")
+    assert abs(float(ledger["totalDebit"])-float(ledger["totalCredit"]))<.005
+    print("PASS SIM-02C–08: shared contract edit, stale and historical guards, reviewed direct receipt/payment/transfer, bank scope and cheque settlement, exact cross-module balances")
+
+
+WRITE_ROUTES = {"dashboard","cash-fund","units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
     visual_cells=0
@@ -1115,6 +1245,7 @@ def exercise_roles(admin, browser, viewport):
             expect(page.get_by_role("dialog")).to_have_count(0)
             api(page,"POST","/tenants",{},403)
             api(page,"POST","/rent-charges/1/adjustments",{},403)
+            api(page,"POST","/contracts/1/payment-plans/replace",{},403)
             expect(page.locator("[data-print-export]")).to_be_visible()
             page.get_by_role("button",name="QA-ISOLATED-TENANT",exact=True).click()
             center=page.get_by_test_id("tenant-center")
@@ -1189,6 +1320,7 @@ def main():
                     exercise_flexible_payment_draft(page)
                     exercise_unified_contract(page)
                     exercise_prospective_rescheduling(page)
+                    exercise_sim_integrated_workflow(page)
                 inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)
