@@ -9,7 +9,7 @@
 import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable } from "@workspace/db";
 import { and, eq, lte, ne, sql, asc, inArray } from "drizzle-orm";
 
-import { validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, paymentAmountCents } from "./paymentPlan";
+import { validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, paymentAmountCents, type RecognitionPeriod } from "./paymentPlan";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -154,6 +154,15 @@ export function contractChargeSchedule(contract: ScheduleInput, upToDate: string
 /** One collection charge per installment; recognition may span several
  * original rental periods. The original agreement, not a mutable receipt or
  * an arbitrary payment date, determines the income for each period. */
+export function recognitionForPlan(contract:ScheduleInput, plan?: {recognitionSnapshot?:RecognitionPeriod[]|null;totalILS:string|number}|null):RecognitionPeriod[]{
+  if(!plan?.recognitionSnapshot)return contractChargeSchedule(contract,contract.endDate).map(p=>({periodStart:p.periodStart,periodEnd:p.periodEnd,amountILSCents:Math.round(p.amountILS*100)})).filter(p=>p.amountILSCents>0);
+  const rows=plan.recognitionSnapshot;
+  const total=paymentAmountCents(plan.totalILS);
+  if(!Array.isArray(rows)||!rows.length||rows.length>600||rows.some((r,i)=>!r||r.periodStart<contract.startDate||r.periodEnd>contract.endDate||(i>0&&r.periodStart<=rows[i-1].periodEnd)))throw new Error("Invalid recognition snapshot");
+  matchPaymentRecognition(rows,[{id:1,dueDate:contract.startDate,amountILSCents:total}]);
+  return rows;
+}
+
 export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike) {
   const [plan] = await exec.select().from(contractPaymentPlansTable).where(and(
     eq(contractPaymentPlansTable.contractId, contract.id), eq(contractPaymentPlansTable.status, "approved"),
@@ -161,9 +170,7 @@ export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike
   if (!plan) return null;
   const rows = await exec.select().from(contractPaymentInstallmentsTable)
     .where(eq(contractPaymentInstallmentsTable.planId, plan.id)).orderBy(asc(contractPaymentInstallmentsTable.position));
-  const periods = contractChargeSchedule(contract, contract.endDate);
-  const recognition = periods.map(p => ({periodStart:p.periodStart, periodEnd:p.periodEnd, amountILSCents:Math.round(p.amountILS * 100)}))
-    .filter(p => p.amountILSCents > 0);
+  const recognition = recognitionForPlan(contract,plan);
   const validated = validatePaymentPlan({total:plan.total,startDate:contract.startDate,endDate:contract.endDate,rows,requireComplete:true});
   if (recognition.reduce((sum,p)=>sum+p.amountILSCents,0) !== paymentAmountCents(plan.totalILS)) {
     throw Object.assign(new Error("قيمة العقد تغيّرت عن جدول الدفعات المعتمد"), {status:409, expose:true});

@@ -14,7 +14,8 @@ type Contract = typeof contractsTable.$inferSelect;
 
 /** Snapshot of the original agreement, NOT a balance due. Legacy amount basis
  * remains authoritative until a manual plan is approved by a future workflow. */
-export function paymentAgreement(contract: Contract) {
+export function paymentAgreement(contract: Contract, active?: typeof contractPaymentPlansTable.$inferSelect | null) {
+  if(active?.recognitionSnapshot) return {total:active.total,totalILS:active.totalILS,currency:active.currency,exchangeRate:active.exchangeRate,startDate:contract.startDate,endDate:contract.endDate};
   const periods = contractChargeSchedule(contract, contract.endDate);
   const unitCents = paymentAmountCents(contract.rentAmount);
   const totalCents = contract.rentBasis === "annual" ? unitCents : unitCents * periods.length;
@@ -39,7 +40,7 @@ export async function readPaymentPlans(contractId: number) {
   const installments = latest ? await db.select().from(contractPaymentInstallmentsTable)
     .where(eq(contractPaymentInstallmentsTable.planId, latest.id)).orderBy(asc(contractPaymentInstallmentsTable.position)) : [];
   const [history] = await db.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
-  return { agreement: paymentAgreement(contract), latest, installments, revisions: plans, active: plans.find(p=>p.status==="approved")??null, hasHistory: !!history };
+  return { agreement: paymentAgreement(contract,plans.find(p=>p.status==="approved")), latest, installments, revisions: plans, active: plans.find(p=>p.status==="approved")??null, hasHistory: !!history };
 }
 
 /** Append a revision; never edit or remove a saved installment. Saving a draft
@@ -58,12 +59,12 @@ export async function savePaymentPlanDraft(contractId: number, rows: readonly Pa
     if ((latest?.revision ?? 0) !== expectedRevision) {
       throw new PaymentPlanError(409, "تم تغيير جدول الدفعات؛ أعد تحميله قبل الحفظ");
     }
-    const [active] = await tx.select({id:contractPaymentPlansTable.id}).from(contractPaymentPlansTable).where(and(eq(contractPaymentPlansTable.contractId,contractId),eq(contractPaymentPlansTable.status,"approved"))).limit(1);
+    const [active] = await tx.select().from(contractPaymentPlansTable).where(and(eq(contractPaymentPlansTable.contractId,contractId),eq(contractPaymentPlansTable.status,"approved"))).limit(1);
     if (active) {
       const [history] = await tx.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
       if (history) throw new PaymentPlanError(409,"توجد استحقاقات سابقة؛ يلزم مسار إعادة الجدولة المحاسبي المخصص");
     }
-    const agreement = paymentAgreement(contract);
+    const agreement = paymentAgreement(contract,active);
     let validated;
     try { validated = validatePaymentPlan({ ...agreement, rows }); }
     catch { throw new PaymentPlanError(400, "تحقق من مبالغ الدفعات وتواريخها ضمن مدة العقد"); }
@@ -71,6 +72,7 @@ export async function savePaymentPlanDraft(contractId: number, rows: readonly Pa
     const [plan] = await tx.insert(contractPaymentPlansTable).values({
       contractId, revision: expectedRevision + 1, status: "draft", currency: agreement.currency,
       exchangeRate: agreement.exchangeRate, total: agreement.total, totalILS: agreement.totalILS,
+      recognitionSnapshot:active?.recognitionSnapshot??null,
       createdBy: user.userId,
     }).returning();
     const installments = validated.rows.length === 0 ? [] : await tx.insert(contractPaymentInstallmentsTable)
@@ -100,7 +102,9 @@ export async function approvePaymentPlan(contractId: number, expectedRevision: n
     if (latest.status !== "draft") throw new PaymentPlanError(409,"الجدول ليس مسودة قابلة للاعتماد");
     const [history] = await tx.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
     if (history) throw new PaymentPlanError(409,"للعقد استحقاقات سابقة؛ لا يمكن استبدالها تلقائياً بجدول جديد");
-    const agreement = paymentAgreement(contract);
+    const [active] = await tx.select().from(contractPaymentPlansTable).where(and(eq(contractPaymentPlansTable.contractId,contractId),eq(contractPaymentPlansTable.status,"approved"))).limit(1);
+    const agreement = paymentAgreement(contract,active);
+    if (JSON.stringify(active?.recognitionSnapshot??null)!==JSON.stringify(latest.recognitionSnapshot??null)) throw new PaymentPlanError(409,"تغيّر ملحق العقد؛ أعد حفظ المسودة");
     if (agreement.total !== latest.total || agreement.totalILS !== latest.totalILS ||
         agreement.currency !== latest.currency || Number(agreement.exchangeRate) !== Number(latest.exchangeRate)) {
       throw new PaymentPlanError(409,"بيانات العقد تغيّرت؛ احفظ مسودة جديدة قبل الاعتماد");
