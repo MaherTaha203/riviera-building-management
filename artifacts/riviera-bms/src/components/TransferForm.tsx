@@ -24,6 +24,7 @@ export function TransferForm({fromAccountId,toAccountId,onClose}:{fromAccountId?
 
  const handleSave=async()=>{
   if(!canWrite||lock.current||uncertain||isError||isFetching)return;
+  if(fromAccountId!=null&&form.fromAccountId!==String(fromAccountId)||toAccountId!=null&&form.toAccountId!==String(toAccountId))return;
   if(!accountOptions.some(a=>a.value===form.fromAccountId)||!accountOptions.some(a=>a.value===form.toAccountId)||form.fromAccountId===form.toAccountId||!(Number(form.amount)>0)||!form.txnDate){toast({title:"راجع الحسابين والمبلغ والتاريخ",variant:"destructive"});return;}
   if(!review){setReview(true);return;}
   lock.current=true;
@@ -37,25 +38,25 @@ export function TransferForm({fromAccountId,toAccountId,onClose}:{fromAccountId?
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={review||create.isPending||uncertain}>
             <div>
               <Label>من حساب</Label>
-              <SearchableSelect className="mt-1" value={form.fromAccountId} onChange={(v) => setForm((f) => ({ ...f, fromAccountId: v }))} options={accountOptions} placeholder="اختر الحساب المصدر" />
+              <SearchableSelect id="transfer-from" disabled={fromAccountId!=null} className="mt-1" value={form.fromAccountId} onChange={(v) => setForm((f) => ({ ...f, fromAccountId: v }))} options={accountOptions} placeholder="اختر الحساب المصدر" />
             </div>
             <div>
               <Label>إلى حساب</Label>
-              <SearchableSelect className="mt-1" value={form.toAccountId} onChange={(v) => setForm((f) => ({ ...f, toAccountId: v }))} options={accountOptions} placeholder="اختر الحساب الوجهة" />
+              <SearchableSelect id="transfer-to" disabled={toAccountId!=null} className="mt-1" value={form.toAccountId} onChange={(v) => setForm((f) => ({ ...f, toAccountId: v }))} options={accountOptions} placeholder="اختر الحساب الوجهة" />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <Label>المبلغ (شيكل)</Label>
-                <Input className="mt-1 ltr-nums" type="number" min="0" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
+                <Label htmlFor="transfer-amount">المبلغ (شيكل)</Label>
+                <Input id="transfer-amount" className="mt-1 ltr-nums" type="number" min="0" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
               </div>
               <div>
-                <Label>التاريخ</Label>
-                <SmartDateInput className="mt-1" value={form.txnDate} onChange={(v) => setForm((f) => ({ ...f, txnDate: v }))} />
+                <Label htmlFor="transfer-date">التاريخ</Label>
+                <SmartDateInput id="transfer-date" className="mt-1" value={form.txnDate} onChange={(v) => setForm((f) => ({ ...f, txnDate: v }))} />
               </div>
             </div>
             <div>
-              <Label>مرجع (اختياري)</Label>
-              <Input className="mt-1" value={form.reference} onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} />
+              <Label htmlFor="transfer-reference">مرجع (اختياري)</Label>
+              <Input id="transfer-reference" className="mt-1" value={form.reference} onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} />
             </div>
           </div>
           {review&&<div className="border rounded-md p-2 text-sm" data-testid="transfer-review">تحويل {formatAmount(Number(form.amount),"ILS")} من {accountOptions.find(a=>a.value===form.fromAccountId)?.label} إلى {accountOptions.find(a=>a.value===form.toAccountId)?.label}. لا يعتبر إيراداً أو مصروفاً.</div>}{uncertain&&<p role="alert" className="text-destructive text-xs">نتيجة التحويل غير مؤكدة؛ راجع سجل التحويلات.</p>}

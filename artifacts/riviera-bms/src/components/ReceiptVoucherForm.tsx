@@ -88,6 +88,8 @@ export function ReceiptVoucherForm({voucher,context,onClose}:{voucher?:any;conte
     if (!canWrite || lock.current || uncertain) return;
     if(context?.tenantId!=null&&form.tenantId!==String(context.tenantId))return;
     if(context?.contractId!=null&&form.contractId!==String(context.contractId))return;
+    if(context?.paymentMethod&&form.paymentMethod!==context.paymentMethod)return;
+    if(context?.bankAccountId!=null&&form.bankAccountId!==String(context.bankAccountId))return;
     const isTransfer = form.paymentMethod === "bank_transfer";
     const isCheque = form.paymentMethod === "cheque";
     // Inline required-field validation before we hit the API. A cheque
@@ -149,7 +151,7 @@ export function ReceiptVoucherForm({voucher,context,onClose}:{voucher?:any;conte
       invalidateFinancial(qc);
       onClose();
     } catch (e: any) {
-      if(!editing&&![400,401,403,404,409,422,429].includes(Number(e?.status)))setUncertain(true);
+      if(![400,401,403,404,409,422,429].includes(Number(e?.status)))setUncertain(true);
       toast({ title: "خطأ", description: e.message, variant: "destructive" });
     }finally{lock.current=false;setPending(false);setReview(false);}
   };
@@ -175,7 +177,7 @@ return <Dialog open={canWrite} onOpenChange={v=>{if(!v&&!lock.current)onClose();
               <div><Label htmlFor="date">التاريخ *</Label><SmartDateInput id="date" value={form.date} onChange={v => { setForm(f => ({ ...f, date: v })); clear("date"); }} className="mt-1" invalid={!!errors.date} /><FieldError msg={errors.date} /></div>
               <div>
                 <Label htmlFor="paymentMethod">طريقة الدفع *</Label>
-                <Select value={form.paymentMethod} onValueChange={v => setForm(f => ({ ...f, paymentMethod: v }))} disabled={editingLocked}>
+                <Select value={form.paymentMethod} onValueChange={v => setForm(f => ({ ...f, paymentMethod: v }))} disabled={editingLocked||!!context?.paymentMethod}>
                   <SelectTrigger id="paymentMethod" className="mt-1"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(payMethodLabels).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
@@ -233,6 +235,7 @@ return <Dialog open={canWrite} onOpenChange={v=>{if(!v&&!lock.current)onClose();
                 <Label htmlFor="bankAccountId">الحساب البنكي *</Label>
                 <SearchableSelect
                   id="bankAccountId"
+                  disabled={context?.bankAccountId!=null}
                   className="mt-1"
                   invalid={!!errors.bankAccountId}
                   value={form.bankAccountId}
@@ -270,7 +273,7 @@ return <Dialog open={canWrite} onOpenChange={v=>{if(!v&&!lock.current)onClose();
             <div><Label htmlFor="notes">ملاحظات</Label><Input id="notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className="mt-1" /></div>
           </div>
           {uncertain&&<p role="alert" className="text-destructive text-xs">نتيجة الحفظ غير مؤكدة؛ تحقق من السندات قبل إعادة المحاولة.</p>}
-          {review&&<div className="rounded-md border p-2 text-sm" data-testid="voucher-review"><strong>مراجعة السند</strong><p>{form.date} · {formatAmount(Number(form.amount),form.currency)} · {payMethodLabels[form.paymentMethod]} · {form.payerName}</p><p className="text-xs text-muted-foreground">{form.paymentMethod==="cheque"?"يُسجل الشيك وفق سياسة التحصيل عند الاستحقاق، وليس قبضاً نقدياً.":"ستنعكس العملية في الحسابات والتقارير بعد الحفظ."}</p></div>}
+          {review&&<div className="rounded-md border p-2 text-sm" data-testid="voucher-review"><strong>مراجعة السند</strong><p>{form.date} · {formatAmount(Number(form.amount),form.currency)} · {payMethodLabels[form.paymentMethod]} · {form.payerName}</p><p className="text-xs text-muted-foreground">{form.paymentMethod==="cheque"?"يُسجل الشيك المادي؛ لا يتحقق أثر السيولة حتى التحصيل أو الصرف الفعلي.":"ستنعكس العملية في الحسابات والتقارير بعد الحفظ."}</p></div>}
           <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
             <PermissionButton data-save-btn onClick={handleSave} disabled={pending||uncertain||create.isPending || update.isPending}>
               {create.isPending || update.isPending ? "جارٍ الحفظ…" : review?"تأكيد السند":editing ? "مراجعة التعديلات" : "مراجعة السند"}

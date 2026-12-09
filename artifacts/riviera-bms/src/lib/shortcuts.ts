@@ -17,8 +17,9 @@ const OPEN_NEW_KEY = "riviera:open-new";
 
 /** Navigate to `path` (if needed) and ask its page to open the "add new" dialog. */
 export function requestOpenNew(path: string, navigate: (p: string) => void): void {
+  if(document.querySelector('[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]'))return;
   if (window.location.pathname === path) {
-    window.dispatchEvent(new CustomEvent("riviera:new"));
+    window.dispatchEvent(new CustomEvent("riviera:new",{detail:{path}}));
   } else {
     sessionStorage.setItem(OPEN_NEW_KEY, path);
     navigate(path);
@@ -43,7 +44,7 @@ export function useOpenNewSignal(path: string, onNew: () => void): void {
       sessionStorage.removeItem(OPEN_NEW_KEY);
       latest.current();
     }
-    const handler = () => latest.current();
+    const handler = (event:Event) => {if((event as CustomEvent<{path:string}>).detail?.path===path&&window.location.pathname===path&&!document.querySelector('[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]'))latest.current();};
     window.addEventListener("riviera:new", handler);
     return () => window.removeEventListener("riviera:new", handler);
   }, [path, canWrite, ready]);
@@ -66,7 +67,8 @@ export function useGlobalShortcuts(navigate: (p: string) => void, canWrite: bool
       if (mod && key.toLowerCase() === "s") {
         // Save the currently open dialog (never the browser "save page" dialog).
         e.preventDefault();
-        const btn = document.querySelector<HTMLButtonElement>('[role="dialog"] [data-save-btn]');
+        const dialog=Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')).at(-1);
+        const btn=dialog?.querySelector<HTMLButtonElement>('[data-save-btn]');
         if (canWrite && btn && !btn.disabled) btn.click();
         return;
       }

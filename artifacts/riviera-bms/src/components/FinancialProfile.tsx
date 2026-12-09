@@ -22,7 +22,7 @@ export function useFinancialProfile(key:string) {
   const list=path+(params.size?"?"+params.toString():"");
   const close=()=>navigate(list);
   return {id,show:(id:number)=>navigate(entityPath(list,key,id)),close,
-    details:(record:unknown,isLoading:boolean,isFetching:boolean,isError:boolean,modalOpen:unknown)=>({id,record,busy:isLoading||isFetching,blocked:isError,onClose:()=>{if(!modalOpen)close();}})};
+    details:(record:unknown,isLoading:boolean,isFetching:boolean,isError:boolean,modalOpen:unknown)=>({id:modalOpen?null:id,record,busy:isLoading||isFetching,blocked:isError,onClose:()=>{if(!modalOpen)close();}})};
 }
 export function SourceLink({path,idKey,id,children}:{path:string;idKey:string;id?:number|null;children:ReactNode}){
   const [,navigate]=useLocation();

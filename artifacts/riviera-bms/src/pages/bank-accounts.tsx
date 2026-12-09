@@ -139,6 +139,7 @@ export default function BankAccounts() {
               <p className="text-xs text-muted-foreground mt-0.5">{a.currency}</p>
               <p className="text-xl font-bold text-emerald-600 ltr-nums mt-2">{formatAmount(a.balanceILS, "ILS")}</p>
               {a.notes && <p className="text-xs text-muted-foreground mt-1">{a.notes}</p>}
+              <div className="flex flex-wrap gap-1 mt-3"><FinancialAction disabled={isFetching||isError} operation={{kind:"receipt",context:{paymentMethod:"bank_transfer",bankAccountId:a.id}}}>قبض</FinancialAction><FinancialAction disabled={isFetching||isError} operation={{kind:"payment",context:{paymentMethod:"bank_transfer",bankAccountId:a.id}}}>صرف</FinancialAction><FinancialAction disabled={isFetching||isError||!a.ledgerAccountId} operation={{kind:"transfer",fromAccountId:a.ledgerAccountId}}>تحويل من الحساب</FinancialAction><PermissionButton size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>openEdit(a)}>تعديل الحساب</PermissionButton></div>
             </CardContent>
           </Card>
         ))}
