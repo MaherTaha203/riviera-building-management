@@ -942,6 +942,7 @@ def exercise_unified_contract(page):
     body={"tenantId":tenant["id"],"unitId":unit["id"],"startDate":"2097-01-01","endDate":"2097-12-31","rentAmount":48000,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":None}
     invalid={**body,"initialPaymentRows":[{"dueDate":"2097-01-01","amount":"47999"}]}
     before=api(page,"GET","/contracts")
+    receipts_before=api(page,"GET","/receipt-vouchers")
     api(page,"POST","/contracts/with-payment-plan",invalid,400)
     assert len(api(page,"GET","/contracts"))==len(before)
     api(page,"POST","/contracts/with-payment-plan",body,400)
@@ -977,7 +978,7 @@ def exercise_unified_contract(page):
     assert plan["active"]["revision"]==1 and plan["latest"]["status"]=="approved"
     assert [(r["dueDate"],r["amount"],r["paymentMethod"]) for r in plan["installments"]]==[("2097-01-01","24000.00","cheque"),("2097-07-01","24000.00","cash")]
     assert not api(page,"GET",f"/rent-charges?contractId={cid}")
-    assert not api(page,"GET",f"/receipt-vouchers?tenantId={tenant['id']}")
+    assert api(page,"GET","/receipt-vouchers")==receipts_before
     issued=api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
     assert len(issued)==2 and sum(c["amountILS"] for c in issued)==48000
     assert not api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
