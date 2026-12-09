@@ -1,7 +1,8 @@
-import { pgTable, serial, integer, text, numeric, timestamp, date, unique, check, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, numeric, timestamp, date, unique, check, index, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { contractsTable } from "./contracts";
 import { usersTable } from "./users";
+import { rentChargesTable } from "./rentCharges";
 
 // Immutable revisions of contractual payment agreements. Drafts are not
 // financial events. Approval/generation must be integrated before activation.
@@ -34,7 +35,7 @@ export const contractPaymentInstallmentsTable = pgTable("contract_payment_instal
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
   paymentMethod: text("payment_method").$type<"cash"|"cheque"|"bank_transfer"|"other">(),
   // Historical charge identity carried into a new agreement; never reissued.
-  carriedChargeId: integer("carried_charge_id"),
+  carriedChargeId: integer("carried_charge_id").references(():AnyPgColumn=>rentChargesTable.id,{onDelete:"restrict"}),
 }, t => [
   unique("contract_payment_installments_position_uq").on(t.planId, t.position),
   unique("contract_payment_installments_carry_uq").on(t.planId,t.carriedChargeId),

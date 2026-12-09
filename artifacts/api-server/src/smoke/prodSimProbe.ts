@@ -249,8 +249,8 @@ async function main(): Promise<void> {
   const beforeDraft = await read("/dashboard/summary");
   const beforeStatement = await read("/account-statements?tenantId=" + planTenant.id);
   const planRows = [
-    {dueDate: "2096-04-11", amount: "50000"},
-    {dueDate: "2096-04-11", amount: "60000"},
+    {dueDate: "2096-04-11", amount: "50000",paymentMethod:"cheque"},
+    {dueDate: "2096-04-11", amount: "60000",paymentMethod:"cash"},
     {dueDate: "2097-01-15", amount: "58000"},
     {dueDate: "2097-04-10", amount: "100000"},
   ];
@@ -265,6 +265,7 @@ async function main(): Promise<void> {
   const races = await Promise.all([req("POST", planPath + "/draft", {expectedRevision: 1, rows: planRows}), req("POST", planPath + "/draft", {expectedRevision: 1, rows: planRows})]);
   check(races.map(x => x.status).sort().join(",") === "201,409", "concurrent draft revisions cannot overwrite each other");
   const saved = await read(planPath);
+  check(saved.installments[0].paymentMethod==="cheque"&&saved.installments[1].paymentMethod==="cash","agreed methods persist independently per installment");
   check(saved.latest.revision === 2 && saved.latest.status === "draft" && saved.revisions.length === 2, "draft versions retained");
   check(saved.installments.length === 4 && new Set(saved.installments.map((x: {id: number}) => x.id)).size === 4, "same-day payments have distinct stored identities");
   check((await read("/rent-charges?contractId=" + planContract.id)).length === 0, "saving draft does not generate rent charges");

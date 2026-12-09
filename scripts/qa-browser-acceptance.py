@@ -821,6 +821,56 @@ def exercise_flexible_payment_draft(page):
     print("PASS CTR-FLEX-01: immutable approved revisions, stale guard, exact generation and refusal after financial history")
 
 
+
+def exercise_prospective_rescheduling(page):
+    unit=api(page,"POST","/units",{"unitNumber":"QA-FLEX-03","floor":"1","type":"office","area":25,"status":"vacant"},201)
+    tenant=api(page,"POST","/tenants",{"name":"QA-FLEX-03","type":"individual","phone":"0000000000"},201)
+    cid=api(page,"POST","/contracts",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":"2098-01-01","endDate":"2098-04-30","rentAmount":4000,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":4},201)["id"]
+    path=f"/contracts/{cid}/payment-plans/reschedule"
+    issued=api(page,"POST","/rent-charges/generate",{"contractId":cid,"upToDate":"2098-01-01"},201)
+    assert len(issued)==1 and issued[0]["amountILS"]==1000
+    api(page,"POST","/receipt-vouchers",{"date":"2098-01-15","payerName":tenant["name"],"tenantId":tenant["id"],"contractId":cid,"amount":400,"currency":"ILS","exchangeRate":1,"amountILS":400,"paymentMethod":"cash"},201)
+    before=api(page,"GET",f"/rent-charges?contractId={cid}")
+    stmt=lambda:api(page,"GET",f"/account-statements?tenantId={tenant['id']}")
+    old_statement=stmt()
+    trial=api(page,"GET","/reports/trial-balance?asOf=2098-04-30")
+    context=api(page,"GET",path)
+    assert context["remaining"]=="3000.00" and len(context["locked"])==1
+    rows=[{"dueDate":"2098-02-15","amount":"1500","paymentMethod":"cheque"},{"dueDate":"2098-04-15","amount":"1500","paymentMethod":"bank_transfer"}]
+    body={"expectedRevision":context["revision"],"reason":"QA prospective split","rows":rows}
+    api(page,"POST",path+"/preview",{**body,"rows":[{"dueDate":"2098-02-15","amount":"2999"}]},400)
+    review=api(page,"POST",path+"/preview",body)
+    assert review["lockedCount"]==1
+    api(page,"POST",path+"/apply",{**body,"reviewToken":"0"*64},409)
+    assert api(page,"GET",f"/rent-charges?contractId={cid}")==before
+    api(page,"POST",path+"/apply",{**body,"reviewToken":review["reviewToken"]})
+    assert api(page,"GET",f"/rent-charges?contractId={cid}")==before
+    assert api(page,"GET","/reports/trial-balance?asOf=2098-04-30")==trial
+    for key in ("entries","totalDebit","totalCredit","closingBalance"):
+        assert stmt()[key]==old_statement[key],key
+    approved=api(page,"GET",f"/contracts/{cid}/payment-plans")
+    assert approved["installments"][0]["carriedChargeId"]==issued[0]["id"]
+    assert approved["installments"][1]["paymentMethod"]=="cheque"
+    assert approved["active"]["revision"]==1
+    # No legacy period can be reissued or rewritten once carried into a plan.
+    api(page,"PATCH",f"/rent-charges/{issued[0]['id']}",{"dueDate":"2098-01-02"},409)
+    api(page,"POST",path+"/apply",{**body,"reviewToken":review["reviewToken"]},409)
+    created=api(page,"POST","/rent-charges/generate",{"contractId":cid,"upToDate":"2098-02-15"},201)
+    assert len(created)==1 and created[0]["amountILS"]==1500
+    # Second revision carries both existing charges; the final unissued tail changes.
+    context=api(page,"GET",path)
+    body2={"expectedRevision":context["revision"],"reason":"QA second revision","rows":[{"dueDate":"2098-04-20","amount":"750","paymentMethod":"cash"},{"dueDate":"2098-04-25","amount":"750","paymentMethod":"cheque"}]}
+    review2=api(page,"POST",path+"/preview",body2)
+    assert review2["lockedCount"]==2
+    api(page,"POST",path+"/apply",{**body2,"reviewToken":review2["reviewToken"]})
+    final=api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
+    assert len(final)==2 and sum(c["amountILS"] for c in final)==1500
+    assert not api(page,"POST","/rent-charges/generate",{"contractId":cid},201)
+    assert stmt()["totalDebit"]==4000 and stmt()["totalCredit"]==400 and stmt()["closingBalance"]==3600
+    assert api(page,"GET","/reports/trial-balance?asOf=2098-04-30")["balanced"]
+    api(page,"GET",path,status=409)
+    print("PASS CTR-FLEX-03: legacy and approved revisions, original charge/ledger/allocations unchanged, stale review, exact repeat generation")
+
 WRITE_ROUTES = {"units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
@@ -985,6 +1035,7 @@ def main():
                     exercise_financial_periods(page)
                     exercise_numeric_dashboard(page)
                     exercise_flexible_payment_draft(page)
+                    exercise_prospective_rescheduling(page)
                 inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

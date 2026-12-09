@@ -2844,6 +2844,19 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
+        },
+        "contract_payment_installments_carried_charge_id_rent_charges_id_fk": {
+          "name": "contract_payment_installments_carried_charge_id_rent_charges_id_fk",
+          "tableFrom": "contract_payment_installments",
+          "tableTo": "rent_charges",
+          "columnsFrom": [
+            "carried_charge_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},

@@ -8,3 +8,6 @@ ALTER TABLE "contract_payment_installments" ADD CONSTRAINT "contract_payment_ins
 ALTER TABLE "contract_payment_plans" ADD COLUMN "revision_reason" text;
 --> statement-breakpoint
 ALTER TABLE "contract_payment_plans" ADD COLUMN "effective_date" date;
+
+--> statement-breakpoint
+ALTER TABLE "contract_payment_installments" ADD CONSTRAINT "contract_payment_installments_carried_charge_id_rent_charges_id_fk" FOREIGN KEY ("carried_charge_id") REFERENCES "public"."rent_charges"("id") ON DELETE restrict;
