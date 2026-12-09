@@ -34,6 +34,9 @@ jobs:
       - name: E01 financial cache integration regression
         run: node --experimental-strip-types artifacts/riviera-bms/scripts/test-financial-refresh.mjs
 
+      - name: Annual equivalent regression
+        run: node --experimental-strip-types --test artifacts/riviera-bms/src/lib/contract-display.test.ts
+
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 
