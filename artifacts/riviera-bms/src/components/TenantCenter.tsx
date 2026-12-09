@@ -1,5 +1,6 @@
 import {ReceiptVoucherForm,type ReceiptContext} from "@/components/ReceiptVoucherForm";
 import { StatementSource } from "@/components/FinancialProfile";
+import { ContractBalancePanel } from "@/components/ContractBalancePanel";
 import { ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -69,7 +70,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
   const cancel=useCancelRentCharge(),cancelLock=useRef(false);
   const tenant=useGetTenant(tenantId);
   const charges=useListRentCharges({tenantId},{query:{enabled:tab==="charges"} as any});
-  const contracts=useListContracts({query:{enabled:tab==="contracts"} as any});
+  const contracts=useListContracts({query:{enabled:tab==="contracts"||tab==="overview"||tab==="charges"} as any});
   const receipts=useListReceiptVouchers({query:{enabled:tab==="receipts"} as any});
   const cheques=useListCheques(undefined,{query:{enabled:tab==="cheques"} as any});
   const docs=useListDocuments({entityType:"tenant",entityId:tenantId},{query:{enabled:tab==="documents"} as any});
@@ -105,10 +106,11 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
         <div className="min-h-0 overflow-y-auto space-y-3 p-1" role="tabpanel">
           {tenant.isError?<DataState query={tenant}>{null}</DataState>:null}
           {tab==="overview"&&<>
+            <DataState query={contracts}><ContractBalancePanel contracts={contractRows.filter(c=>c.status==="active")} scope="العقود النشطة للمستأجر"/></DataState>
             <DataState query={tenant}>
               {person&&<ProfileFields fields={[["الاسم",person.name],["النوع",person.type==="company"?"شركة":"فرد"],["الهاتف",person.phone],["البريد",person.email],["الهوية",person.idNumber],["العنوان",person.address],["ملاحظات",person.notes]]}/>}
             </DataState>
-            <DataState query={statement}>{statement.data&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{[["إجمالي الاستحقاقات",statement.data.totalDebit],["السداد والخصومات",statement.data.totalCredit],[Number(statement.data.closingBalance)<0?"رصيد لصالح المستأجر":"المستحق على المستأجر",Math.abs(Number(statement.data.closingBalance))]].map(([label,value])=><div key={String(label)} className="rounded border p-2 text-sm"><p className="text-muted-foreground">{label}</p><strong>{money(value)}</strong></div>)}</div>}</DataState>
+            <DataState query={statement}>{statement.data&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{[["إجمالي الاستحقاقات",statement.data.totalDebit],["السداد والخصومات",statement.data.totalCredit],[Number(statement.data.closingBalance)<0?"رصيد لصالح المستأجر":"الرصيد المحاسبي المستحق",Math.abs(Number(statement.data.closingBalance))]].map(([label,value])=><div key={String(label)} className="rounded border p-2 text-sm"><p className="text-muted-foreground">{label}</p><strong>{money(value)}</strong></div>)}</div>}</DataState>
             <div className="flex flex-wrap gap-2">
               <PermissionButton disabled={!fresh} onClick={()=>setReceipt({tenantId,tenantName:person?.name})}>تسجيل قبض</PermissionButton><PermissionButton disabled={!fresh} onClick={()=>setEdit(true)}>تعديل بيانات المستأجر</PermissionButton>
               <PermissionButton disabled={!fresh} variant="destructive" onClick={()=>setRemove(true)}>حذف المستأجر</PermissionButton>
@@ -116,6 +118,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
             </div>
           </>}
           {tab==="charges"&&<>
+            <DataState query={contracts}><ContractBalancePanel contracts={contractRows.filter(c=>c.status==="active")} scope="العقود النشطة للمستأجر"/></DataState>
             <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">اختر استحقاقاً محدداً لإظهار إجراءاته.</p><PermissionButton size="sm" disabled={!fresh} onClick={()=>setGenerate(true)}>توليد استحقاقات</PermissionButton></div>
             <DataState query={charges} empty={!chargeRows.length}>
               <div className="space-y-1">{chargeRows.map(c=><button type="button" key={c.id} data-testid={"tenant-charge-"+c.id} aria-pressed={c.id===chargeId} onClick={()=>{setChargeId(c.id);setHistory(false);}} className={"w-full rounded border p-2 text-start text-sm "+(c.id===chargeId?"border-primary bg-primary/5":"")}><div className="flex items-center justify-between gap-2"><strong>{formatDate(c.dueDate)} · عقد #{c.contractId}</strong><Badge variant="outline">{status[c.status]??c.status}</Badge></div><div className="mt-1 grid grid-cols-3 gap-1 text-xs"><span>المبلغ {money(c.amountILS)}</span><span>المخصص {money(c.allocatedILS)}</span><span>المتبقي {money(c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS))}</span></div></button>)}</div>
