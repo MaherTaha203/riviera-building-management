@@ -1,3 +1,4 @@
+import {FinancialAction} from "@/components/FinancialOperations";
 import { ReportRange } from "@/components/ReportRange";
 import { SourceLink, StatementSource } from "@/components/FinancialProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
@@ -80,6 +81,7 @@ export default function AccountStatements() {
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2"><ScrollText size={28} />كشف الحساب</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">عرض حركات الحساب لكل مستأجر</p>
         </div>
+        {statement&&queryParams.tenantId&&<FinancialAction disabled={isFetching||isError} operation={{kind:"receipt",context:{tenantId:Number(queryParams.tenantId),tenantName:(statement as any).tenantName}}}>تسجيل قبض</FinancialAction>}
         {statement && <PrintExportButton disabled={isLoading || isFetching || isError || (!!queryParams.tenantId && (contractsLoading || contractsFetching || contractsError))}
           prints={[{ label: "طباعة الكشف", onClick: printStatement }]}
           exportSpec={{ filename: "account-statement", headers: ["التاريخ","البيان",isReceivable ? "مدين (استحقاق)" : "مدين",isReceivable ? "دائن (سداد أو خصم)" : "دائن",isReceivable ? "الرصيد المستحق" : "الرصيد"],
@@ -160,7 +162,7 @@ export default function AccountStatements() {
                       <TableCell className="ltr-nums">{formatDate(e.date)}</TableCell>
                       <TableCell>
                         <div className="flex flex-wrap items-center gap-2">
-                          <StatementSource entry={e}>{e.description}</StatementSource>
+                          <StatementSource entry={e}>{e.description}</StatementSource>{queryParams.tenantId&&e.referenceType==="rent_charge"&&<FinancialAction disabled={isFetching||isError} operation={{kind:"adjust",tenantId:Number(queryParams.tenantId),chargeId:e.referenceId}}>تعديل مالي</FinancialAction>}
                           {e.chequeStatus != null && (() => {
                             const b = chequeStatusBadge(e.chequeStatus, e.referenceType);
                             return <Badge variant={b.variant}>{b.label}</Badge>;

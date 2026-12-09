@@ -25,7 +25,7 @@ function dateAt(start:string,offset:number){
 }
 export function InitialPaymentSchedule({value,onChange,total,start,end,currency,disabled=false}:{value:InitialSchedule;onChange:(v:InitialSchedule)=>void;total:string;start:string;end:string;currency:string;disabled?:boolean}){
   const [step,setStep]=useState(1),[first,setFirst]=useState(""),[method,setMethod]=useState<Method>(""),[error,setError]=useState("");
-  const [nextKey,setNextKey]=useState(1);
+  const [nextKey,setNextKey]=useState(()=>Math.max(0,...value.rows.map(r=>r.key))+1);
   const sum=value.rows.reduce((n,r)=>n+(cents(r.amount)??0),0),all=cents(total)??0,remaining=all-sum;
   const actualFirst=first||start;
   const edit=(key:number,patch:Partial<InitialRow>)=>{setError("");onChange({...value,rows:value.rows.map(r=>r.key===key?{...r,...patch}:r)});};

@@ -1,3 +1,4 @@
+import {FinancialAction} from "@/components/FinancialOperations";
 import { Landmark as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, FinancialProfile, SourceLink, ils, FinancialConfirm } from "@/components/FinancialProfile";
@@ -110,7 +111,7 @@ export default function BankAccounts() {
             exportSpec={{ filename: "bank-accounts", headers: ["اسم الحساب","البنك","رقم الحساب","العملة","الرصيد (شيكل)"],
               getRows: () => [...(accounts as any[]).map((a: any) => [a.accountName, a.bankName, a.accountNumber, a.currency, Number(a.balanceILS)]), ["إجمالي الأرصدة", null, null, null, totalBalance]] }}
           />
-          <PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة حساب</PermissionButton>
+          <div className="flex flex-wrap gap-2"><FinancialAction disabled={isFetching||isError} operation={{kind:"receipt",context:{paymentMethod:"bank_transfer"}}}>قبض بنكي</FinancialAction><FinancialAction disabled={isFetching||isError} operation={{kind:"payment",context:{paymentMethod:"bank_transfer"}}}>صرف بنكي</FinancialAction><FinancialAction operation={{kind:"transfer"}}>تحويل مالي</FinancialAction><PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة حساب</PermissionButton></div>
         </div>
       </div>
 
@@ -123,7 +124,7 @@ export default function BankAccounts() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {(accounts as any[]).map((a: any) => (
-          <Card key={a.id} className=" ">
+          <Card key={a.id} data-testid={"bank-account-"+a.id} className=" ">
             <CardHeader className="pb-2 flex flex-row items-start justify-between">
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-primary/10 rounded-md text-primary"><Landmark size={18} /></div>
@@ -138,17 +139,18 @@ export default function BankAccounts() {
               <p className="text-xs text-muted-foreground mt-0.5">{a.currency}</p>
               <p className="text-xl font-bold text-emerald-600 ltr-nums mt-2">{formatAmount(a.balanceILS, "ILS")}</p>
               {a.notes && <p className="text-xs text-muted-foreground mt-1">{a.notes}</p>}
+              <div className="flex flex-wrap gap-1 mt-3"><FinancialAction disabled={isFetching||isError} operation={{kind:"receipt",context:{paymentMethod:"bank_transfer",bankAccountId:a.id}}}>قبض</FinancialAction><FinancialAction disabled={isFetching||isError} operation={{kind:"payment",context:{paymentMethod:"bank_transfer",bankAccountId:a.id}}}>صرف</FinancialAction><FinancialAction disabled={isFetching||isError||!a.ledgerAccountId} operation={{kind:"transfer",fromAccountId:a.ledgerAccountId}}>تحويل من الحساب</FinancialAction><PermissionButton size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>openEdit(a)}>تعديل الحساب</PermissionButton></div>
             </CardContent>
           </Card>
         ))}
         {accounts.length === 0 && <div className="col-span-3 text-center py-12 text-muted-foreground">لا توجد حسابات بنكية</div>}
       </div>
 
-      <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} title={"ملف الحساب البنكي — "+(selected?.bankName??"#"+profile.id)} testId="bank-center" fields={selected?[["البنك",selected.bankName],["رقم الحساب",selected.accountNumber],["اسم الحساب",selected.accountName],["العملة",selected.currency],["الرصيد بالشيكل",ils(selected.balanceILS)],["ملاحظات",selected.notes]]:[]}>
+      {!open&&<FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} title={"ملف الحساب البنكي — "+(selected?.bankName??"#"+profile.id)} testId="bank-center" fields={selected?[["البنك",selected.bankName],["رقم الحساب",selected.accountNumber],["اسم الحساب",selected.accountName],["العملة",selected.currency],["الرصيد بالشيكل",ils(selected.balanceILS)],["ملاحظات",selected.notes]]:[]}>
         {selected?.ledgerAccountId&&<SourceLink path="/financial-reports" idKey="accountId" id={selected.ledgerAccountId}>كشف حساب دفتر الأستاذ</SourceLink>}
         <PermissionButton disabled={isFetching} onClick={()=>openEdit(selected)}>تعديل الحساب</PermissionButton>
         <PermissionButton variant="destructive" disabled={isFetching||del.isPending} onClick={()=>setDeleteId(selected.id)}>حذف الحساب</PermissionButton>
-      </FinancialProfile>
+      </FinancialProfile>}
       <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={()=>{if(deleteId!==null)void handleDelete(deleteId);}} busy={del.isPending||isFetching} title="حذف الحساب البنكي" cancel="تراجع" description="لا يسمح الخادم بحذف حساب مرتبط بسند أو شيك أو له تاريخ حركات مالية. لا يمكن التراجع عن حذف حساب غير مستخدم."/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">

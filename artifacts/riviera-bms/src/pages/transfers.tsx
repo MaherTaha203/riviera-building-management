@@ -1,3 +1,4 @@
+import {TransferForm} from "@/components/TransferForm";
 import { ArrowLeftRight as PageIcon } from "lucide-react";
 import { ProfileLink } from "@/components/EntityProfile";
 import { useFinancialProfile, FinancialProfile, SourceLink, ils, FinancialConfirm } from "@/components/FinancialProfile";
@@ -37,28 +38,6 @@ export default function Transfers() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
   const [deleteId, setDeleteId] = useState<number | null>(null);
-
-  const accountOptions = (accounts as any[]).filter(a => a.kind === "cash" || a.kind === "bank").map((a) => ({
-    value: String(a.id),
-    label: `${a.name} (${a.kind === "cash" ? "صندوق" : "بنك"}) — ${formatAmount(Number(a.balanceILS))}`,
-  }));
-
-  const handleSave = async () => {
-    if (!canWrite) return;
-    if (!form.fromAccountId || !form.toAccountId) { toast({ title: "اختر الحسابين", variant: "destructive" }); return; }
-    if (form.fromAccountId === form.toAccountId) { toast({ title: "لا يمكن التحويل إلى نفس الحساب", variant: "destructive" }); return; }
-    if (!(Number(form.amount) > 0)) { toast({ title: "أدخل مبلغاً أكبر من صفر", variant: "destructive" }); return; }
-    try {
-      await create.mutateAsync({ data: {
-        fromAccountId: Number(form.fromAccountId), toAccountId: Number(form.toAccountId),
-        amountILS: Number(form.amount), txnDate: form.txnDate, reference: form.reference || null,
-      } as any });
-      invalidateFinancial(qc);
-      toast({ title: "تم تسجيل التحويل" });
-      setOpen(false);
-      setForm({ ...emptyForm });
-    } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
-  };
 
   const handleDelete = async () => {
     if (!canWrite) return;
@@ -122,39 +101,7 @@ export default function Transfers() {
       <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId)} title={"ملف التحويل #"+profile.id} testId="transfer-center" fields={selected?[["التاريخ",formatDate(selected.txnDate)],["من",<SourceLink path="/financial-reports" idKey="accountId" id={selected.fromAccountId}>{selected.fromAccountName}</SourceLink>],["إلى",<SourceLink path="/financial-reports" idKey="accountId" id={selected.toAccountId}>{selected.toAccountName}</SourceLink>],["المبلغ",ils(selected.amountILS)],["المرجع",selected.reference],["ملاحظات",selected.notes]]:[]}>
         <PermissionButton variant="destructive" disabled={isFetching||del.isPending} onClick={()=>setDeleteId(selected.id)}>إلغاء التحويل</PermissionButton>
       </FinancialProfile>
-      <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[480px] flex flex-col overflow-hidden" dir="rtl">
-          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>تحويل بين الحسابات</DialogTitle></DialogHeader>
-          <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1">
-            <div>
-              <Label>من حساب</Label>
-              <SearchableSelect className="mt-1" value={form.fromAccountId} onChange={(v) => setForm((f) => ({ ...f, fromAccountId: v }))} options={accountOptions} placeholder="اختر الحساب المصدر" />
-            </div>
-            <div>
-              <Label>إلى حساب</Label>
-              <SearchableSelect className="mt-1" value={form.toAccountId} onChange={(v) => setForm((f) => ({ ...f, toAccountId: v }))} options={accountOptions} placeholder="اختر الحساب الوجهة" />
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <Label>المبلغ (شيكل)</Label>
-                <Input className="mt-1 ltr-nums" type="number" min="0" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
-              </div>
-              <div>
-                <Label>التاريخ</Label>
-                <SmartDateInput className="mt-1" value={form.txnDate} onChange={(v) => setForm((f) => ({ ...f, txnDate: v }))} />
-              </div>
-            </div>
-            <div>
-              <Label>مرجع (اختياري)</Label>
-              <Input className="mt-1" value={form.reference} onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} />
-            </div>
-          </div>
-          <DialogFooter className="shrink-0 border-t pt-3 flex-row-reverse gap-2">
-            <Button variant="outline" onClick={() => setOpen(false)}>إلغاء</Button>
-            <PermissionButton onClick={handleSave} disabled={create.isPending}>{create.isPending ? "جارٍ التنفيذ…" : "تحويل"}</PermissionButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {canWrite&&open&&<TransferForm onClose={()=>setOpen(false)}/>}
 
       <FinancialConfirm open={deleteId!==null} onClose={()=>setDeleteId(null)} onConfirm={handleDelete} busy={del.isPending} title="حذف التحويل" cancel="تراجع" description="سيُعكس أثر التحويل على الحسابين، دون إنشاء إيراد أو مصروف. يخضع الإلغاء لحماية الفترات المحاسبية."/>
     </div>

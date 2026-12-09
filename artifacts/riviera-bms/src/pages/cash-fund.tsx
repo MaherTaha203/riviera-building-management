@@ -1,6 +1,7 @@
+import {FinancialAction} from "@/components/FinancialOperations";
 import { Wallet as PageIcon } from "lucide-react";
 import { MovementSource } from "@/components/FinancialProfile";
-import { useGetCashFund, useListCashTransactions } from "@workspace/api-client-react";
+import { useGetCashFund, useListCashTransactions, useListLedgerAccounts } from "@workspace/api-client-react";
 import { PrintExportButton } from "@/components/PrintExportButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -13,6 +14,8 @@ export default function CashFund() {
   const { data: fund, isLoading, isError, isFetching } = useGetCashFund();
   const { data: transactions = [], isLoading: txLoading, isError: txError, isFetching: txFetching } = useListCashTransactions();
   const print = usePrint();
+  const ledger=useListLedgerAccounts();
+  const cash=ledger.data?.find(a=>a.kind==="cash");
 
   if (isLoading) return <div className="p-8 text-center animate-pulse text-muted-foreground">جاري التحميل...</div>;
 
@@ -32,6 +35,7 @@ export default function CashFund() {
           <h1 className="text-2xl font-extrabold tracking-tight"><PageIcon size={24} aria-hidden="true" />الصندوق النقدي</h1>
           <p className="text-muted-foreground mt-1 text-[12.5px]">كشف حساب الصندوق</p>
         </div>
+        <div className="flex flex-wrap gap-2"><FinancialAction disabled={isError||isFetching} operation={{kind:"receipt",context:{paymentMethod:"cash"}}}>قبض نقدي</FinancialAction><FinancialAction disabled={isError||isFetching} operation={{kind:"payment",context:{paymentMethod:"cash"}}}>صرف نقدي</FinancialAction><FinancialAction disabled={!cash||ledger.isError||ledger.isFetching} operation={{kind:"transfer",fromAccountId:cash?.id}}>إيداع في البنك</FinancialAction><FinancialAction disabled={!cash||ledger.isError||ledger.isFetching} operation={{kind:"transfer",toAccountId:cash?.id}}>سحب من البنك</FinancialAction></div>
         {!txLoading && <PrintExportButton disabled={isError || isFetching || txError || txFetching || !fund}
           prints={[{ label: "طباعة الصندوق", onClick: printCashFund }]}
           exportSpec={{ filename: "cash-fund", headers: ["التاريخ","البيان","مقبوضات","مدفوعات","الرصيد"],

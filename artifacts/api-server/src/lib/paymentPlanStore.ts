@@ -40,15 +40,15 @@ export async function readPaymentPlans(contractId: number) {
   const installments = latest ? await db.select().from(contractPaymentInstallmentsTable)
     .where(eq(contractPaymentInstallmentsTable.planId, latest.id)).orderBy(asc(contractPaymentInstallmentsTable.position)) : [];
   const [history] = await db.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
-  const issued = await db.select({id:rentChargesTable.id,installmentId:rentChargesTable.paymentInstallmentId,amountILS:rentChargesTable.amountILS,allocatedILS:rentChargesTable.allocatedILS,status:rentChargesTable.status}).from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contractId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled")));
-  return { agreement: paymentAgreement(contract,plans.find(p=>p.status==="approved")), latest, installments:installments.map(r=>({...r,issued:issued.find(c=>r.carriedChargeId!=null?c.id===r.carriedChargeId:c.installmentId===r.id)??null})), revisions: plans, active: plans.find(p=>p.status==="approved")??null, hasHistory: !!history };
+  const issued = await db.select({id:rentChargesTable.id,dueDate:rentChargesTable.dueDate,periodStart:rentChargesTable.periodStart,periodEnd:rentChargesTable.periodEnd,installmentId:rentChargesTable.paymentInstallmentId,amountILS:rentChargesTable.amountILS,allocatedILS:rentChargesTable.allocatedILS,status:rentChargesTable.status}).from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contractId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled")));
+  return { issuedCharges:issued, agreement: paymentAgreement(contract,plans.find(p=>p.status==="approved")), latest, installments:installments.map(r=>({...r,issued:issued.find(c=>r.carriedChargeId!=null?c.id===r.carriedChargeId:c.installmentId===r.id)??null})), revisions: plans, active: plans.find(p=>p.status==="approved")??null, hasHistory: !!history };
 }
 
 /** Append a revision; never edit or remove a saved installment. Saving a draft
  * neither issues charges nor posts a ledger movement. Tenant lock serializes
  * concurrent revisions and future approval/generation. A stale client must
  * reload rather than silently overwrite another user's draft. */
-export async function savePaymentPlanDraft(contractId: number, rows: readonly PaymentPlanRow[], expectedRevision: number, user: JwtPayload) {
+export async function savePaymentPlanDraft(contractId: number, rows: readonly PaymentPlanRow[], expectedRevision: number, user: JwtPayload, activate = false) {
   return db.transaction(async tx => {
     const [initial] = await tx.select().from(contractsTable).where(eq(contractsTable.id, contractId));
     if (!initial) throw new PaymentPlanError(404, "العقد غير موجود");
@@ -61,17 +61,19 @@ export async function savePaymentPlanDraft(contractId: number, rows: readonly Pa
       throw new PaymentPlanError(409, "تم تغيير جدول الدفعات؛ أعد تحميله قبل الحفظ");
     }
     const [active] = await tx.select().from(contractPaymentPlansTable).where(and(eq(contractPaymentPlansTable.contractId,contractId),eq(contractPaymentPlansTable.status,"approved"))).limit(1);
-    if (active) {
+    if (activate && contract.status !== "active") throw new PaymentPlanError(409,"يمكن اعتماد جدول لعقد نشط فقط");
+    if (active || activate) {
       const [history] = await tx.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,contractId)).limit(1);
       if (history) throw new PaymentPlanError(409,"توجد استحقاقات سابقة؛ يلزم مسار إعادة الجدولة المحاسبي المخصص");
     }
     const agreement = paymentAgreement(contract,active);
     let validated;
-    try { validated = validatePaymentPlan({ ...agreement, rows }); }
+    try { validated = validatePaymentPlan({ ...agreement, rows, requireComplete:activate }); }
     catch { throw new PaymentPlanError(400, "تحقق من مبالغ الدفعات وتواريخها ضمن مدة العقد"); }
     if (validated.differenceCents < 0) throw new PaymentPlanError(400, "مجموع الدفعات يتجاوز قيمة العقد");
+    if(activate) await tx.update(contractPaymentPlansTable).set({status:"superseded"}).where(and(eq(contractPaymentPlansTable.contractId,contractId),eq(contractPaymentPlansTable.status,"approved")));
     const [plan] = await tx.insert(contractPaymentPlansTable).values({
-      contractId, revision: expectedRevision + 1, status: "draft", currency: agreement.currency,
+      contractId, revision: expectedRevision + 1, status: activate?"approved":"draft", currency: agreement.currency,
       exchangeRate: agreement.exchangeRate, total: agreement.total, totalILS: agreement.totalILS,
       recognitionSnapshot:active?.recognitionSnapshot??null,
       createdBy: user.userId,
@@ -79,8 +81,9 @@ export async function savePaymentPlanDraft(contractId: number, rows: readonly Pa
     const installments = validated.rows.length === 0 ? [] : await tx.insert(contractPaymentInstallmentsTable)
       .values(validated.rows.map((row, index) => ({ planId: plan.id, position: index + 1,
         dueDate: row.dueDate, amount: (row.amountCents / 100).toFixed(2), paymentMethod: row.paymentMethod??null, paymentDetails:row.paymentDetails??null }))).returning();
+    if(activate){try{await approvedPaymentSchedule(tx,contract);}catch{throw new PaymentPlanError(400,"تعذر مطابقة جدول الدفعات مع الفترات المحاسبية");}}
     await logAction(user, "CREATE", "contract_payment_plan", plan.id,
-      JSON.stringify({ contractId, revision: plan.revision, count: installments.length, total: agreement.total, scheduled: (validated.scheduledCents / 100).toFixed(2) }), tx);
+      JSON.stringify({ contractId, revision: plan.revision, status:plan.status, count: installments.length, total: agreement.total, scheduled: (validated.scheduledCents / 100).toFixed(2) }), tx);
     return { agreement, plan, installments, complete: validated.complete, difference: (validated.differenceCents / 100).toFixed(2) };
   });
 }

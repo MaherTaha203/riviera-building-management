@@ -41,8 +41,9 @@ export default function Cheques() {
   usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setLegacyOpen(false);},[contextId]);
   const { canWrite } = usePermissions();
   const profile=useFinancialProfile("chequeId");
+  const [statusId,setStatusId]=useState<number|null>(null);
   const [nextStatus,setNextStatus]=useState<"cleared"|"bounced"|"receipt"|null>(null);
-  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setNextStatus(null);},[profile.id,canWrite]);
+  usePermissionEffect(()=>{setOpen(false);setDeleteId(null);setNextStatus(null);setStatusId(null);},[profile.id,contextId,canWrite]);
   usePermissionEffect(() => { if (!canWrite) { setOpen(false); setDeleteId(null); setLegacyOpen(false); } }, [canWrite]);
   // Type tab (وارد/صادر) drives the query and persists on its own slot.
   const [typeView, setTypeView] = usePersistedView("cheques", "type", { type: "all" });
@@ -50,6 +51,8 @@ export default function Cheques() {
   const setTypeFilter = (v: string) => setTypeView({ type: v });
   const { data: cheques = [], isLoading, isError, isFetching } = useListCheques(typeFilter !== "all" ? { type: typeFilter as any } : undefined);
   const selected=(cheques as any[]).find(c=>c.id===profile.id&&(contextId===null||c.tenantId===contextId));
+  const statusTarget=(cheques as any[]).find(c=>c.id===statusId&&(contextId===null||c.tenantId===contextId));
+  const chooseStatus=(c:any,status:"cleared"|"bounced"|"receipt")=>{setStatusId(c.id);setNextStatus(status);};
   const busy=isLoading||isFetching;
   const needsReceipt=selected?.type==="incoming"&&selected?.tenantId!=null&&!selected?.receiptVoucherId;
   const { data: tenants = [] } = useListTenants();
@@ -196,7 +199,7 @@ export default function Cheques() {
 
   const statusLock=useRef(false);
   const changeStatus = async (id: number, status: string) => {
-    if (!canWrite || statusLock.current || selected?.id!==id || selected.status!=="pending" || busy || isError) return;
+    if (!canWrite || statusLock.current || statusTarget?.id!==id || statusTarget.status!=="pending" || busy || isError) return;
     statusLock.current=true;
     try {
       if(status==="receipt")await customFetch("/api/cheques/"+id+"/receipt",{method:"POST",body:JSON.stringify({date:dateToIso(new Date())})});
@@ -204,7 +207,7 @@ export default function Cheques() {
       toast({ title: "تم تحديث الحالة" });
       await invalidateFinancial(qc);
     } catch (e: any) { toast({ title: "خطأ", description: e.message, variant: "destructive" }); }
-    finally { statusLock.current=false; }
+    finally { statusLock.current=false;setNextStatus(null);setStatusId(null); }
   };
 
   const print = usePrint();
@@ -275,7 +278,7 @@ export default function Cheques() {
                 <TableHead className="rv-center">السند المرتبط</TableHead>
                 <TableHead className="rv-center">تاريخ الاستحقاق</TableHead>
                 <TableHead className="rv-money">المبلغ</TableHead>
-                <TableHead className="rv-center">الحالة</TableHead>
+                <TableHead className="rv-center">الحالة</TableHead>{canWrite&&<TableHead className="rv-center">الإجراءات</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -289,11 +292,11 @@ export default function Cheques() {
                   <TableCell className="font-mono ltr-nums text-xs text-muted-foreground">{c.voucherNumber ?? "—"}</TableCell>
                   <TableCell className="ltr-nums">{formatDate(c.dueDate)}</TableCell>
                   <TableCell className="font-semibold rv-money"><span className="ltr-nums">{formatAmount(c.amountILS, "ILS")}</span></TableCell>
-                  <TableCell className="rv-center"><Badge variant={statusColors[c.status] ?? "outline"}>{statusLabels[c.status] ?? c.status}</Badge></TableCell>
+                  <TableCell className="rv-center"><Badge variant={statusColors[c.status] ?? "outline"}>{statusLabels[c.status] ?? c.status}</Badge></TableCell>{canWrite&&<TableCell className="rv-center"><div className="flex flex-wrap justify-center gap-1"><PermissionButton size="sm" variant="outline" disabled={busy||isError||!!nextStatus} onClick={()=>openEdit(c)}>تعديل الشيك</PermissionButton>{c.status==="pending"&&<><PermissionButton size="sm" disabled={busy||isError||!!nextStatus||update.isPending} onClick={()=>chooseStatus(c,c.type==="incoming"&&c.tenantId!=null&&!c.receiptVoucherId?"receipt":"cleared")}>{c.type==="incoming"&&c.tenantId!=null&&!c.receiptVoucherId?"إنشاء سند قبض":"محصل"}</PermissionButton><PermissionButton size="sm" variant="outline" disabled={busy||isError||!!nextStatus||update.isPending} onClick={()=>chooseStatus(c,"bounced")}>مرتجع</PermissionButton></>}</div></TableCell>}
                 </TableRow>
                 );
               })}
-              {cheques.length === 0 && <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">لا توجد شيكات</TableCell></TableRow>}
+              {cheques.length === 0 && <TableRow><TableCell colSpan={canWrite?9:8} className="text-center py-8 text-muted-foreground">لا توجد شيكات</TableCell></TableRow>}
             </TableBody>
           </Table>
         </CardContent>
@@ -302,11 +305,11 @@ export default function Cheques() {
       <FinancialProfile {...profile.details(selected,isLoading,isFetching,isError,open||deleteId||nextStatus)} title={"ملف الشيك — "+(selected?.chequeNumber??"#"+profile.id)} testId="cheque-center" fields={selected?[
         ["النوع",typeLabels[selected.type]],["الحالة",statusLabels[selected.status]],["المبلغ",formatAmount(selected.amount,selected.currency)],["المبلغ بالشيكل",ils(selected.amountILS)],["تاريخ الشيك",formatDate(selected.chequeDate)],["تاريخ الاستحقاق",formatDate(selected.dueDate)],["الطرف",selected.drawerName],["المستأجر",<SourceLink path="/tenants" idKey="tenantId" id={selected.tenantId}>{selected.tenantName??"—"}</SourceLink>],["البنك",selected.bankName],["الحساب البنكي",<SourceLink path="/bank-accounts" idKey="bankId" id={selected.bankAccountId}>{selected.bankAccountId?"#"+selected.bankAccountId:"—"}</SourceLink>],["السند المرتبط",<SourceLink path={selected.receiptVoucherId?"/receipt-vouchers":"/payment-vouchers"} idKey="voucherId" id={selected.receiptVoucherId??selected.paymentVoucherId}>{selected.voucherNumber??"—"}</SourceLink>],["ملاحظات",selected.notes]
       ]:[]}>
-        {selected?.status==="pending"&&<><PermissionButton disabled={busy||update.isPending} onClick={()=>setNextStatus(needsReceipt?"receipt":"cleared")}>{needsReceipt?"إنشاء سند قبض":"محصل"}</PermissionButton><PermissionButton disabled={busy||update.isPending} variant="destructive" onClick={()=>setNextStatus("bounced")}>مرتجع</PermissionButton></>}
+        {selected?.status==="pending"&&<><PermissionButton disabled={busy||update.isPending} onClick={()=>chooseStatus(selected,needsReceipt?"receipt":"cleared")}>{needsReceipt?"إنشاء سند قبض":"محصل"}</PermissionButton><PermissionButton disabled={busy||update.isPending} variant="destructive" onClick={()=>chooseStatus(selected,"bounced")}>مرتجع</PermissionButton></>}
         <PermissionButton disabled={busy} onClick={()=>openEdit(selected)}>تعديل الشيك</PermissionButton>
         <PermissionButton variant="destructive" disabled={busy||!!(selected?.receiptVoucherId||selected?.paymentVoucherId)} onClick={()=>setDeleteId(selected.id)}>حذف الشيك</PermissionButton>
       </FinancialProfile>
-      <FinancialConfirm open={nextStatus!==null} onClose={()=>setNextStatus(null)} title={nextStatus==="receipt"?"ربط الشيك بسند قبض":"تأكيد تغيير حالة الشيك"} description={nextStatus==="receipt"?"سيُنشأ سند بتاريخ اليوم للشيك نفسه دون تحصيل أو أثر مالي.": "سيتم تسجيل حالة "+(nextStatus==="cleared"?"محصل":"مرتجع")+" للشيك المحدد وتطبيق أثرها المحاسبي وفق قواعد الخادم."} busy={busy||update.isPending||selected?.status!=="pending"} action="تأكيد" cancel="تراجع" danger={false} onConfirm={()=>{if(selected&&nextStatus)void changeStatus(selected.id,nextStatus);}}/>
+      <FinancialConfirm open={nextStatus!==null} onClose={()=>{if(!statusLock.current){setNextStatus(null);setStatusId(null);}}} title={nextStatus==="receipt"?"ربط الشيك بسند قبض":"تأكيد تغيير حالة الشيك"} description={nextStatus==="receipt"?"سيُنشأ سند بتاريخ اليوم للشيك نفسه دون تحصيل أو أثر مالي.": "سيتم تسجيل حالة "+(nextStatus==="cleared"?"محصل":"مرتجع")+" للشيك المحدد وتطبيق أثرها المحاسبي وفق قواعد الخادم."} busy={busy||update.isPending||statusTarget?.status!=="pending"||isError} action="تأكيد" cancel="تراجع" danger={false} onConfirm={()=>{if(statusTarget&&nextStatus)void changeStatus(statusTarget.id,nextStatus);}}/>
       <Dialog open={canWrite && (open)} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[620px] flex flex-col overflow-hidden" dir="rtl">
           <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing != null ? "تعديل الشيك" : "إضافة شيك جديد"}</DialogTitle></DialogHeader>

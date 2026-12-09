@@ -1,3 +1,4 @@
+import {ReceiptVoucherForm,type ReceiptContext} from "@/components/ReceiptVoucherForm";
 import { StatementSource } from "@/components/FinancialProfile";
 import { ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { useEffect, useRef, useState } from "react";
@@ -51,6 +52,7 @@ function RelatedPanel({query,rows,tab,go}:{query:RelatedQuery;rows:RelatedRow[];
 }
 
 export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onClose}:{tenantId:number;initialChargeId?:number;initialTab?:Tab;onClose:()=>void}) {
+  const [receipt,setReceipt]=useState<ReceiptContext|null>(null);
   const [tab,setTab]=useState<Tab>(initialTab);
   const [chargeId,setChargeId]=useState<number|null>(initialChargeId??null);
   const [history,setHistory]=useState(false);
@@ -61,7 +63,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
   const [remove,setRemove]=useState(false);
   const [plan,setPlan]=useState<{id:number;contractNumber:string}|null>(null);
   const {canWrite}=usePermissions();
-  useEffect(()=>{if(!canWrite){setAdjust(null);setCancelId(null);setEdit(false);setRemove(false);setGenerate(false);}},[canWrite]);
+  useEffect(()=>{if(!canWrite){setAdjust(null);setCancelId(null);setEdit(false);setRemove(false);setGenerate(false);setReceipt(null);}},[canWrite]);
   const [,navigate]=useLocation();
   const qc=useQueryClient(),{toast}=useToast();
   const cancel=useCancelRentCharge(),cancelLock=useRef(false);
@@ -91,7 +93,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
     finally{cancelLock.current=false;setCancelId(null);}
   };
   return <>
-    <Dialog open onOpenChange={o=>{if(!o&&!adjust&&!cancelId&&!plan&&!edit&&!remove&&!generate)onClose();}}>
+    <Dialog open={!adjust&&!cancelId&&!plan&&!edit&&!remove&&!generate&&!receipt} onOpenChange={o=>{if(!o&&!adjust&&!cancelId&&!plan&&!edit&&!remove&&!generate&&!receipt)onClose();}}>
       <DialogContent dir="rtl" className="sm:max-w-[850px] max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden" data-testid="tenant-center">
         <DialogHeader className="shrink-0 border-b pb-2 pe-7">
           <DialogTitle>ملف المستأجر — {person?.name??"جاري التحميل"}</DialogTitle>
@@ -108,7 +110,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
             </DataState>
             <DataState query={statement}>{statement.data&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{[["إجمالي الاستحقاقات",statement.data.totalDebit],["السداد والخصومات",statement.data.totalCredit],[Number(statement.data.closingBalance)<0?"رصيد لصالح المستأجر":"المستحق على المستأجر",Math.abs(Number(statement.data.closingBalance))]].map(([label,value])=><div key={String(label)} className="rounded border p-2 text-sm"><p className="text-muted-foreground">{label}</p><strong>{money(value)}</strong></div>)}</div>}</DataState>
             <div className="flex flex-wrap gap-2">
-              <PermissionButton disabled={!fresh} onClick={()=>setEdit(true)}>تعديل بيانات المستأجر</PermissionButton>
+              <PermissionButton disabled={!fresh} onClick={()=>setReceipt({tenantId,tenantName:person?.name})}>تسجيل قبض</PermissionButton><PermissionButton disabled={!fresh} onClick={()=>setEdit(true)}>تعديل بيانات المستأجر</PermissionButton>
               <PermissionButton disabled={!fresh} variant="destructive" onClick={()=>setRemove(true)}>حذف المستأجر</PermissionButton>
               <Button variant="outline" onClick={()=>setTab("statement")}>كشف الحساب</Button>
             </div>
@@ -121,7 +123,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
                 {selected.status!=="cancelled"&&<PermissionButton size="sm" disabled={!chargeReady} onClick={()=>setAdjust(selected)}>تعديل مالي</PermissionButton>}
                 <Button variant="outline" size="sm" onClick={()=>setHistory(v=>!v)}>سجل التعديلات</Button>
                 {cancelAllowed(selected)&&<PermissionButton size="sm" variant="destructive" disabled={!chargeReady} onClick={()=>setCancelId(selected.id)}>إلغاء الاستحقاق</PermissionButton>}
-                <PermissionButton size="sm" variant="outline" disabled={!fresh} onClick={()=>go("/receipt-vouchers")}>تسجيل دفعة</PermissionButton>
+                <PermissionButton size="sm" variant="outline" disabled={!chargeReady||selected.status==="cancelled"||Number(selected.amountILS)<=Number(selected.allocatedILS)} onClick={()=>setReceipt({tenantId,tenantName:person?.name,contractId:selected.contractId??undefined,amount:Number(selected.amountILS)-Number(selected.allocatedILS)})}>تسجيل دفعة</PermissionButton>
               </div>{!cancelAllowed(selected)&&<p className="text-xs text-muted-foreground">الإلغاء غير متاح لهذا الاستحقاق وفق حالته أو ارتباطاته.</p>}{history&&<DataState query={events} empty={!events.data?.length}><ChargeAdjustmentHistory events={events.data}/></DataState>}</div>}
             </DataState>
           </>}
@@ -133,6 +135,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
         </div>
       </DialogContent>
     </Dialog>
+    {canWrite&&receipt&&<ReceiptVoucherForm context={receipt} onClose={()=>setReceipt(null)}/>}
     {canWrite&&generate&&<RentChargeGenerationDialog lockedTenantId={tenantId} onClose={()=>setGenerate(false)}/>}
     {canWrite&&edit&&person&&<TenantFormDialog tenant={person} onClose={()=>setEdit(false)}/>}
     {canWrite&&remove&&person&&<TenantDeleteDialog tenant={person} onClose={()=>setRemove(false)} onDeleted={onClose}/>}

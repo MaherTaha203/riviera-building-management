@@ -1,3 +1,4 @@
+import {FinancialAction} from "@/components/FinancialOperations";
 import { Coins as PageIcon } from "lucide-react";
 import { useLocation } from "wouter";
 import { useEffect as usePermissionEffect } from "react";
@@ -102,14 +103,14 @@ export default function Receivables() {
                   <TableHead className="rv-money">المسدَّد</TableHead>
                   <TableHead className="rv-money">المتبقّي</TableHead>
                   <TableHead className="rv-center">الحالة</TableHead>
-                  {canWrite&&<TableHead className="rv-center">الإجراءات</TableHead>}
+                  <TableHead className="rv-center">الإجراءات</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  <TableRow><TableCell colSpan={canWrite?8:7} className="text-center text-muted-foreground py-8">جارٍ التحميل…</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">جارٍ التحميل…</TableCell></TableRow>
                 ) : rows.length === 0 ? (
-                  <TableRow><TableCell colSpan={canWrite?8:7} className="text-center text-muted-foreground py-8">لا استحقاقات — استخدم «توليد استحقاقات» لإنشائها من العقود</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">لا استحقاقات — استخدم «توليد استحقاقات» لإنشائها من العقود</TableCell></TableRow>
                 ) : rows.map((c) => {
                   const remaining = Number(c.amountILS) - Number(c.allocatedILS);
                   return (
@@ -121,7 +122,7 @@ export default function Receivables() {
                       <TableCell className="rv-money"><span className="ltr-nums">{formatAmount(Number(c.allocatedILS))}</span></TableCell>
                       <TableCell className="font-medium rv-money"><span className="ltr-nums">{formatAmount(c.status === "cancelled" ? 0 : remaining)}</span></TableCell>
                       <TableCell className="rv-center"><Badge variant={statusColor[c.status] ?? "secondary"}>{statusLabel[c.status] ?? c.status}</Badge></TableCell>
-                      {canWrite&&<TableCell className="rv-center">{c.status!=="cancelled"&&<PermissionButton size="sm" variant="outline" disabled={isError||isFetching||!!current||genOpen} onClick={()=>setAdjustId(c.id)}>تعديل مالي</PermissionButton>}</TableCell>}
+                      <TableCell className="rv-center"><div className="flex flex-wrap justify-center gap-1">{canWrite&&c.status!=="cancelled"&&<><PermissionButton size="sm" variant="outline" disabled={isError||isFetching||!!current||genOpen} onClick={()=>setAdjustId(c.id)}>تعديل مالي</PermissionButton>{remaining>0&&<FinancialAction disabled={isError||isFetching||!!current||genOpen} operation={{kind:"receipt",context:{tenantId:c.tenantId,tenantName:c.tenantName??undefined,contractId:c.contractId??undefined,amount:remaining}}}>تسجيل قبض</FinancialAction>}</>}<FinancialAction disabled={isError||isFetching||!!current||genOpen} operation={{kind:"history",tenantId:c.tenantId,chargeId:c.id}}>سجل التعديلات</FinancialAction></div></TableCell>
 
                     </TableRow>
                   );
