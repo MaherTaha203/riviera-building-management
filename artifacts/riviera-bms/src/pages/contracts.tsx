@@ -346,7 +346,7 @@ export default function Contracts() {
               <TableHeader>
                 <TableRow>
                   {listLabels.slice(0,10).map((label,i)=><TableHead key={label} className={[6,8,9].includes(i)?"rv-money":[0,2,3,4,7].includes(i)?"rv-center":undefined}>{label}</TableHead>)}
-                  <TableHead className="rv-center">الحالة</TableHead>{canWrite&&<TableHead className="rv-center">الإجراءات</TableHead>}
+                  <TableHead className="rv-center">الحالة</TableHead><TableHead className="rv-center">التفاصيل</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -356,7 +356,7 @@ export default function Contracts() {
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
                       {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{[5,7,8].includes(i)?<span className="ltr-nums">{value}</span>:value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{formatAmount(c.netContractTotalILS,"ILS")}</span></div>}</TableCell>)}
-                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>{canWrite&&<TableCell className="rv-center"><PermissionButton size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>openEdit(c)}>تعديل البيانات</PermissionButton></TableCell>}
+                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell><TableCell className="rv-center"><Button size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>showProfile(c.id)}>عرض العقد</Button></TableCell>
                     </TableRow>
                   );
                 })}
@@ -400,7 +400,7 @@ export default function Contracts() {
       {/* Form Dialog */}
       <Dialog open={canWrite && (open)} onOpenChange={v=>{if(!createLock.current)setOpen(v);}}>
         <DialogContent className="sm:max-w-[850px] flex flex-col overflow-hidden" dir="rtl">
-          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل عقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل بيانات العقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
           {editing!==null&&<div className="flex flex-wrap gap-2 items-center"><Button variant={editSection==="terms"?"default":"outline"} size="sm" onClick={()=>setEditSection("terms")} disabled={editSection==="schedule"}>بيانات العقد</Button><Button variant={editSection==="schedule"?"default":"outline"} size="sm" disabled={JSON.stringify(form)!==baseline.current||update.isPending||editSection==="schedule"} onClick={()=>setEditSection("schedule")}>اتفاق الدفعات</Button>{editSection==="terms"&&JSON.stringify(form)!==baseline.current&&<span className="text-xs text-muted-foreground">احفظ تعديل البيانات قبل تعديل الاتفاق.</span>}</div>}
           {editing!==null&&editSection==="schedule"?<InlinePaymentPlan contractId={editing} onClose={()=>setOpen(false)}/>:<>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={reviewNew||creatingPlan||createUncertain}>
