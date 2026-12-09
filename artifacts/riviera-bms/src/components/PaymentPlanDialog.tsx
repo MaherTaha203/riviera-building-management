@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { InitialPaymentSchedule,validInitialSchedule,type InitialSchedule } from "@/components/InitialPaymentSchedule";
+import { useState,useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -19,6 +20,7 @@ type PlanResponse = {
   latest: { revision: number; status: string; total: string; currency: string; revisionReason?:string|null;effectiveDate?:string|null } | null;
   active?: {revision:number; status:string} | null;
   hasHistory?: boolean;
+  issuedCharges?:Array<{id:number;dueDate:string;amountILS:string;allocatedILS:string;status:string}>;
   installments: Array<Row & { id: number; carriedChargeId?:number|null;issued?:{id:number;amountILS:string;allocatedILS:string;status:string}|null }>;
   revisions: Array<{ id: number; revision: number; status: string; createdAt: string; revisionReason?:string|null;effectiveDate?:string|null }>;
 };
@@ -200,12 +202,33 @@ function RescheduleForm({data,path,onBack,onClose,economic}:{data:RescheduleCont
   </>;
 }
 
+function UnifiedAgreementEditor({data,contractId,onClose}:{data:PlanResponse;contractId:number;onClose:()=>void}){
+ const {canWrite}=usePermissions(),{toast}=useToast(),qc=useQueryClient(),lock=useRef(false);
+ const [section,setSection]=useState<"schedule"|"reschedule"|"amendment">("schedule");
+ const [plan,setPlan]=useState<InitialSchedule>(()=>({mode:data.installments.length?"manual":"",rows:data.installments.map((r,i)=>({key:i+1,dueDate:r.dueDate,amount:r.amount,method:r.paymentMethod??"",paymentDetails:r.paymentDetails??null}))}));
+ const [review,setReview]=useState(false),[uncertain,setUncertain]=useState(false);
+ const path="/api/contracts/"+contractId+"/payment-plans",a=data.agreement;
+ const valid=validInitialSchedule(plan,a.total,a.startDate,a.endDate);
+ const save=useMutation({mutationFn:()=>customFetch(path+"/replace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedRevision:data.latest?.revision??0,rows:plan.rows.map(r=>({dueDate:r.dueDate,amount:r.amount,paymentMethod:r.method||null,paymentDetails:cleanPaymentDetails(r.paymentDetails)}))})}),onSuccess:async()=>{await invalidateFinancial(qc);toast({title:"تم اعتماد اتفاق الدفعات"});onClose();},onError:(e:any)=>{if(![400,401,403,404,409,422,429].includes(Number(e?.status)))setUncertain(true);toast({title:"تعذر الحفظ",description:e.message,variant:"destructive"});},onSettled:()=>{lock.current=false;setReview(false);}});
+ if(section!=="schedule")return <RescheduleEditor economic={section==="amendment"} contractId={contractId} onBack={()=>setSection("schedule")} onClose={onClose}/>;
+ const issued=data.issuedCharges??[];
+ return <>
+  <div className="min-h-0 overflow-y-auto space-y-3 p-1" data-testid="unified-agreement-editor">
+   <div className="flex flex-wrap items-center justify-between rounded border p-2 text-sm"><span>إجمالي الاتفاق ({a.currency})</span><strong dir="ltr">{a.total}</strong></div>
+   {data.hasHistory?<><p className="text-xs text-muted-foreground">الاستحقاقات الصادرة مثبتة. يمكن تعديل الدفعات غير المولدة فقط أو استخدام ملحق القيمة والمدة ضمن الشروط المحاسبية.</p><div className="rounded border p-2 space-y-1"><strong className="text-sm">الاستحقاقات الصادرة ({issued.length})</strong>{issued.map(r=><div key={r.id} className="grid grid-cols-4 gap-2 text-xs border-b py-1"><span dir="ltr">{r.dueDate}</span><span dir="ltr">{r.amountILS} ₪</span><span dir="ltr">مسدد {r.allocatedILS} ₪</span><span>{r.status==="settled"?"مسدد":"مفتوح"}</span></div>)}</div>{canWrite&&<div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={()=>setSection("reschedule")}>إعادة جدولة الدفعات غير المولدة</Button><Button size="sm" variant="outline" onClick={()=>setSection("amendment")}>ملحق القيمة والمدة</Button></div>}</>:<><InitialPaymentSchedule value={plan} onChange={setPlan} total={a.total} start={a.startDate} end={a.endDate} currency={a.currency} disabled={!canWrite||review||save.isPending||uncertain}/>{canWrite&&data.active&&!review&&!save.isPending&&<Button size="sm" variant="outline" onClick={()=>setSection("amendment")}>ملحق القيمة والمدة</Button>}</>}
+   {review&&<div className="border rounded p-3 text-sm" data-testid="agreement-review"><strong>مراجعة اتفاق الدفعات</strong><p>{plan.rows.length} دفعات · {a.total} {a.currency}. سيتم حفظ إصدار معتمد واحد دون قبض أو توليد استحقاقات.</p></div>}
+   {uncertain&&<p role="alert" className="text-destructive text-sm">نتيجة الحفظ غير مؤكدة؛ أغلق النموذج وراجع الجدول قبل المحاولة.</p>}
+  </div>
+  <DialogFooter className="shrink-0 border-t pt-3 gap-2"><Button variant="outline" disabled={save.isPending} onClick={onClose}>إغلاق</Button>{!data.hasHistory&&canWrite&&<><Button disabled={!valid||save.isPending||uncertain} onClick={()=>{if(!review){setReview(true);return;}if(lock.current)return;lock.current=true;save.mutate();}}>{review?"تأكيد حفظ الجدول":"مراجعة وحفظ الجدول"}</Button>{review&&<Button variant="outline" disabled={save.isPending} onClick={()=>setReview(false)}>رجوع للتعديل</Button>}</>}</DialogFooter>
+ </>;
+}
+
 export function InlinePaymentPlan({contractId,onClose}:{contractId:number;onClose:()=>void}){
   const path="/api/contracts/"+contractId+"/payment-plans";
   const query=useQuery({queryKey:[path],queryFn:()=>customFetch<PlanResponse>(path),staleTime:0});
   if(query.isFetching)return <p className="p-3 text-sm">جارٍ تحميل اتفاق الدفعات…</p>;
   if(query.isError||!query.data)return <div className="p-3 space-y-2"><p role="alert" className="text-destructive text-sm">تعذر تحميل الجدول.</p><Button variant="outline" onClick={()=>query.refetch()}>إعادة المحاولة</Button><Button variant="outline" onClick={onClose}>إغلاق</Button></div>;
-  return <DraftEditor unified key={contractId+":"+(query.data.latest?.revision??0)} data={query.data} contractId={contractId} onClose={onClose}/>;
+  return <UnifiedAgreementEditor key={contractId+":"+(query.data.latest?.revision??0)} data={query.data} contractId={contractId} onClose={onClose}/>;
 }
 
 export function PaymentPlanDialog({ contract, onClose }: { contract: {id:number;contractNumber:string} | null; onClose:()=>void }) {

@@ -216,7 +216,8 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
       eq(contractPaymentPlansTable.contractId,id),eq(contractPaymentPlansTable.status,"approved"),
     ));
     const [adjusted] = await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).innerJoin(rentChargesTable,eq(rentChargesTable.id,chargeAdjustmentsTable.chargeId)).where(eq(rentChargesTable.contractId,id)).limit(1);
-    if (approved || adjusted) {
+    const [issuedHistory]=await tx.select({id:rentChargesTable.id}).from(rentChargesTable).where(eq(rentChargesTable.contractId,id)).limit(1);
+    if (approved || adjusted || issuedHistory) {
       // Keep the recognition basis fixed until a dedicated, audited adjustment
       // procedure can revise the schedule. Allow notes/status/attachments.
       const frozen = ["startDate","endDate","rentAmount","currency","exchangeRate","rentAmountILS","paymentFrequency","rentBasis","paymentCount"] as const;
@@ -226,7 +227,7 @@ router.patch("/contracts/:id", authMiddleware, validateBody(UpdateContractBody),
         const actual = current[field];
         const numeric = ["rentAmount","exchangeRate","rentAmountILS","paymentCount"].includes(field);
         if (proposed == null ? actual != null : actual == null || (numeric ? Number(proposed)!==Number(actual) : String(proposed)!==String(actual))) {
-          throw Object.assign(new Error("للعقد جدول معتمد أو تعديلات مالية موثقة؛ استخدم إجراء التعديل المالي أو إعادة الجدولة"),{status:409,expose:true});
+          throw Object.assign(new Error("للعقد جدول معتمد أو استحقاقات سابقة؛ استخدم ملحق القيمة والمدة أو إعادة الجدولة"),{status:409,expose:true});
         }
       }
     }
