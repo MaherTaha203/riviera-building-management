@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { PaymentPlanError, readPaymentPlans, savePaymentPlanDraft, approvePaymentPlan } from "../lib/paymentPlanStore";
+import { getProspectiveReschedule, reviewProspectiveReschedule } from "../lib/paymentReschedule";
 import type { PaymentPlanRow } from "../lib/paymentPlan";
 
 const router = Router();
@@ -52,5 +53,18 @@ router.post("/contracts/:id/payment-plans/approve", authMiddleware, async (req,r
     throw error;
   }
 });
+
+router.get("/contracts/:id/payment-plans/reschedule",authMiddleware,async(req,res):Promise<void>=>{
+  const id=contractIdOf(req.params.id);
+  if(id===null){res.status(400).json({error:"رقم العقد غير صالح"});return;}
+  try{res.json(await getProspectiveReschedule(id));}catch(e){if(e instanceof PaymentPlanError){res.status(e.status).json({error:e.message});return;}throw e;}
+});
+for(const apply of [false,true]){
+  router.post("/contracts/:id/payment-plans/reschedule/"+(apply?"apply":"preview"),authMiddleware,async(req,res):Promise<void>=>{
+    const id=contractIdOf(req.params.id), body=req.body;
+    if(id===null||!body||!Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0||body.expectedRevision>=2147483647||typeof body.reason!=="string"||!body.reason.trim()||body.reason.length>1000||!Array.isArray(body.rows)||body.rows.length>600||body.rows.some((r:unknown)=>!r||typeof r!=="object"||typeof (r as PaymentPlanRow).dueDate!=="string"||!["string","number"].includes(typeof (r as PaymentPlanRow).amount))||(apply&&(typeof body.reviewToken!=="string"||!(/^[a-f0-9]{64}$/).test(body.reviewToken)))){res.status(400).json({error:"بيانات إعادة الجدولة غير صالحة"});return;}
+    try{res.json(await reviewProspectiveReschedule(id,body,(req as typeof req&{user:JwtPayload}).user,apply));}catch(e){if(e instanceof PaymentPlanError){res.status(e.status).json({error:e.message});return;}throw e;}
+  });
+}
 
 export default router;
