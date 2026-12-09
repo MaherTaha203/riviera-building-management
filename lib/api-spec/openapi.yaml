@@ -2132,6 +2132,29 @@ components:
               paymentMethod:
                 type: [string, "null"]
                 enum: [cash, cheque, bank_transfer, other, null]
+              paymentDetails:
+                description: Optional agreement note or split instruments, not actual receipts. Split amounts must equal installment; paymentMethod must be null.
+                type: [object, "null"]
+                properties:
+                  note:
+                    type: string
+                    maxLength: 500
+                  parts:
+                    type: array
+                    minItems: 2
+                    maxItems: 20
+                    items:
+                      type: object
+                      required: [method, amount]
+                      properties:
+                        method:
+                          type: string
+                          enum: [cash, cheque, bank_transfer, other]
+                        amount:
+                          type: string
+                        note:
+                          type: string
+                          maxLength: 500
 
     ContractUpdate:
       type: object

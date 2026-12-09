@@ -120,6 +120,13 @@
       "when": 1796796000002,
       "tag": "0016_contract_recognition_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796796000003,
+      "tag": "0017_optional_payment_details",
+      "breakpoints": true
     }
   ]
 }

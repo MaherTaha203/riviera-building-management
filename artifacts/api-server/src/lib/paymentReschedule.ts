@@ -3,13 +3,13 @@ import { db, contractsTable, unitsTable, contractPaymentPlansTable, contractPaym
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { approvedPaymentSchedule, recognitionForPlan, enumerateChargePeriods, addDays, lockTenantReceivables } from "./receivables";
 import { paymentAgreement, PaymentPlanError } from "./paymentPlanStore";
-import { paymentAmountCents, validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, type PaymentPlanRow, type PaymentMethod, type RecognitionPeriod } from "./paymentPlan";
+import { paymentAmountCents, validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, type PaymentPlanRow, type PaymentDetails, type PaymentMethod, type RecognitionPeriod } from "./paymentPlan";
 import { resolvePeriodForDate } from "./ledger";
 import { logAction } from "./audit";
 import type { JwtPayload } from "./auth";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type Row = { dueDate:string; amount:string; paymentMethod:PaymentMethod|null; carriedChargeId:number|null };
+type Row = { dueDate:string; amount:string; paymentMethod:PaymentMethod|null; paymentDetails?:PaymentDetails|null; carriedChargeId:number|null };
 const conflict=(message:string)=>new PaymentPlanError(409,message);
 const today=()=>new Date().toISOString().slice(0,10);
 const cents=(n:number)=>(n/100).toFixed(2);
@@ -40,7 +40,7 @@ async function context(tx:Tx,contractId:number,economic=false){
       const charge=matches[0];
       const item=active.installments[i];
       if(charge && (charge.dueDate!==r.dueDate||paymentAmountCents(charge.base)!==item.amountILSCents))throw conflict("الاستحقاق التاريخي لا يطابق قيمة الدفعة الأصلية");
-      return {dueDate:r.dueDate,amount:r.amount,paymentMethod:r.paymentMethod,carriedChargeId:charge?.id??null};
+      return {dueDate:r.dueDate,amount:r.amount,paymentMethod:r.paymentMethod,paymentDetails:r.paymentDetails,carriedChargeId:charge?.id??null};
     });
     oldSlices=active.slices.map(s=>({...s,installmentId:originals.findIndex(r=>r.id===s.installmentId)+1}));
   }else{
@@ -82,7 +82,7 @@ export async function reviewProspectiveReschedule(id:number,request:Request,user
     try{
       if(request.rows.some(r=>r.dueDate<c.minDate))throw new Error("past date");
       const tail=validatePaymentPlan({total:c.remaining,startDate:c.minDate,endDate:c.agreement.endDate,rows:request.rows,requireComplete:true});
-      proposed=[...c.locked,...tail.rows.map(r=>({dueDate:r.dueDate,amount:cents(r.amountCents),paymentMethod:r.paymentMethod??null,carriedChargeId:null})).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))];
+      proposed=[...c.locked,...tail.rows.map(r=>({dueDate:r.dueDate,amount:cents(r.amountCents),paymentMethod:r.paymentMethod??null,paymentDetails:r.paymentDetails??null,carriedChargeId:null})).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))];
       const valid=validatePaymentPlan({...c.agreement,rows:proposed,requireComplete:true});
       const installments=convertPaymentPlanToILS(valid,c.agreement.totalILS).map((r,i)=>({...r,id:i+1}));
       slices=matchPaymentRecognition(c.recognition,installments);
@@ -142,7 +142,7 @@ export async function reviewEconomicAmendment(id:number,request:AmendmentRequest
     let proposed:Row[],slices:ReturnType<typeof matchPaymentRecognition>;
     try{
       const tail=validatePaymentPlan({total:cents(remaining),startDate:minDate,endDate:end,rows:request.rows,requireComplete:true});
-      proposed=[...c.locked,...tail.rows.map(r=>({dueDate:r.dueDate,amount:cents(r.amountCents),paymentMethod:r.paymentMethod??null,carriedChargeId:null})).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))];
+      proposed=[...c.locked,...tail.rows.map(r=>({dueDate:r.dueDate,amount:cents(r.amountCents),paymentMethod:r.paymentMethod??null,paymentDetails:r.paymentDetails??null,carriedChargeId:null})).sort((a,b)=>a.dueDate.localeCompare(b.dueDate))];
       const valid=validatePaymentPlan({total:cents(total),startDate:c.contract.startDate,endDate:end,rows:proposed,requireComplete:true});
       slices=matchPaymentRecognition(recognition,convertPaymentPlanToILS(valid,cents(total)).map((r,i)=>({...r,id:i+1})));
     }catch{throw new PaymentPlanError(400,"يجب مطابقة مجموع الدفعات الجديدة مع كامل القيمة المتبقية");}

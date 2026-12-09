@@ -30,5 +30,5 @@ export interface ContractInput {
   additionalTerms?: string | null;
   /** @nullable */
   paymentMethod?: ContractInputPaymentMethod;
-  initialPaymentRows?: {dueDate:string;amount:string|number;paymentMethod?:"cash"|"cheque"|"bank_transfer"|"other"|null}[];
+  initialPaymentRows?: {dueDate:string;amount:string|number;paymentMethod?:"cash"|"cheque"|"bank_transfer"|"other"|null;paymentDetails?:{note?:string;parts?:{method:"cash"|"cheque"|"bank_transfer"|"other";amount:string;note?:string}[]}|null}[];
 }

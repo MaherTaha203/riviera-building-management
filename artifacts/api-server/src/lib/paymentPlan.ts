@@ -7,15 +7,18 @@
 export type PaymentAmount = number | string;
 export const PAYMENT_METHODS = ["cash","cheque","bank_transfer","other"] as const;
 export type PaymentMethod = typeof PAYMENT_METHODS[number];
+export type PaymentDetails = {note?:string;parts?:Array<{method:PaymentMethod;amount:string;note?:string}>};
 export interface PaymentPlanRow {
   dueDate: string;
   amount: PaymentAmount;
   paymentMethod?: PaymentMethod | null;
+  paymentDetails?: PaymentDetails | null;
 }
 export interface ValidatedPaymentRow {
   dueDate: string;
   amountCents: number;
   paymentMethod?: PaymentMethod | null;
+  paymentDetails?: PaymentDetails | null;
 }
 export interface ValidatedPaymentPlan {
   rows: ValidatedPaymentRow[];
@@ -43,6 +46,35 @@ export function paymentAmountCents(value: PaymentAmount): number {
     throw new Error("Payment amount exceeds supported precision");
   }
   return cents;
+}
+
+/** Notes may be absent, empty or informal. Only explicitly selected split
+ * amounts must sum exactly to the installment. Never interpret notes as receipts. */
+export function normalizePaymentDetails(input:unknown, amountCents:number, method?:PaymentMethod|null):PaymentDetails|null {
+  if(input==null)return null;
+  if(typeof input!=="object"||Array.isArray(input))throw new Error("Invalid payment details");
+  const detail=input as Record<string,unknown>;
+  const noteOf=(v:unknown)=>{
+    if(v==null)return undefined;
+    if(typeof v!=="string"||v.length>500)throw new Error("Payment note too long or invalid");
+    return v.trim()||undefined;
+  };
+  const note=noteOf(detail.note);
+  let parts:PaymentDetails["parts"];
+  if(detail.parts!=null){
+    if(!Array.isArray(detail.parts)||detail.parts.length<2||detail.parts.length>20||method!=null)throw new Error("Invalid split payment");
+    let sum=0;
+    parts=detail.parts.map(p=>{
+      if(!p||typeof p!=="object"||!PAYMENT_METHODS.includes(p.method))throw new Error("Invalid split method");
+      const n=paymentAmountCents(p.amount);
+      if(n<=0)throw new Error("Split amount must be positive");
+      sum+=n;
+      const partNote=noteOf(p.note);
+      return {method:p.method as PaymentMethod,amount:(n/100).toFixed(2),...(partNote?{note:partNote}:{})};
+    });
+    if(!Number.isSafeInteger(sum)||sum!==amountCents)throw new Error("Split amounts must match installment");
+  }
+  return note||parts?{...(note?{note}:{}),...(parts?{parts}:{})}:null;
 }
 
 function validDate(date: string): boolean {
@@ -82,7 +114,8 @@ export function validatePaymentPlan(input: {
     const amountCents = paymentAmountCents(row.amount);
     if (amountCents <= 0) throw new Error("Instalment must be positive");
     if (row.paymentMethod != null && !PAYMENT_METHODS.includes(row.paymentMethod)) throw new Error("Invalid agreed payment method");
-    return { dueDate: row.dueDate, amountCents, ...(row.paymentMethod != null ? {paymentMethod:row.paymentMethod} : {}) };
+    const paymentDetails=normalizePaymentDetails(row.paymentDetails,amountCents,row.paymentMethod);
+    return { dueDate: row.dueDate, amountCents, ...(row.paymentMethod != null ? {paymentMethod:row.paymentMethod} : {}), ...(paymentDetails?{paymentDetails}:{}) };
   });
   let scheduledCents = 0;
   for (const row of rows) {
