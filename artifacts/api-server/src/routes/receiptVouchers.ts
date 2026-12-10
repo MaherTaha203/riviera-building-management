@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable } from "@workspace/db";
+import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable, receiptAllocationsTable, rentChargesTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -181,6 +181,34 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
         if (!contract || (newTenantId != null && contract.tenantId !== newTenantId)) return { kind: "invalidLink" as const };
       }
     }
+    // REC-01: a pure contract attribution is not a new collection, a
+    // correction of money, or a request to recalculate FIFO. Preserve the
+    // original receipt, its allocations and all ledger movements exactly.
+    if (Object.keys(req.body).length === 1 && req.body.contractId !== undefined) {
+      if (newContractId == null || oldTenantId == null ||
+          (existing.contractId != null && existing.contractId !== newContractId) ||
+          (existingCheque && (existingCheque.type !== "incoming" || existingCheque.tenantId !== oldTenantId))) {
+        return { kind: "attributionConflict" as const };
+      }
+      await lockTenantReceivables(tx, oldTenantId);
+      const allocations = await tx.select({
+        contractId: rentChargesTable.contractId,
+        tenantId: rentChargesTable.tenantId,
+        status: rentChargesTable.status,
+      }).from(receiptAllocationsTable)
+        .innerJoin(rentChargesTable, eq(receiptAllocationsTable.rentChargeId, rentChargesTable.id))
+        .where(eq(receiptAllocationsTable.receiptVoucherId, id));
+      if (allocations.some(a => a.contractId !== newContractId || a.tenantId !== oldTenantId || a.status === "cancelled")) {
+        return { kind: "attributionConflict" as const };
+      }
+      if (existing.contractId === newContractId) return { kind: "ok" as const, updated: existing };
+      const [updated] = await tx.update(receiptVouchersTable).set({contractId:newContractId})
+        .where(eq(receiptVouchersTable.id,id)).returning();
+      if (!updated) throw new Error("Locked receipt disappeared");
+      await logAction(user,"UPDATE","receipt_voucher",id,
+        JSON.stringify({operation:"contract_attribution",before:existing.contractId,after:newContractId}),tx);
+      return { kind: "ok" as const, updated };
+    }
     const oldAmountILS = Number(existing.amountILS);
     const newAmountILS = req.body.amountILS != null ? Number(req.body.amountILS) : oldAmountILS;
 
@@ -325,6 +353,7 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
 
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
   if (result.kind === "linked") { res.status(409).json({ error: "تعذّر التعديل: الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً؛ صحّح ذلك بسند جديد" }); return; }
+  if (result.kind === "attributionConflict") { res.status(409).json({error:"لا يمكن ربط السند: يوجد تعارض مع عقد أو مستأجر أو تخصيص سابق؛ راجع الحساب أولاً"}); return; }
   if (result.kind === "invalidLink") { res.status(400).json({ error: "العقد لا يعود للمستأجر المحدد أو غير موجود" }); return; }
   if (result.kind === "invalidAmount") { res.status(400).json({ error: "تحقق من المبلغ وسعر الصرف والمبلغ المعادل بالشيكل" }); return; }
   if (result.kind === "missingChequeFields") { res.status(400).json({ error: "بيانات الشيك مطلوبة عند اختيار طريقة الدفع «شيك» (رقم الشيك، البنك، تاريخ الشيك، تاريخ الاستحقاق)" }); return; }
