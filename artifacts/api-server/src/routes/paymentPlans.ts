@@ -1,3 +1,4 @@
+import {reviewScopedCredits,applyScopedCredit} from "../lib/scopedCreditService";
 import {createScopedReceipt} from "../lib/scopedReceiptService";
 import {validDate} from "../lib/reportRead";
 import { Router } from "express";
@@ -100,5 +101,13 @@ router.post("/contracts/:id/payment-plans/collect-direct",authMiddleware,async(r
  if(id===null||!b||!positive(b.installmentId,2147483647)||!positive(b.expectedActiveRevision,2147483647)||!validDate(b.date)||b.date>new Date().toISOString().slice(0,10)||!["ILS","USD","JOD"].includes(b.currency)||!positive(b.nominalCents,99_999_999_999_999)||!positive(b.bookedCents,99_999_999_999_999)||!["cash","bank_transfer"].includes(b.method)||(b.method==="cash"?b.bankAccountId!=null:!positive(b.bankAccountId,2147483647))||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000){res.status(400).json({error:"بيانات الدفعة المباشرة غير صالحة"});return;}
  const result=await createScopedReceipt(id,{installmentId:b.installmentId,expectedActiveRevision:b.expectedActiveRevision,date:b.date,currency:b.currency,nominalCents:b.nominalCents,bookedCents:b.bookedCents,method:b.method,bankAccountId:b.bankAccountId??null,requestKey:b.requestKey.trim(),reason:b.reason.trim()},(req as typeof req&{user:JwtPayload}).user);
  res.status(result.created?201:200).json(result);
+});
+router.get("/contracts/:id/payment-plans/credit-review",authMiddleware,async(req,res):Promise<void>=>{
+ const id=contractIdOf(req.params.id);if(id===null){res.status(400).json({error:"رقم العقد غير صالح"});return;}res.json(await reviewScopedCredits(id));
+});
+router.post("/contracts/:id/payment-plans/apply-credit",authMiddleware,async(req,res):Promise<void>=>{
+ const id=contractIdOf(req.params.id),b=req.body;const positive=(v:unknown,max:number)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0&&v<=max;
+ if(id===null||!b||!positive(b.receiptVoucherId,2147483647)||!positive(b.installmentId,2147483647)||!positive(b.expectedActiveRevision,2147483647)||!positive(b.expectedAvailableCents,99_999_999_999_999)||!positive(b.amountCents,99_999_999_999_999)||!validDate(b.date)||b.date>new Date().toISOString().slice(0,10)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000){res.status(400).json({error:"بيانات تخصيص الرصيد غير صالحة"});return;}
+ const result=await applyScopedCredit(id,{receiptVoucherId:b.receiptVoucherId,installmentId:b.installmentId,expectedActiveRevision:b.expectedActiveRevision,expectedAvailableCents:b.expectedAvailableCents,amountCents:b.amountCents,date:b.date,requestKey:b.requestKey.trim(),reason:b.reason.trim()},(req as typeof req&{user:JwtPayload}).user);res.status(result.alreadyApplied?200:201).json(result);
 });
 export default router;

@@ -18,7 +18,14 @@ export async function scopedAllocationTotals(tx:Tx,charge:typeof rentChargesTabl
  let settledMinor=0,settledCents=0,directMinor=0;
  for(const r of rows){
   const s=r.settlement,v=r.receipt;
-  if(!s||s.contractId!==contract.id||v.contractId!==contract.id||v.tenantId!==contract.tenantId||s.contractCurrency!==contract.currency||cents(s.settlementILS)!==cents(r.allocation.amountILS)||cents(s.appliedReceiptAmount)!==cents(v.amount)||cents(s.unallocatedReceiptAmount)!==0||cents(s.unallocatedBookedILS)!==0)throw conflict("تخصيص سابق غير مطابق يحتاج مراجعة");
+  if(!s||s.contractId!==contract.id||v.contractId!==contract.id||v.tenantId!==contract.tenantId||s.contractCurrency!==contract.currency)throw conflict("تخصيص سابق غير مطابق يحتاج مراجعة");
+  if(v.paymentMethod!=="cheque"&&v.currency==="ILS"&&contract.currency==="ILS"&&r.chequeStatus==null&&["cash","bank_transfer"].includes(v.paymentMethod)){
+   const applied=cents(s.settlementILS),allocation=cents(r.allocation.amountILS);
+   const [sum]=await tx.select({total:sql<string>`coalesce(sum(${receiptAllocationsTable.amountILS}),0)`}).from(receiptAllocationsTable).where(eq(receiptAllocationsTable.receiptVoucherId,v.id));
+   if(cents(s.appliedReceiptAmount)!==applied||cents(s.settledContractAmount)!==applied||cents(s.bookedAppliedILS)!==applied||cents(s.unallocatedReceiptAmount)!==cents(s.unallocatedBookedILS)||applied+cents(s.unallocatedBookedILS)!==cents(v.amountILS)||cents(v.amount)!==cents(v.amountILS)||cents(sum.total)!==applied)throw conflict("الرصيد الدائن المخصص غير مطابق");
+   directMinor+=allocation;settledMinor+=allocation;settledCents+=allocation;continue;
+  }
+  if(cents(s.settlementILS)!==cents(r.allocation.amountILS)||cents(s.appliedReceiptAmount)!==cents(v.amount)||cents(s.unallocatedReceiptAmount)!==0||cents(s.unallocatedBookedILS)!==0)throw conflict("تخصيص سابق غير مطابق يحتاج مراجعة");
   if(v.paymentMethod==="cheque"){if(r.chequeStatus!=="cleared"||r.installmentId!==installmentId||r.chequeCurrency!==v.currency||r.chequeAmount==null||cents(r.chequeAmount)!==cents(v.amount)||cents(s.settledContractAmount)!==chequeContractMinor({amount:r.chequeAmount,currency:r.chequeCurrency,agreedContractAmount:r.agreedContractAmount},contract.currency))throw conflict("ارتباط شيك سابق غير مطابق");}
   else if(["cash","bank_transfer"].includes(v.paymentMethod)&&r.chequeStatus==null&&v.currency===contract.currency&&cents(s.settledContractAmount)===cents(v.amount))directMinor+=cents(s.settledContractAmount);
   else throw conflict("وسيلة دفع سابقة غير مدعومة");
