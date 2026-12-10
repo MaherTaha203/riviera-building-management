@@ -2,7 +2,7 @@
 // Integration must serialize events by cheque/voucher/tenant and commit the
 // returned status and effect together with the ledger. Never use planned dates
 // for actual posting or overwrite the original due date.
-export type AttemptEventType = "requested"|"presented"|"cleared"|"bounced"|"returned"|"cancelled";
+export type AttemptEventType = "requested"|"presented"|"cleared"|"bounced"|"returned"|"cancelled"|"retired";
 export type AttemptEvent = {attemptNumber:number; eventType:AttemptEventType; eventDate:string; requestKey:string; reason:string; bankAccountId?:number|null;actualBookedCents?:number|null};
 type Status = "pending"|"cleared"|"bounced"|"cancelled";
 type Input = {status:Status; originalDueDate:string; history:readonly AttemptEvent[]; event:AttemptEvent; today:string; linkedIncoming:boolean};
@@ -24,7 +24,12 @@ export function reviewChequeRetry({status,originalDueDate,history,event,today,li
   const previous=history.at(-1);
   let next:Status=status;
   let ledgerEffect:"none"|"collect"|"reverse"="none";
-  if(event.eventType==="requested"){
+  if(event.eventType==="retired"){
+    const lastActual=history.filter(e=>e.eventType!=="requested").at(-1);
+    requireRule((status==="pending"&&!previous)||(status==="bounced"&&(!previous||["bounced","returned","cancelled"].includes(previous.eventType))),"only unpresented or returned cheque can be retired; cancel any pending retry request first");
+    requireRule(event.attemptNumber===(previous?.attemptNumber??1)&&event.bankAccountId==null&&event.eventDate<=today&&(!lastActual||event.eventDate>=lastActual.eventDate),"invalid retirement event");
+    next="cancelled";
+  }else if(event.eventType==="requested"){
     requireRule(status==="bounced"&&(!previous||["bounced","returned","cancelled"].includes(previous.eventType)),"only a returned cheque can be scheduled again");
     requireRule(event.attemptNumber===(previous?.attemptNumber??0)+1,"incorrect attempt number");
     requireRule(event.eventDate>=today&&event.eventDate>=originalDueDate,"retry date cannot be in the past");

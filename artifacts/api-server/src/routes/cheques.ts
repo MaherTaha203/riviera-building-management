@@ -271,7 +271,7 @@ router.get("/cheques/:id/collection-events",authMiddleware,async(req,res):Promis
 router.post("/cheques/:id/collection-events",authMiddleware,async(req,res):Promise<void>=>{
   const id=Number(req.params.id),b=req.body;
   const positive=(n:unknown)=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0&&n<=2147483647;
-  if(!positive(id)||!b||!positive(b.attemptNumber)||!["requested","presented","cleared","bounced","returned","cancelled"].includes(b.eventType)||!validDate(b.eventDate)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000||(b.bankAccountId!=null&&!positive(b.bankAccountId))){
+  if(!positive(id)||!b||!positive(b.attemptNumber)||!["requested","presented","cleared","bounced","returned","cancelled","retired"].includes(b.eventType)||!validDate(b.eventDate)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000||(b.bankAccountId!=null&&!positive(b.bankAccountId))){
     res.status(400).json({error:"بيانات محاولة التحصيل غير صالحة"});return;
   }
   const result=await recordCollectionEvent(id,{attemptNumber:b.attemptNumber,eventType:b.eventType as AttemptEventType,eventDate:b.eventDate,requestKey:b.requestKey.trim(),reason:b.reason.trim(),bankAccountId:b.bankAccountId??null,actualBookedCents:b.actualBookedCents??null},(req as typeof req&{user:JwtPayload}).user);

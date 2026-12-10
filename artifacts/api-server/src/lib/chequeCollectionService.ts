@@ -1,5 +1,5 @@
-import { db, chequesTable, receiptVouchersTable, installmentChequeLinksTable, chequeCollectionAttemptsTable, bankAccountsTable, receiptContractSettlementsTable } from "@workspace/db";
-import { eq, asc } from "drizzle-orm";
+import { db, chequesTable, receiptVouchersTable, installmentChequeLinksTable, chequeCollectionAttemptsTable, bankAccountsTable, receiptContractSettlementsTable,receiptAllocationsTable,financialMovementsTable } from "@workspace/db";
+import { eq, asc, and, sql } from "drizzle-orm";
 import { lockTenantReceivables } from "./receivables";
 import { paymentAmountCents } from "./paymentPlan";
 import { reviewChequeRetry, type AttemptEvent, type AttemptEventType } from "./chequeRetryPolicy";
@@ -37,6 +37,12 @@ export async function recordCollectionEvent(chequeId:number,event:AttemptEvent,u
     if(event.bankAccountId!=null){
       const [bank]=await tx.select({id:bankAccountsTable.id}).from(bankAccountsTable).where(eq(bankAccountsTable.id,event.bankAccountId));
       if(!bank)throw conflict("الحساب البنكي غير موجود");
+    }
+    if(event.eventType==="retired"){
+      if(event.eventDate<cheque.chequeDate||
+        (await tx.select({id:receiptContractSettlementsTable.receiptVoucherId}).from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,receipt.id))).length||
+        (await tx.select({id:receiptAllocationsTable.id}).from(receiptAllocationsTable).where(eq(receiptAllocationsTable.receiptVoucherId,receipt.id))).length||
+        (await tx.select({id:financialMovementsTable.id}).from(financialMovementsTable).where(and(eq(financialMovementsTable.sourceType,"cheque"),eq(financialMovementsTable.sourceId,cheque.id),sql`"financial_movements"."reverses_id" is null and not exists(select 1 from financial_movements r where r.reverses_id="financial_movements"."id")`))).length)throw conflict("الشيك له أثر مالي قائم؛ يلزم عكسه ومراجعته قبل الإلغاء النهائي");
     }
     let settlement=null;
     if(result.ledgerEffect==="collect")settlement=await collectLinkedCheque(tx,cheque,receipt,event.bankAccountId!,event.eventDate,user.userId,event.requestKey,event.actualBookedCents!);

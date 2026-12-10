@@ -14,12 +14,16 @@ export const installmentChequeLinksTable = pgTable("installment_cheque_links", {
   chequeId: integer("cheque_id").primaryKey(),
   paymentInstallmentId: integer("payment_installment_id").notNull(),
   agreedContractAmount: numeric("agreed_contract_amount",{precision:14,scale:2}),
+  replacesChequeId: integer("replaces_cheque_id"),
   createdBy: integer("created_by").notNull(),
   createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
 }, t => [
   foreignKey({ name:"installment_cheque_links_cheque_id_fkey", columns:[t.chequeId], foreignColumns:[chequesTable.id] }).onDelete("restrict"),
   foreignKey({ name:"installment_cheque_links_payment_installment_id_fkey", columns:[t.paymentInstallmentId], foreignColumns:[contractPaymentInstallmentsTable.id] }).onDelete("restrict"),
   foreignKey({ name:"installment_cheque_links_created_by_fkey", columns:[t.createdBy], foreignColumns:[usersTable.id] }).onDelete("restrict"),
+  foreignKey({name:"installment_cheque_replaces_fk",columns:[t.replacesChequeId],foreignColumns:[chequesTable.id]}).onDelete("restrict"),
+  unique("installment_cheque_replaces_uq").on(t.replacesChequeId),
+  check("installment_cheque_replaces_ck",sql`${t.replacesChequeId} is null or ${t.replacesChequeId} <> ${t.chequeId}`),
   index("installment_cheque_links_installment_idx").on(t.paymentInstallmentId),
   check("installment_cheque_contract_amount_ck",sql`${t.agreedContractAmount} is null or ${t.agreedContractAmount} > 0`),
 ]);
@@ -83,9 +87,9 @@ export const chequeCollectionAttemptsTable = pgTable("cheque_collection_attempts
   unique("cheque_attempt_event_uq").on(t.chequeId,t.attemptNumber,t.eventType),
   unique("cheque_attempt_request_uq").on(t.chequeId,t.requestKey),
   check("cheque_attempt_number_ck", sql`${t.attemptNumber} > 0`),
-  check("cheque_attempt_event_ck", sql`${t.eventType} in ('requested', 'presented', 'cleared', 'bounced', 'returned', 'cancelled')`),
+  check("cheque_attempt_event_ck", sql`${t.eventType} in ('requested', 'presented', 'cleared', 'bounced', 'returned', 'cancelled', 'retired')`),
   check("cheque_attempt_reason_ck", sql`length(trim(${t.reason})) > 0`),
   check("cheque_attempt_request_key_ck", sql`length(trim(${t.requestKey})) > 0`),
   check("cheque_attempt_actual_booked_ck", sql`((${t.eventType} = 'cleared' AND ${t.actualBookedILS} IS NOT NULL AND ${t.actualBookedILS} > 0) OR (${t.eventType} <> 'cleared' AND ${t.actualBookedILS} IS NULL))`),
-  check("cheque_attempt_bank_ck", sql`${t.eventType} = 'requested' OR ${t.eventType} = 'cancelled' OR ${t.bankAccountId} IS NOT NULL`),
+  check("cheque_attempt_bank_ck", sql`${t.eventType} = 'requested' OR ${t.eventType} = 'cancelled' OR ${t.eventType} = 'retired' OR ${t.bankAccountId} IS NOT NULL`),
 ]);

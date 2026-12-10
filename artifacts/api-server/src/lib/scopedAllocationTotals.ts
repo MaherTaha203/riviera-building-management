@@ -1,5 +1,5 @@
 import {db,receiptAllocationsTable,receiptContractSettlementsTable,receiptVouchersTable,chequesTable,installmentChequeLinksTable,rentChargesTable} from "@workspace/db";
-import {eq,ne,and} from "drizzle-orm";
+import {eq,ne,and,sql} from "drizzle-orm";
 import {paymentAmountCents as cents} from "./paymentPlan";
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 const conflict=(message:string)=>Object.assign(new Error(message),{status:409,expose:true});
@@ -28,7 +28,7 @@ export async function scopedAllocationTotals(tx:Tx,charge:typeof rentChargesTabl
  return {settledMinor,settledCents,directMinor};
 }
 export async function reservedChequeMinor(tx:Tx,installmentId:number,currency:string){
- const rows=await tx.select({amount:chequesTable.amount,currency:chequesTable.currency,agreedContractAmount:installmentChequeLinksTable.agreedContractAmount}).from(installmentChequeLinksTable).innerJoin(chequesTable,eq(chequesTable.id,installmentChequeLinksTable.chequeId)).where(eq(installmentChequeLinksTable.paymentInstallmentId,installmentId));
+ const rows=await tx.select({amount:chequesTable.amount,currency:chequesTable.currency,agreedContractAmount:installmentChequeLinksTable.agreedContractAmount}).from(installmentChequeLinksTable).innerJoin(chequesTable,eq(chequesTable.id,installmentChequeLinksTable.chequeId)).where(and(eq(installmentChequeLinksTable.paymentInstallmentId,installmentId),sql`not ("cheques"."status"='cancelled' and exists(select 1 from cheque_collection_attempts e where e.cheque_id="cheques"."id" and e.event_type='retired'))`));
  return rows.reduce((n,c)=>n+BigInt(chequeContractMinor(c,currency)),0n);
 }
 export async function directPaidMinor(tx:Tx,installmentId:number,contract:{id:number;tenantId:number;currency:string}){
