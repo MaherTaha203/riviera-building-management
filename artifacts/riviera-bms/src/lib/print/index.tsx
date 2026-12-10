@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useGetSettings, getGetSettingsQueryKey } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { getGetSettingsQueryOptions, type Settings } from "@workspace/api-client-react";
 import { getUser, getToken } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
@@ -66,35 +67,54 @@ function usePrintRoot(): HTMLElement | null {
 
 export function PrintProvider({ children }: { children: ReactNode }) {
   const printRoot = usePrintRoot();
-  // Only fetch settings (for the print masthead) when authenticated — otherwise
-  // this provider, which is mounted above the router, fires an unauthenticated
-  // GET /settings (401) on the login page.
-  const { data: settings } = useGetSettings({
-    query: { queryKey: getGetSettingsQueryKey(), enabled: !!getToken() },
-  });
-  const [doc, setDoc] = useState<{ body: ReactNode; opts: PrintOptions } | null>(null);
+  const queryClient = useQueryClient();
+  const pending = useRef(false);
+  const [doc, setDoc] = useState<{ body: ReactNode; opts: PrintOptions; settings?: Settings } | null>(null);
 
-  // Clear the print document once the print dialog closes.
   useEffect(() => {
-    const after = () => setDoc(null);
+    const after = () => {
+      pending.current = false;
+      setDoc(null);
+    };
     window.addEventListener("afterprint", after);
-    return () => window.removeEventListener("afterprint", after);
+    return () => {
+      pending.current = false;
+      window.removeEventListener("afterprint", after);
+    };
   }, []);
 
-  const print = useCallback<PrintFn>((body, opts) => {
-    setDoc({ body, opts });
-    // Wait for the portal to render, then open the browser print dialog.
-    requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
-  }, []);
+  useEffect(() => {
+    if (!doc) return;
+    let printFrame = 0;
+    const renderFrame = requestAnimationFrame(() => {
+      printFrame = requestAnimationFrame(() => window.print());
+    });
+    return () => {
+      cancelAnimationFrame(renderFrame);
+      cancelAnimationFrame(printFrame);
+    };
+  }, [doc]);
 
-  const value = useMemo(() => print, [print]);
+  const print = useCallback<PrintFn>(async (body, opts) => {
+    const token = getToken();
+    if (!token || pending.current) return;
+    pending.current = true;
+    const query = getGetSettingsQueryOptions();
+    let settings = queryClient.getQueryData(query.queryKey) as Settings | undefined;
+    try {
+      settings = await queryClient.fetchQuery(query);
+    } catch {
+      // Use cached branding, or the built-in masthead if settings are unavailable.
+    }
+    if (pending.current && getToken() === token) setDoc({ body, opts, settings });
+  }, [queryClient]);
 
   return (
-    <PrintContext.Provider value={value}>
+    <PrintContext.Provider value={print}>
       {children}
       {doc && printRoot
         ? createPortal(
-            <PrintLayout title={doc.opts.title} refNumber={doc.opts.refNumber} settings={settings}>
+            <PrintLayout title={doc.opts.title} refNumber={doc.opts.refNumber} settings={doc.settings}>
               {doc.body}
             </PrintLayout>,
             printRoot,

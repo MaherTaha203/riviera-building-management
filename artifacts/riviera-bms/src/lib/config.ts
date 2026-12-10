@@ -26,6 +26,10 @@ export class ApiConfigError extends Error {
  * @throws {ApiConfigError} when the value is missing (production) or invalid.
  */
 export function resolveApiBaseUrl(): string {
+  // Vercel previews use the same-origin rewrite in vercel.json. The backend
+  // can keep its production origin allowlist when preview domains rotate.
+  if (import.meta.env.VITE_USE_PREVIEW_API_PROXY) return window.location.origin;
+
   const raw = (import.meta.env.VITE_API_URL ?? "").toString().trim();
 
   if (raw === "") {

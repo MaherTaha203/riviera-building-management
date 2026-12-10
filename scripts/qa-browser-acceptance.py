@@ -56,7 +56,8 @@ def expect_expired(page):
     expect(page).to_have_url(re.compile(r"/login\?session=expired$"), timeout=30000)
     expect(page.get_by_role("alert")).to_contain_text("انتهت صلاحية جلسة الدخول")
     assert page.evaluate("localStorage.getItem('riviera_token') === null && localStorage.getItem('riviera_user') === null")
-    expect(page.locator("main h1")).to_have_count(0)
+    expect(page.locator("[data-permission-role]")).to_have_count(0)
+    expect(page.get_by_role("main").get_by_role("button", name="تسجيل الدخول", exact=True)).to_be_visible()
 
 def exercise_expired_sessions(page):
     # Reproduce the production screenshot: a stored user and legacy token

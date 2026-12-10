@@ -72,6 +72,11 @@ def main():
                 "/api/settings/exchange-rates": {"usdToILS": 3.5, "jodToILS": 4.9},
                 "/api/dashboard/notices": [],
                 "/api/tenants": [],
+                "/api/receipt-vouchers": [],
+                "/api/payment-vouchers": [],
+                "/api/cheques": [],
+                "/api/bank-accounts": [],
+                "/api/healthz": {"status": "ok"},
             }
             if path not in payloads:
                 return self.send_json(404, {"error": "unregistered fixture route"})
@@ -123,13 +128,64 @@ def main():
             assert external_http.search("https://example.invalid/")
             assert external_http.search("http://127.0.0.1:41730/units")
             assert external_http.search("http://127.0.0.1:4173.example.invalid/")
+            login = browser.new_page(viewport={"width": 390, "height": 844})
+            login.route(external_http, lambda route: route.abort())
+            startup_requests = []
+            login.on("request", lambda request: startup_requests.append(request.url))
+            login.goto(BASE + "/login", wait_until="networkidle")
+            username = login.get_by_label("اسم المستخدم", exact=True)
+            password = login.get_by_label("كلمة المرور", exact=True)
+            expect(username).to_be_visible()
+            expect(password).to_be_visible()
+            assert not any(external_http.search(url) for url in startup_requests)
+            assert not any("/api/" in url or "/dashboard-" in url or "/AuthenticatedRoutes-" in url
+                           for url in startup_requests), startup_requests
+            js_bytes = login.evaluate("""performance.getEntriesByType('resource')
+                .filter(entry => new URL(entry.name).pathname.endsWith('.js'))
+                .reduce((total, entry) => total + entry.decodedBodySize, 0)""")
+            assert 0 < js_bytes < 500 * 1024, js_bytes
+            assert "maximum-scale" not in login.locator('meta[name="viewport"]').get_attribute("content")
+            login.get_by_role("button", name="تسجيل الدخول").click()
+            expect(username).to_be_focused()
+            expect(username).to_have_attribute("aria-invalid", "true")
+            expect(password).to_have_attribute("aria-invalid", "true")
+            login.close()
+            print(f"PASS: anonymous mobile startup, accessible login fields, {js_bytes} decoded JS bytes")
+
             context.route(external_http, lambda route: route.abort())
             page = context.new_page()
+            page.set_viewport_size({"width": 1100, "height": 900})
             errors = []
             page.on("pageerror", lambda error: (errors.append(str(error)), print("BROWSER ERROR:", error, flush=True)))
+            startup_api = []
+            page.on("request", lambda request: startup_api.append(urlsplit(request.url).path))
             page.goto(BASE + "/units", wait_until="domcontentloaded")
             button = page.locator("[data-print-export]")
             expect(button).to_be_enabled(timeout=30000)
+            assert "/api/settings" not in startup_api and "/api/settings/exchange-rates" not in startup_api
+            page.keyboard.press("Tab")
+            skip = page.get_by_role("link", name="تجاوز إلى المحتوى الرئيسي")
+            expect(skip).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.locator("#main-content")).to_be_focused()
+            expect(page.get_by_role("navigation", name="التنقل").get_by_role("link", name="الوحدات")).to_have_attribute("aria-current", "page")
+            search_requests = []
+            page.on("request", lambda request: search_requests.append(urlsplit(request.url).path))
+            search = page.get_by_role("searchbox", name="بحث شامل")
+            search.fill("0")
+            page.wait_for_load_state("networkidle")
+            assert "/api/tenants" not in search_requests
+            search.fill(MATCHED[0])
+            expect(page.get_by_role("search").get_by_role("button", name=f"وحدة {MATCHED[0]}")).to_be_visible()
+            search.press("Escape")
+            expect(page.get_by_role("search").get_by_role("button", name=f"وحدة {MATCHED[0]}")).to_have_count(0)
+            expect(search).to_be_focused()
+            assert "/api/settings/exchange-rates" not in search_requests
+            assert "/api/settings" not in search_requests
+            page.set_viewport_size({"width": 1280, "height": 900})
+            expect(page.get_by_text("USD", exact=True)).to_be_visible()
+            assert "/api/settings/exchange-rates" in search_requests
+            print("PASS: keyboard navigation, search on intent and responsive exchange-rate requests")
             page.get_by_placeholder("بحث برقم الوحدة أو الطابق...").fill("GROUP-A")
             expect(page.locator("main")).to_contain_text(MATCHED[0])
             expect(page.locator("main")).not_to_contain_text(EXCLUDED[0])
@@ -157,6 +213,8 @@ def main():
             button.click()
             page.get_by_role("menuitem", name="طباعة القائمة", exact=True).click()
             page.wait_for_function("window.__qaPrints === 1")
+            assert startup_api.count("/api/settings") == 1
+            expect(page.locator("#print-root .building-name")).to_have_text("RIVIERA-QA-FIXTURE", use_inner_text=False)
             expect(page.locator("#print-root .print-table tbody tr")).to_have_count(100)
             page.emulate_media(media="print")
             page.pdf(path=str(out / "units.pdf"), prefer_css_page_size=True, print_background=False)

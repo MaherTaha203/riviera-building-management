@@ -1,6 +1,16 @@
 {
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "riviera-building-management-riviera-[a-z0-9-]+\\.vercel\\.app"
+        }
+      ],
+      "destination": "https://riviera-api.onrender.com/api/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
