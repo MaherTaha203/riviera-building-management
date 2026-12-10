@@ -33,7 +33,7 @@ const BUDGETS = {
   entry: 100 * KB,   // index-*.js — the app shell (~66KB)
   vendor: 230 * KB,  // each vendor-*.js chunk (~181KB largest)
   route: 60 * KB,    // any single lazily-loaded page/component chunk (~15KB largest)
-  totalJs: 996 * KB, // REC-INT-08: split credit allocation panel; +6 KiB total only for explicit credit and carried-charge review. explicit cheque link, dated attempt history, actual bank amount and scoped direct receipt review/reversal and mixed currency equivalent; +15 KiB over CTR-BAL-01 total only, route/vendor/entry budgets unchanged
+  totalJs: 999 * KB, // REC-INT-08: split credit allocation/release panel; +9 KiB total only for explicit credit and carried-charge review. explicit cheque link, dated attempt history, actual bank amount and scoped direct receipt review/reversal and mixed currency equivalent; +15 KiB over CTR-BAL-01 total only, route/vendor/entry budgets unchanged
 };
 
 function categorize(name) {

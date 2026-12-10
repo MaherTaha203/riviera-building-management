@@ -222,3 +222,25 @@ async function releaseForeignCredit(tx:Tx,v:Voucher,c:Contract,input:Release,use
  await logAction(user,"UPDATE","foreign_credit_release",v.id,JSON.stringify({contractId:c.id,receiptVoucherId:v.id,applicationId:a.id,chargeId:charge.id,date:input.date,requestKey:input.requestKey,request}),tx);
  return {alreadyReleased:false,receiptVoucherId:v.id,availableCents:e.available+a.amountCents};
 }
+
+/** Reserve a proven historical receipt for explicit allocation BEFORE issuing
+ * charges. No ledger reclassification until an actual allocation is made. */
+export async function reserveScopedCredit(contractId:number,input:{receiptVoucherId:number;expectedAvailableCents:number;date:string;reason:string;requestKey:string},user:JwtPayload){
+ return db.transaction(async tx=>{
+  const [v]=await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id,input.receiptVoucherId)).for("update");
+  if(!v||v.tenantId==null)throw fail(404,"سند الرصيد غير موجود");
+  await lockTenantReceivables(tx,v.tenantId);
+  const [c]=await tx.select().from(contractsTable).where(eq(contractsTable.id,contractId)).for("update");
+  if(!c||c.tenantId!==v.tenantId||c.status!=="active")throw conflict("العقد غير مطابق");
+  const details=JSON.stringify({contractId,...input});
+  const events=await tx.select().from(auditLogTable).where(and(eq(auditLogTable.entityType,"receipt_credit_reservation"),eq(auditLogTable.entityId,v.id)));
+  for(const event of events){let d;try{d=JSON.parse(event.details??"");}catch{throw conflict("سجل الحجز غير قابل للتدقيق");}if(d.requestKey===input.requestKey){if(event.details!==details)throw conflict("معرف الطلب مستخدم لعملية مختلفة");return {alreadyReserved:true,receiptVoucherId:v.id};}}
+  const e=c.currency==="ILS"?await creditEvidence(tx,v,c):await foreignEvidence(tx,v,c);
+  if(e.s||e.applied!==0||e.available!==input.expectedAvailableCents||e.available<=0||input.date<v.date)throw conflict("الرصيد تغير أو له تخصيص أو حجز قائم");
+  await resolvePeriodForDate(tx,input.date);
+  if(v.contractId==null){await resolvePeriodForDate(tx,v.date);await tx.update(receiptVouchersTable).set({contractId:c.id}).where(eq(receiptVouchersTable.id,v.id));}
+  await tx.insert(receiptContractSettlementsTable).values({receiptVoucherId:v.id,contractId:c.id,contractCurrency:c.currency,effectiveDate:v.date,appliedReceiptAmount:"0",settledContractAmount:"0",bookedAppliedILS:"0",settlementILS:"0",unallocatedReceiptAmount:v.amount,unallocatedBookedILS:v.amountILS,createdBy:user.userId});
+  await logAction(user,"UPDATE","receipt_credit_reservation",v.id,details,tx);
+  return {alreadyReserved:false,receiptVoucherId:v.id};
+ });
+}

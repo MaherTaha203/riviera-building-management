@@ -1,4 +1,4 @@
-import {reviewScopedCredits,applyScopedCredit,releaseScopedCredit} from "../lib/scopedCreditService";
+import {reviewScopedCredits,applyScopedCredit,releaseScopedCredit,reserveScopedCredit} from "../lib/scopedCreditService";
 import {createScopedReceipt} from "../lib/scopedReceiptService";
 import {validDate} from "../lib/reportRead";
 import { Router } from "express";
@@ -8,6 +8,7 @@ import { getProspectiveReschedule, reviewProspectiveReschedule, reviewEconomicAm
 import type { PaymentPlanRow } from "../lib/paymentPlan";
 import { linkInstallmentCheque } from "../lib/installmentChequeLinkService";
 
+import {reviewLegacyClearedCheque} from "../lib/legacyChequeAdoption";
 const router = Router();
 
 function contractIdOf(value: unknown): number | null {
@@ -117,4 +118,19 @@ router.post("/contracts/:id/payment-plans/release-credit",authMiddleware,async(r
  const result=await releaseScopedCredit(id,{receiptVoucherId:b.receiptVoucherId,applicationId:b.applicationId,expectedActiveRevision:b.expectedActiveRevision,expectedAvailableCents:b.expectedAvailableCents,date:b.date,requestKey:b.requestKey.trim(),reason:b.reason.trim()},(req as typeof req&{user:JwtPayload}).user);
  res.status(result.alreadyReleased?200:201).json(result);
 });
+router.post("/contracts/:id/payment-plans/reserve-credit",authMiddleware,async(req,res):Promise<void>=>{
+ const id=contractIdOf(req.params.id),b=req.body;
+ if(id===null||!b||!Number.isSafeInteger(b.receiptVoucherId)||b.receiptVoucherId<=0||b.receiptVoucherId>2147483647||!Number.isSafeInteger(b.expectedAvailableCents)||b.expectedAvailableCents<=0||b.expectedAvailableCents>99_999_999_999_999||!validDate(b.date)||b.date>new Date().toISOString().slice(0,10)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000){res.status(400).json({error:"بيانات حجز الرصيد غير صالحة"});return;}
+ const result=await reserveScopedCredit(id,{receiptVoucherId:b.receiptVoucherId,expectedAvailableCents:b.expectedAvailableCents,date:b.date,requestKey:b.requestKey.trim(),reason:b.reason.trim()},(req as typeof req&{user:JwtPayload}).user);
+ res.status(result.alreadyReserved?200:201).json(result);
+});
+for(const apply of [false,true]){
+ router.post("/contracts/:id/payment-plans/adopt-cleared/"+(apply?"apply":"preview"),authMiddleware,async(req,res):Promise<void>=>{
+  const id=contractIdOf(req.params.id),b=req.body;
+  const positive=(v:unknown,max:number)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0&&v<=max;
+  if(id===null||!b||!positive(b.chequeId,2147483647)||!positive(b.receiptVoucherId,2147483647)||!positive(b.installmentId,2147483647)||!positive(b.expectedActiveRevision,2147483647)||!positive(b.bankAccountId,2147483647)||!positive(b.actualBookedCents,99_999_999_999_999)||!validDate(b.collectionDate)||b.collectionDate>new Date().toISOString().slice(0,10)||(b.agreedContractCents!=null&&!positive(b.agreedContractCents,99_999_999_999_999))||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000||(apply&&(typeof b.reviewToken!=="string"||!(/^[a-f0-9]{64}$/.test(b.reviewToken))))){res.status(400).json({error:"بيانات المصالحة التاريخية غير صالحة"});return;}
+  const result=await reviewLegacyClearedCheque(id,{chequeId:b.chequeId,receiptVoucherId:b.receiptVoucherId,installmentId:b.installmentId,expectedActiveRevision:b.expectedActiveRevision,bankAccountId:b.bankAccountId,actualBookedCents:b.actualBookedCents,collectionDate:b.collectionDate,agreedContractCents:b.agreedContractCents??null,reason:b.reason.trim(),reviewToken:apply?b.reviewToken:undefined},(req as typeof req&{user:JwtPayload}).user,apply);
+  res.json(result);
+ });
+}
 export default router;
