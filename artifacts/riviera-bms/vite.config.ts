@@ -10,6 +10,9 @@ const basePath = process.env.BASE_PATH ?? "/";
 
 export default defineConfig({
   base: basePath,
+  define: {
+    "import.meta.env.VITE_USE_PREVIEW_API_PROXY": JSON.stringify(process.env.VERCEL_ENV === "preview"),
+  },
   plugins: [
     react(),
     tailwindcss(),
