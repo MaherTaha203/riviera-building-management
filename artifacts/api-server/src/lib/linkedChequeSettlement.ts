@@ -74,6 +74,11 @@ export async function reverseLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   const net=(id:number|null)=>active.filter(m=>m.accountId===id).reduce((n,m)=>n+(m.direction==="credit"?1:-1)*cents(m.amountILS),0);
   const fx=cents(s.bookedAppliedILS)-cents(s.settlementILS);
   const fxId=fx===0?null:await requireSystemAccountId(tx,fx>0?SYSTEM_ACCOUNTS.FX_GAIN:SYSTEM_ACCOUNTS.FX_LOSS);
+  if(legacy){
+   const originals=active.filter(m=>!legacyFx.some(x=>x.id===m.id));
+   const originalAmount=cents(s.bookedAppliedILS),delta=Math.abs(fx);
+   if(fx===0||originals.length!==2||originals[0].entryId==null||originals[0].entryId!==originals[1].entryId||!originals.some(m=>m.accountId===bank&&m.direction==="credit"&&cents(m.amountILS)===originalAmount)||!originals.some(m=>m.accountId===ar&&m.direction==="debit"&&cents(m.amountILS)===originalAmount)||!legacyFx.some(m=>m.accountId===ar&&m.direction===(fx>0?"credit":"debit")&&cents(m.amountILS)===delta)||!legacyFx.some(m=>m.accountId===fxId&&m.direction===(fx>0?"debit":"credit")&&cents(m.amountILS)===delta))throw conflict("قيد المصالحة التاريخية غير مطابق");
+  }
   if(bank==null||active.length!==(fx===0?2:legacy?4:3)||net(bank)!==cents(s.bookedAppliedILS)||net(ar)!==-cents(s.settlementILS)||fx!==0&&net(fxId)!==-fx||active.some(m=>m.relatedPartyType!=="tenant"||m.relatedPartyId!==cheque.tenantId))throw conflict("قيود التحصيل لا تطابق التسوية الأصلية؛ يلزم تدقيق");
   for(const m of active)await reverseMovement(tx,m.id,{createdBy:actor,reason:"actual cheque return",actualReturnDate:date});
   await tx.delete(receiptAllocationsTable).where(eq(receiptAllocationsTable.id,rows[0].id));

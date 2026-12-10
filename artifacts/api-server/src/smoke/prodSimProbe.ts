@@ -687,6 +687,49 @@ async function main(): Promise<void> {
   if(!frAgain.ok)throw Error("REC foreign reapply "+frAgain.status+" "+await frAgain.text());
   check((await read("/rent-charges?contractId="+foreignContract.id)).every((r:{allocatedILS:number})=>r.allocatedILS===216)&&Number((await read("/cash-fund")).balanceILS)===foreignCash,"REC-INT-04 reapply foreign credit exactly");
 
+  // Historical cleared cheque: use real legacy API collection, then adopt it
+  // with explicit original bank evidence, without replaying actual collection.
+  const [legacyTenant]=await db.insert(tenantsTable).values({name:"REC LEGACY CHEQUE QA",phone:"0"}).returning();
+  const [legacyUnit]=await db.insert(unitsTable).values({unitNumber:"REC-LEG-"+Date.now(),floor:"1",area:"50",status:"occupied"}).returning();
+  const [legacyContract]=await db.insert(contractsTable).values({contractNumber:"REC-LEG-"+Date.now(),tenantId:legacyTenant.id,unitId:legacyUnit.id,startDate:fxDay,endDate:fxEnd.toISOString().slice(0,10),rentAmount:"200",rentAmountILS:"720",currency:"USD",exchangeRate:"3.6",rentBasis:"annual",paymentFrequency:"monthly",status:"active"}).returning();
+  const legacyPath="/contracts/"+legacyContract.id+"/payment-plans";
+  const la=await req("POST",legacyPath+"/replace",{expectedRevision:0,rows:[{dueDate:fxDay,amount:"100"},{dueDate:fx.today,amount:"100"}]});
+  if(!la.ok)throw Error("REC legacy approval "+la.status+" "+await la.text());
+  const legacyRows=(await read(legacyPath)).activeInstallments;
+  const legacyReceiptResponse=await req("POST","/receipt-vouchers",{date:fx.today,payerName:"QA legacy cheque",tenantId:legacyTenant.id,amount:100,currency:"USD",exchangeRate:3.7,amountILS:370,paymentMethod:"cheque",chequeNumber:"REC-LEGACY-QA",bankName:"QA",bankAccountId:fxBank.id,chequeDate:fxDay,dueDate:fx.today});
+  if(!legacyReceiptResponse.ok)throw Error("REC legacy receipt "+legacyReceiptResponse.status+" "+await legacyReceiptResponse.text());
+  const legacyVoucher=(await legacyReceiptResponse.json() as {id:number}).id;
+  const [legacyCheque]=await db.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId,legacyVoucher));
+  const legacyClear=await req("PATCH","/cheques/"+legacyCheque.id,{status:"cleared",bankAccountId:fxBank.id});
+  if(!legacyClear.ok)throw Error("REC legacy clear "+legacyClear.status+" "+await legacyClear.text());
+  const historicalBank=await fxBankBalance(),historicalLedger=await ledgerCount();
+  const historicalCash=await req("POST","/receipt-vouchers",{date:fxDay,payerName:"QA historical cash",tenantId:legacyTenant.id,amount:100,currency:"USD",exchangeRate:3.7,amountILS:370,paymentMethod:"cash"});
+  if(!historicalCash.ok)throw Error("REC historical cash "+historicalCash.status+" "+await historicalCash.text());
+  const historicalCashId=(await historicalCash.json() as {id:number}).id;
+  const reserveBody={receiptVoucherId:historicalCashId,expectedAvailableCents:10000,date:fx.today,requestKey:"reserve-history-qa",reason:"QA reserve before issuance"};
+  const reserved=await req("POST",legacyPath+"/reserve-credit",reserveBody);
+  if(!reserved.ok)throw Error("REC historical reserve "+reserved.status+" "+await reserved.text());
+  check((await req("POST",legacyPath+"/reserve-credit",reserveBody)).status===200,"REC-INT-05 historical credit reservation idempotent");
+  const adoptionBody={chequeId:legacyCheque.id,receiptVoucherId:legacyVoucher,installmentId:legacyRows[1].id,expectedActiveRevision:1,bankAccountId:fxBank.id,actualBookedCents:37000,collectionDate:fx.today,reason:"QA verified original collection"};
+  check((await req("POST",legacyPath+"/adopt-cleared/preview",{...adoptionBody,actualBookedCents:37100})).status===409,"REC-INT-03 wrong historical bank amount refused");
+  const adoptionPreview=await req("POST",legacyPath+"/adopt-cleared/preview",adoptionBody);
+  if(!adoptionPreview.ok)throw Error("REC legacy preview "+adoptionPreview.status+" "+await adoptionPreview.text());
+  const adoption=(await adoptionPreview.json() as {reviewToken:string;willIssueCharge:boolean;fxCents:number;moneyLocationDeltaCents:number});
+  check(adoption.willIssueCharge&&adoption.fxCents===1000&&adoption.moneyLocationDeltaCents===0&&await fxBankBalance()===historicalBank,"REC-INT-03 reviewed historical adoption previews exact charge/FX with no cash effect");
+  const appliedLegacy=await req("POST",legacyPath+"/adopt-cleared/apply",{...adoptionBody,reviewToken:adoption.reviewToken});
+  if(!appliedLegacy.ok)throw Error("REC legacy apply "+appliedLegacy.status+" "+await appliedLegacy.text());
+  check((await req("POST",legacyPath+"/adopt-cleared/apply",{...adoptionBody,reviewToken:adoption.reviewToken})).status===200&&await fxBankBalance()===historicalBank,"REC-INT-03 historical cleared cheque adoption idempotent without replaying bank");
+  const historicalIssued=await req("POST","/rent-charges/generate",{contractId:legacyContract.id,upToDate:fx.today});
+  if(!historicalIssued.ok)throw Error("REC historical issue "+historicalIssued.status+" "+await historicalIssued.text());
+  check((await read(legacyPath+"/credit-review")).candidates.some((r:{receiptVoucherId:number;availableCents:number})=>r.receiptVoucherId===historicalCashId&&r.availableCents===10000),"REC-INT-05 historical reservation prevents generic FIFO from consuming old cash");
+  const histApply=await req("POST",legacyPath+"/apply-credit",{receiptVoucherId:historicalCashId,installmentId:legacyRows[0].id,expectedActiveRevision:1,expectedAvailableCents:10000,amountCents:10000,date:fx.today,requestKey:"hist-cash-apply",reason:"QA approved historical allocation"});
+  if(!histApply.ok)throw Error("REC historical cash application "+histApply.status+" "+await histApply.text());
+  check((await read("/account-statements?tenantId="+legacyTenant.id)).closingBalance===0&&await fxBankBalance()===historicalBank,"REC-INT-07 historical cash and cheque settle contract without duplicate collection");
+  await doEvent(legacyCheque,{...event(1,"returned"),eventDate:fx.today});
+  check(await fxBankBalance()===historicalBank-370&&(await read("/account-statements?tenantId="+legacyTenant.id)).closingBalance===360,"REC-INT-06 adopted legacy cheque return reverses original and FX exactly");
+  await doEvent(legacyCheque,{...event(2,"requested",null),eventDate:fx.today});await doEvent(legacyCheque,{...event(2,"presented"),eventDate:fx.today});await doEvent(legacyCheque,{...event(2,"cleared",fxBank.id,37500),eventDate:fx.today});
+  check(await fxBankBalance()===historicalBank+5&&(await read("/account-statements?tenantId="+legacyTenant.id)).closingBalance===0,"REC-INT-06 adopted historical cheque recollection preserves history and settles once");
+
   // REC-INT-02: carry a financially protected issued charge into a new
   // prospective revision without reassigning its original cheque identity.
   const [carryTenant]=await db.insert(tenantsTable).values({name:"REC CARRY QA",phone:"0"}).returning();
