@@ -144,6 +144,11 @@ jobs:
       - name: Schema version guard (journal vs applied migrations)
         run: pnpm --filter @workspace/scripts run check:schema
 
+      - name: Verify migration schema snapshot has no drift
+        run: |
+          pnpm --filter @workspace/db run generate --name rec_int_storage_verify
+          test -z "$(git status --porcelain -- lib/db/migrations)"
+
       - name: REC-INT-01 reconciliation storage constraints (isolated)
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/test-reconciliation-storage.sql
 
