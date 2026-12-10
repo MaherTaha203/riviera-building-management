@@ -134,6 +134,13 @@
       "when": 1796889600000,
       "tag": "0018_reconciliation_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796898600000,
+      "tag": "0019_cheque_collection_attempts",
+      "breakpoints": true
     }
   ]
 }

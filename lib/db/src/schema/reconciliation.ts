@@ -1,10 +1,11 @@
-import { pgTable, integer, text, numeric, date, timestamp, index, check, foreignKey } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, numeric, date, timestamp, index, check, foreignKey, unique } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { chequesTable } from "./cheques";
 import { contractPaymentInstallmentsTable } from "./contractPaymentPlans";
 import { contractsTable } from "./contracts";
 import { receiptVouchersTable } from "./receiptVouchers";
 import { usersTable } from "./users";
+import { bankAccountsTable } from "./bankAccounts";
 
 // Explicit association, independent of cheque collection. One cheque cannot
 // belong to two installments; multiple actual cheques may pay one installment.
@@ -53,4 +54,34 @@ export const receiptContractSettlementsTable = pgTable("receipt_contract_settlem
     ${t.bookedAppliedILS} + ${t.unallocatedBookedILS} > 0 AND
     ((${t.settledContractAmount} = 0 AND ${t.settlementILS} = 0 AND ${t.appliedReceiptAmount} = 0 AND ${t.bookedAppliedILS} = 0)
      OR (${t.settledContractAmount} > 0 AND ${t.settlementILS} > 0 AND ${t.appliedReceiptAmount} > 0))`),
+]);
+
+// REC-INT: append-only retry events. The first recorded retry is attempt 1;
+// earlier legacy attempts are not invented. A request is a schedule, never
+// evidence of a deposit or receipt. Actual presentation/result dates are
+// independent of the physical cheque's original due date. Writers must use
+// the same locked transaction as cheque settlement, with audited reversals.
+export const chequeCollectionAttemptsTable = pgTable("cheque_collection_attempts", {
+  id: serial("id").primaryKey(),
+  chequeId: integer("cheque_id").notNull(),
+  attemptNumber: integer("attempt_number").notNull(),
+  eventType: text("event_type").notNull(),
+  eventDate: date("event_date", {mode:"string"}).notNull(),
+  originalDueDate: date("original_due_date", {mode:"string"}).notNull(),
+  requestKey: text("request_key").notNull(),
+  reason: text("reason").notNull(),
+  bankAccountId: integer("bank_account_id"),
+  createdBy: integer("created_by").notNull(),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+}, t => [
+  foreignKey({name:"cheque_attempt_cheque_id_fk",columns:[t.chequeId],foreignColumns:[chequesTable.id]}).onDelete("restrict"),
+  foreignKey({name:"cheque_attempt_bank_account_id_fk",columns:[t.bankAccountId],foreignColumns:[bankAccountsTable.id]}).onDelete("restrict"),
+  foreignKey({name:"cheque_attempt_created_by_fk",columns:[t.createdBy],foreignColumns:[usersTable.id]}).onDelete("restrict"),
+  unique("cheque_attempt_event_uq").on(t.chequeId,t.attemptNumber,t.eventType),
+  unique("cheque_attempt_request_uq").on(t.chequeId,t.requestKey),
+  check("cheque_attempt_number_ck", sql`${t.attemptNumber} > 0`),
+  check("cheque_attempt_event_ck", sql`${t.eventType} in ('requested', 'presented', 'cleared', 'bounced', 'returned', 'cancelled')`),
+  check("cheque_attempt_reason_ck", sql`length(trim(${t.reason})) > 0`),
+  check("cheque_attempt_request_key_ck", sql`length(trim(${t.requestKey})) > 0`),
+  check("cheque_attempt_bank_ck", sql`${t.eventType} = 'requested' OR ${t.eventType} = 'cancelled' OR ${t.bankAccountId} IS NOT NULL`),
 ]);
