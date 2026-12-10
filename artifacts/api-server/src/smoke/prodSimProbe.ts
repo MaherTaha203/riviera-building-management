@@ -527,6 +527,18 @@ async function main(): Promise<void> {
   const directCurrent=(await read("/contracts")).find((c:{id:number})=>c.id===directContract.id).contractualBalance;
   check(directCurrent.remainingContractILS===0&&directCurrent.creditILS===0,"REC-INT-07 no false FX credit on mixed receipts");
   check((await req("POST","/rent-charges/"+directCharge.id+"/adjustments",{requestKey:"rec-direct-adjust-001",effectiveDate:fx.today,reason:"QA refuse",deltaCents:-100,expectedAmountCents:36000,expectedAllocatedCents:36000})).status===409,"REC-INT-05 protected settlement cannot be released through generic adjustment");
+  const reverseBody={date:fx.today,requestKey:"direct-void-qa-001",reason:"QA documented cancellation",expectedBookedCents:9500,expectedSettlementCents:9000};
+  const reversePath="/receipt-vouchers/"+directReceipt+"/reverse-scoped";
+  const reverseRace=await Promise.all([req("POST",reversePath,reverseBody),req("POST",reversePath,reverseBody)]);
+  if(reverseRace.some(r=>!r.ok))throw Error("REC direct reverse "+(await Promise.all(reverseRace.map(r=>r.text()))).join(" | "));
+  check(reverseRace.map(r=>r.status).sort().join(",")==="200,201","REC-INT-06 direct receipt reversal exactly once");
+  check(Number((await read("/cash-fund")).balanceILS)===cashStart&&(await read("/account-statements?tenantId="+directTenant.id)).closingBalance===90&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===270,"REC-INT-06 reversal reopens only original allocated amount");
+  check((await req("POST",reversePath,{...reverseBody,reason:"different"})).status===409,"REC-INT-06 refuses different reversal for same receipt");
+  check((await read("/receipt-vouchers")).find((v:{id:number})=>v.id===directReceipt).voided===true,"REC-INT-06 original receipt retained and marked voided");
+  const corrected=await req("POST",directPath,{...directBody,requestKey:"rec-direct-cash-replacement",bookedCents:9250});
+  if(!corrected.ok)throw Error("REC direct replacement "+corrected.status+" "+await corrected.text());
+  check(Number((await read("/cash-fund")).balanceILS)===cashStart+92.5&&(await read("/account-statements?tenantId="+directTenant.id)).closingBalance===0,"REC-INT-06 corrected receipt settles without erasing original");
+  check((await read("/ledger/reconcile")).ok===true,"REC-INT-06 current cash and bank reconciliation after correction");
   const repeatDirect=await req("POST","/rent-charges/generate",{contractId:directContract.id,upToDate:fx.today});
   check(repeatDirect.ok&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===360,"REC-INT-05 generic FIFO cannot consume direct FX");
 
