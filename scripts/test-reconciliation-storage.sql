@@ -60,10 +60,38 @@ BEGIN
       RAISE EXCEPTION 'linked receipt deletion accepted';
     EXCEPTION WHEN foreign_key_violation OR SQLSTATE '23001' THEN NULL;
     END;
+    -- Retry history: same original cheque, different attempts and dates.
+    INSERT INTO cheque_collection_attempts(cheque_id,attempt_number,event_type,event_date,original_due_date,request_key,reason,created_by)
+      VALUES(f,1,'requested','2026-06-18','2026-06-01','retry-1','synthetic request',f),
+            (f,1,'cancelled','2026-06-17','2026-06-01','cancel-1','synthetic cancellation',f),
+            (f,2,'requested','2026-06-25','2026-06-01','retry-2','synthetic retry',f);
+    IF (SELECT count(*) FROM cheque_collection_attempts WHERE cheque_id=f) <> 3
+       OR (SELECT due_date FROM cheques WHERE id=f) <> DATE '2026-06-01'
+       OR (SELECT payment_installment_id FROM installment_cheque_links WHERE cheque_id=f) <> f THEN
+      RAISE EXCEPTION 'retry history or original identity lost';
+    END IF;
+    BEGIN
+      INSERT INTO cheque_collection_attempts(cheque_id,attempt_number,event_type,event_date,original_due_date,request_key,reason,created_by)
+        VALUES(f,2,'requested','2026-06-26','2026-06-01','retry-2-new','duplicate event',f);
+      RAISE EXCEPTION 'duplicate attempt event accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+      INSERT INTO cheque_collection_attempts(cheque_id,attempt_number,event_type,event_date,original_due_date,request_key,reason,created_by)
+        VALUES(f,3,'requested','2026-06-27','2026-06-01','retry-2','duplicate request',f);
+      RAISE EXCEPTION 'duplicate request key accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+      INSERT INTO cheque_collection_attempts(cheque_id,attempt_number,event_type,event_date,original_due_date,request_key,reason,created_by)
+        VALUES(f,2,'cleared','2026-06-25','2026-06-01','invalid-clear','missing bank',f);
+      RAISE EXCEPTION 'collection without bank accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
     RAISE EXCEPTION USING ERRCODE='ZQ001', MESSAGE='rollback successful fixture';
   EXCEPTION WHEN SQLSTATE 'ZQ001' THEN NULL;
   END;
-  IF EXISTS (SELECT 1 FROM users WHERE id=f) OR EXISTS (SELECT 1 FROM receipt_contract_settlements WHERE receipt_voucher_id=f) OR EXISTS (SELECT 1 FROM installment_cheque_links WHERE cheque_id=f) THEN
+  IF EXISTS (SELECT 1 FROM users WHERE id=f) OR EXISTS (SELECT 1 FROM receipt_contract_settlements WHERE receipt_voucher_id=f) OR EXISTS (SELECT 1 FROM installment_cheque_links WHERE cheque_id=f) OR EXISTS (SELECT 1 FROM cheque_collection_attempts WHERE cheque_id=f) THEN
     RAISE EXCEPTION 'fixture cleanup failed';
   END IF;
   RAISE NOTICE 'REC-INT-01 storage constraint tests passed';
