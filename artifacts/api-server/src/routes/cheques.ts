@@ -49,11 +49,13 @@ router.get("/cheques", authMiddleware, async (req, res): Promise<void> => {
   const payments = await db.select({ id: paymentVouchersTable.id, voucherNumber: paymentVouchersTable.voucherNumber }).from(paymentVouchersTable);
   const receiptNumberOf = Object.fromEntries(receipts.map(r => [r.id, r.voucherNumber]));
   const paymentNumberOf = Object.fromEntries(payments.map(p => [p.id, p.voucherNumber]));
-  res.json(cheques.map(c => shapeCheque(
+  const links=await db.select().from(installmentChequeLinksTable);
+  const installmentOf=new Map(links.map(l=>[l.chequeId,l.paymentInstallmentId]));
+  res.json(cheques.map(c => ({...shapeCheque(
     c,
     c.tenantId ? tenantMap[c.tenantId] ?? null : null,
     c.receiptVoucherId ? receiptNumberOf[c.receiptVoucherId] ?? null : c.paymentVoucherId ? paymentNumberOf[c.paymentVoucherId] ?? null : null,
-  )));
+  ),paymentInstallmentId:installmentOf.get(c.id)??null})));
 });
 
 /**
