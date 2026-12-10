@@ -589,6 +589,44 @@ async function main(): Promise<void> {
   await doEvent(replacementC,{...event(1,"presented"),eventDate:fx.today});
   await doEvent(replacementC,{...event(1,"cleared",fxBank.id,36500),eventDate:fx.today});
   check(await fxBankBalance()===mixedBankStart+365&&(await read("/account-statements?tenantId="+mixedTenant.id)).closingBalance===0,"REC-INT-06 replacement settles original installment exactly once");
+  // REC-INT-05: verified true ILS credit, explicitly applied to two issued
+  // protected installments without posting a new receipt or money movement.
+  const [creditTenant]=await db.insert(tenantsTable).values({name:"REC CREDIT QA",phone:"0"}).returning();
+  const [creditUnit]=await db.insert(unitsTable).values({unitNumber:"REC-CREDIT-"+Date.now(),floor:"1",area:"50",status:"occupied"}).returning();
+  const [creditContract]=await db.insert(contractsTable).values({contractNumber:"REC-CREDIT-"+Date.now(),tenantId:creditTenant.id,unitId:creditUnit.id,startDate:fxDay,endDate:fxEnd.toISOString().slice(0,10),rentAmount:"200",rentAmountILS:"200",currency:"ILS",exchangeRate:"1",rentBasis:"annual",paymentFrequency:"monthly",status:"active"}).returning();
+  const creditPath="/contracts/"+creditContract.id+"/payment-plans";
+  const creditApproval=await req("POST",creditPath+"/replace",{expectedRevision:0,rows:[{dueDate:fxDay,amount:"100"},{dueDate:fx.today,amount:"100"}]});
+  if(!creditApproval.ok)throw Error("REC credit approval "+creditApproval.status+" "+await creditApproval.text());
+  const creditRows=(await read(creditPath)).activeInstallments as Array<{id:number;dueDate:string}>;
+  for(const row of creditRows){
+    const label="REC-CREDIT-"+row.id;
+    const [v]=await db.insert(receiptVouchersTable).values({voucherNumber:label,date:fxDay,payerName:"QA",tenantId:creditTenant.id,amount:"40",amountILS:"40",currency:"ILS",exchangeRate:"1",paymentMethod:"cheque",chequeNumber:label,bankName:"QA",chequeDate:fxDay,dueDate:row.dueDate}).returning();
+    const [c]=await db.insert(chequesTable).values({chequeNumber:label,type:"incoming",tenantId:creditTenant.id,amount:"40",amountILS:"40",currency:"ILS",exchangeRate:"1",bankName:"QA",drawerName:"QA",chequeDate:fxDay,dueDate:row.dueDate,status:"pending",receiptVoucherId:v.id}).returning();
+    const linked=await req("POST",creditPath+"/link-cheque",{chequeId:c.id,receiptVoucherId:v.id,installmentId:row.id,expectedActiveRevision:1,reason:"QA credit reservation"});
+    if(!linked.ok)throw Error("REC credit link "+linked.status+" "+await linked.text());
+  }
+  const creditGen=await req("POST","/rent-charges/generate",{contractId:creditContract.id,upToDate:fx.today});
+  if(!creditGen.ok)throw Error("REC credit generation "+creditGen.status+" "+await creditGen.text());
+  const cr=await req("POST","/receipt-vouchers",{date:fx.today,payerName:"QA credit",tenantId:creditTenant.id,contractId:creditContract.id,amount:120,currency:"ILS",exchangeRate:1,amountILS:120,paymentMethod:"cash"});
+  if(!cr.ok)throw Error("REC credit source "+cr.status+" "+await cr.text());
+  const creditVoucher=(await cr.json() as {id:number}).id;
+  const creditCash=Number((await read("/cash-fund")).balanceILS),creditLedger=await ledgerCount();
+  const creditReview=await read(creditPath+"/credit-review");
+  check(creditReview.candidates.some((c:{receiptVoucherId:number;availableCents:number;eligible:boolean})=>c.receiptVoucherId===creditVoucher&&c.eligible&&c.availableCents===12000),"REC-INT-05 verified true credit preview");
+  const creditBody={receiptVoucherId:creditVoucher,installmentId:creditRows[0].id,expectedActiveRevision:1,expectedAvailableCents:12000,amountCents:6000,date:fx.today,requestKey:"credit-apply-one",reason:"QA reviewed credit"};
+  check((await req("POST",creditPath+"/apply-credit",{...creditBody,amountCents:6100})).status===409,"REC-INT-05 credit respects reserved cheque amount");
+  const crRace=await Promise.all([req("POST",creditPath+"/apply-credit",creditBody),req("POST",creditPath+"/apply-credit",creditBody)]);
+  if(crRace.some(r=>!r.ok))throw Error("REC credit apply "+(await Promise.all(crRace.map(r=>r.text()))).join(" | "));
+  check(crRace.map(r=>r.status).sort().join(",")==="200,201","REC-INT-05 credit application is idempotent");
+  const afterCredit=await read(creditPath+"/credit-review");
+  check(afterCredit.candidates.some((c:{receiptVoucherId:number;availableCents:number})=>c.receiptVoucherId===creditVoucher&&c.availableCents===6000),"REC-INT-05 genuine unused credit retained");
+  const secondCredit=await req("POST",creditPath+"/apply-credit",{...creditBody,installmentId:creditRows[1].id,expectedAvailableCents:6000,requestKey:"credit-apply-two"});
+  if(!secondCredit.ok)throw Error("REC second credit "+secondCredit.status+" "+await secondCredit.text());
+  const creditCharges=await read("/rent-charges?contractId="+creditContract.id);
+  check(creditCharges.length===2&&creditCharges.every((c:{allocatedILS:number})=>c.allocatedILS===60),"REC-INT-05 one existing receipt applies to two installments");
+  check(await ledgerCount()===creditLedger&&Number((await read("/cash-fund")).balanceILS)===creditCash&&(await read("/account-statements?tenantId="+creditTenant.id)).closingBalance===80,"REC-INT-07 true credit application changes no money location or receivable ledger");
+  check((await req("PATCH","/receipt-vouchers/"+creditVoucher,{notes:"blocked"})).status===409,"REC-INT-05 allocated credit source protected");
+
   // CTR-06: paid-charge discount and addition, no fabricated cash effect.
   const target=firstRows.slice().sort((a,b)=>a.id-b.id)[0];
   const pay=await req("POST","/receipt-vouchers",{date:fx.today,payerName:"CTR06 QA",tenantId:planTenant.id,contractId:planContract.id,amount:target.amountILS,amountILS:target.amountILS,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
