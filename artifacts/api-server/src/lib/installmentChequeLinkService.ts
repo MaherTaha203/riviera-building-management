@@ -1,3 +1,4 @@
+import {canonicalInstallmentId} from "./paymentPlanLinks";
 import { db, contractsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, chequesTable, receiptVouchersTable, installmentChequeLinksTable, receiptAllocationsTable, financialMovementsTable,chequeCollectionAttemptsTable } from "@workspace/db";
 import { and, eq, or } from "drizzle-orm";
 import { lockTenantReceivables } from "./receivables";
@@ -29,6 +30,7 @@ export async function linkInstallmentCheque(contractId:number,request:Request,us
     if(!plan||plan.revision!==request.expectedActiveRevision)throw conflict("تغير إصدار الجدول المعتمد؛ أعد التحميل");
     const [installment]=await tx.select().from(contractPaymentInstallmentsTable).where(and(eq(contractPaymentInstallmentsTable.id,request.installmentId),eq(contractPaymentInstallmentsTable.planId,plan.id)));
     if(!installment)throw conflict("الدفعة لا تنتمي إلى الجدول المعتمد");
+    const stableId=await canonicalInstallmentId(tx,contractId,installment);
     const amount=paymentAmountCents(cheque.amount);
     if(receipt.currency!==cheque.currency||!["ILS","USD","JOD"].includes(cheque.currency)||!["ILS","USD","JOD"].includes(plan.currency))throw conflict("عملة الشيك أو السند غير مطابقة");
     const agreed=request.agreedContractCents??null;
@@ -37,8 +39,8 @@ export async function linkInstallmentCheque(contractId:number,request:Request,us
     const nominal=chequeContractMinor({amount:cheque.amount,currency:cheque.currency,agreedContractAmount},plan.currency);
     const [existing]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,cheque.id));
     if(existing){
-      if(existing.replacesChequeId!==(request.replacesChequeId??null)||existing.paymentInstallmentId!==installment.id||receipt.contractId!==contractId||chequeContractMinor({...cheque,agreedContractAmount:existing.agreedContractAmount},plan.currency)!==nominal)throw conflict("الشيك مرتبط مسبقاً بدفعة أخرى أو يحتاج مراجعة");
-      return {created:false,chequeId:cheque.id,receiptVoucherId:receipt.id,contractId,installmentId:installment.id};
+      if(existing.replacesChequeId!==(request.replacesChequeId??null)||existing.paymentInstallmentId!==stableId||receipt.contractId!==contractId||chequeContractMinor({...cheque,agreedContractAmount:existing.agreedContractAmount},plan.currency)!==nominal)throw conflict("الشيك مرتبط مسبقاً بدفعة أخرى أو يحتاج مراجعة");
+      return {created:false,chequeId:cheque.id,receiptVoucherId:receipt.id,contractId,installmentId:stableId,activeInstallmentId:installment.id};
     }
     if(!["pending","bounced"].includes(cheque.status))throw conflict("الشيك المحصل أو الملغى يحتاج مراجعة محاسبية");
 
@@ -51,13 +53,13 @@ export async function linkInstallmentCheque(contractId:number,request:Request,us
       const [prior]=await tx.select({id:chequesTable.id,status:chequesTable.status,tenantId:chequesTable.tenantId,installmentId:installmentChequeLinksTable.paymentInstallmentId}).from(installmentChequeLinksTable).innerJoin(chequesTable,eq(chequesTable.id,installmentChequeLinksTable.chequeId)).where(eq(chequesTable.id,replacesChequeId));
       const [retired]=await tx.select({id:chequeCollectionAttemptsTable.id}).from(chequeCollectionAttemptsTable).where(and(eq(chequeCollectionAttemptsTable.chequeId,replacesChequeId),eq(chequeCollectionAttemptsTable.eventType,"retired")));
       const [used]=await tx.select({id:installmentChequeLinksTable.chequeId}).from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.replacesChequeId,replacesChequeId));
-      if(replacesChequeId===cheque.id||!prior||prior.status!=="cancelled"||prior.tenantId!==contract.tenantId||prior.installmentId!==installment.id||!retired||used)throw conflict("الشيك المستبدل ليس ملغى نهائياً أو لا ينتمي للدفعة نفسها أو سبق استبداله");
+      if(replacesChequeId===cheque.id||!prior||prior.status!=="cancelled"||prior.tenantId!==contract.tenantId||prior.installmentId!==stableId||!retired||used)throw conflict("الشيك المستبدل ليس ملغى نهائياً أو لا ينتمي للدفعة نفسها أو سبق استبداله");
     }
-    const total=await reservedChequeMinor(tx,installment.id,plan.currency)+BigInt(nominal);
-    if(total+BigInt(await directPaidMinor(tx,installment.id,contract))>BigInt(paymentAmountCents(installment.amount)))throw conflict("مجموع الشيكات المرتبطة يتجاوز قيمة الدفعة");
+    const total=await reservedChequeMinor(tx,stableId,plan.currency)+BigInt(nominal);
+    if(total+BigInt(await directPaidMinor(tx,stableId,contract))>BigInt(paymentAmountCents(installment.amount)))throw conflict("مجموع الشيكات المرتبطة يتجاوز قيمة الدفعة");
     if(receipt.contractId==null)await tx.update(receiptVouchersTable).set({contractId}).where(eq(receiptVouchersTable.id,receipt.id));
-    await tx.insert(installmentChequeLinksTable).values({chequeId:cheque.id,paymentInstallmentId:installment.id,agreedContractAmount,replacesChequeId,createdBy:user.userId});
-    await logAction(user,"UPDATE","cheque",cheque.id,JSON.stringify({operation:"installment_link",contractId,installmentId:installment.id,receiptVoucherId:receipt.id,previousContractId:receipt.contractId,chequeCurrency:cheque.currency,contractCurrency:plan.currency,agreedContractAmount,replacesChequeId,reason:request.reason}),tx);
-    return {created:true,chequeId:cheque.id,receiptVoucherId:receipt.id,contractId,installmentId:installment.id};
+    await tx.insert(installmentChequeLinksTable).values({chequeId:cheque.id,paymentInstallmentId:stableId,agreedContractAmount,replacesChequeId,createdBy:user.userId});
+    await logAction(user,"UPDATE","cheque",cheque.id,JSON.stringify({operation:"installment_link",contractId,installmentId:stableId,activeInstallmentId:installment.id,receiptVoucherId:receipt.id,previousContractId:receipt.contractId,chequeCurrency:cheque.currency,contractCurrency:plan.currency,agreedContractAmount,replacesChequeId,reason:request.reason}),tx);
+    return {created:true,chequeId:cheque.id,receiptVoucherId:receipt.id,contractId,installmentId:stableId,activeInstallmentId:installment.id};
   });
 }

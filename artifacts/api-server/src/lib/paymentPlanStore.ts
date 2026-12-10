@@ -44,12 +44,13 @@ export async function readPaymentPlans(contractId: number) {
   const issued = await db.select({id:rentChargesTable.id,dueDate:rentChargesTable.dueDate,periodStart:rentChargesTable.periodStart,periodEnd:rentChargesTable.periodEnd,installmentId:rentChargesTable.paymentInstallmentId,amountILS:rentChargesTable.amountILS,allocatedILS:rentChargesTable.allocatedILS,status:rentChargesTable.status}).from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contractId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled")));
   const active=plans.find(p=>p.status==="approved")??null;
   const links=await readContractInstallmentChequeLinks(db,contractId);
-  const publicLinks=links.map(l=>({installmentId:l.installmentId,planRevision:l.planRevision,chequeId:l.chequeId,chequeNumber:l.chequeNumber,chequeStatus:l.chequeStatus,chequeCurrency:l.chequeCurrency,agreedContractAmount:l.agreedContractAmount,replacesChequeId:l.replacesChequeId,receiptVoucherId:l.receiptVoucherId}));
+  const publicLinks=links.map(l=>({installmentId:l.installmentId,activeInstallmentId:l.activeInstallmentId,planRevision:l.planRevision,chequeId:l.chequeId,chequeNumber:l.chequeNumber,chequeStatus:l.chequeStatus,chequeCurrency:l.chequeCurrency,agreedContractAmount:l.agreedContractAmount,replacesChequeId:l.replacesChequeId,receiptVoucherId:l.receiptVoucherId}));
   const activeRows=active?(latest?.id===active.id?installments:await db.select().from(contractPaymentInstallmentsTable).where(eq(contractPaymentInstallmentsTable.planId,active.id)).orderBy(asc(contractPaymentInstallmentsTable.position))):[];
-  return { tenantId:contract.tenantId,activeInstallments:activeRows.map(r=>({id:r.id,dueDate:r.dueDate,amount:r.amount,issued:issued.find(c=>c.installmentId===r.id)??null})),issuedCharges:issued, agreement:paymentAgreement(contract,active),latest,
+  return { tenantId:contract.tenantId,activeInstallments:activeRows.map(r=>({id:r.id,dueDate:r.dueDate,amount:r.amount,issued:issued.find(c=>r.carriedChargeId!=null?c.id===r.carriedChargeId:c.installmentId===r.id)??null})),issuedCharges:issued, agreement:paymentAgreement(contract,active),latest,
     installments:installments.map(r=>({...r,issued:issued.find(c=>r.carriedChargeId!=null?c.id===r.carriedChargeId:c.installmentId===r.id)??null,
-      linkedCheques:publicLinks.filter(l=>l.installmentId===r.id),identityProtected:links.some(l=>l.installmentId===r.id)})),
+      linkedCheques:publicLinks.filter(l=>l.activeInstallmentId===r.id),identityProtected:links.some(l=>l.activeInstallmentId===r.id)})),
     revisions:plans,active,hasHistory:!!history,linkedCheques:publicLinks,
+    canRescheduleProtectedTail:!!active&&activeRows.some(r=>!issued.some(c=>r.carriedChargeId!=null?c.id===r.carriedChargeId:c.installmentId===r.id))&&issued.length>0&&links.every(l=>l.activeInstallmentId!=null&&l.issuedChargeId!=null),
     scheduleRevisionBlocked:links.length>0||await hasScopedReceiptHistory(db,contractId),linkReviewRequired:hasUnresolvedInstallmentLinks(links,contract,active?.id??null) };
 }
 

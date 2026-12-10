@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { db, contractsTable, unitsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, rentChargesTable, chargeAdjustmentsTable, financialPeriodsTable } from "@workspace/db";
+import { db, contractsTable, unitsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, rentChargesTable, chargeAdjustmentsTable, financialPeriodsTable,receiptContractSettlementsTable,receiptAllocationsTable } from "@workspace/db";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { approvedPaymentSchedule, recognitionForPlan, enumerateChargePeriods, addDays, lockTenantReceivables } from "./receivables";
 import { paymentAgreement, PaymentPlanError } from "./paymentPlanStore";
@@ -7,7 +7,7 @@ import { paymentAmountCents, validatePaymentPlan, convertPaymentPlanToILS, match
 import { resolvePeriodForDate } from "./ledger";
 import { logAction } from "./audit";
 import type { JwtPayload } from "./auth";
-import { readContractInstallmentChequeLinks, installmentLinkRevisionError, hasScopedReceiptHistory } from "./paymentPlanLinks";
+import { readContractInstallmentChequeLinks, installmentLinkRevisionError, hasScopedReceiptHistory,hasUnresolvedInstallmentLinks } from "./paymentPlanLinks";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Row = { dueDate:string; amount:string; paymentMethod:PaymentMethod|null; paymentDetails?:PaymentDetails|null; carriedChargeId:number|null };
@@ -26,12 +26,16 @@ async function context(tx:Tx,contractId:number,economic=false){
   if(!contract || contract.tenantId!==initial.tenantId || contract.status!=="active")throw conflict("العقد غير نشط أو تغير سياقه");
   // Any linked row would acquire a new ID in the existing revision algorithm.
   // Block before preview or apply; never silently drop or rebind the cheque.
-  if ((await readContractInstallmentChequeLinks(tx,contractId)).length||await hasScopedReceiptHistory(tx,contractId)) throw conflict(installmentLinkRevisionError);
+  const protectedLinks=await readContractInstallmentChequeLinks(tx,contractId);
+  const scopedHistory=await hasScopedReceiptHistory(tx,contractId);
+  if(economic&&(protectedLinks.length||scopedHistory))throw conflict(installmentLinkRevisionError);
   const [latest]=await tx.select().from(contractPaymentPlansTable).where(eq(contractPaymentPlansTable.contractId,contractId)).orderBy(desc(contractPaymentPlansTable.revision)).limit(1);
   const active=await approvedPaymentSchedule(tx,contract);
   const agreement=paymentAgreement(contract,active?.plan);
   if(economic&&(agreement.currency!=="ILS"||Number(agreement.exchangeRate)!==1))throw conflict("ملحق القيمة والمدة متاح حالياً لعقود الشيكل فقط");
   const charges=await tx.select({id:rentChargesTable.id,periodStart:rentChargesTable.periodStart,periodEnd:rentChargesTable.periodEnd,dueDate:rentChargesTable.dueDate,installmentId:rentChargesTable.paymentInstallmentId,amountILS:rentChargesTable.amountILS,allocatedILS:rentChargesTable.allocatedILS,base:sql<string>`(${rentChargesTable.amountILS}-coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a where a.charge_id="rent_charges"."id"),0))`}).from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contractId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).orderBy(asc(rentChargesTable.id));
+  const scopedAllocations=await tx.select({receiptId:receiptAllocationsTable.receiptVoucherId,chargeId:receiptAllocationsTable.rentChargeId,amount:receiptAllocationsTable.amountILS}).from(receiptAllocationsTable).innerJoin(receiptContractSettlementsTable,eq(receiptContractSettlementsTable.receiptVoucherId,receiptAllocationsTable.receiptVoucherId)).where(eq(receiptContractSettlementsTable.contractId,contractId)).orderBy(asc(receiptAllocationsTable.id));
+  if((protectedLinks.length||scopedHistory)&&(!active||hasUnresolvedInstallmentLinks(protectedLinks,contract,active.plan.id)||protectedLinks.some(l=>l.issuedChargeId==null||!charges.some(c=>c.id===l.issuedChargeId))||scopedAllocations.some(a=>!charges.some(c=>c.id===a.chargeId))))throw conflict(installmentLinkRevisionError);
   if(!charges.length&&!economic)throw conflict("لا توجد استحقاقات سابقة؛ استخدم جدول الدفعات المعتاد");
   const recognition=recognitionForPlan(contract,active?.plan);
   let rows:Row[]=[];
@@ -67,7 +71,7 @@ async function context(tx:Tx,contractId:number,economic=false){
   const [closed]=await tx.select({end:financialPeriodsTable.endDate}).from(financialPeriodsTable).where(eq(financialPeriodsTable.status,"closed")).orderBy(desc(financialPeriodsTable.endDate)).limit(1);
   const remaining=paymentAmountCents(agreement.total)-locked.reduce((n,r)=>n+paymentAmountCents(r.amount),0);
   if(remaining<=0&&!economic)throw conflict("لا يوجد مبلغ غير مولد قابل لإعادة الجدولة");
-  return {contract,agreement,revision:latest?.revision??0,activeRevision:active?.plan.revision??null,recognitionSnapshot:active?.plan.recognitionSnapshot??null,locked,editable:rows.slice(locked.length),remaining:cents(remaining),recognition,oldSlices,charges,minDate,closedEnd:closed?.end??null};
+  return {contract,agreement,revision:latest?.revision??0,activeRevision:active?.plan.revision??null,recognitionSnapshot:active?.plan.recognitionSnapshot??null,locked,editable:rows.slice(locked.length),remaining:cents(remaining),recognition,oldSlices,charges,protectedLinks,scopedAllocations,minDate,closedEnd:closed?.end??null};
 }
 export async function getProspectiveReschedule(id:number,economic=false){
   return db.transaction(async tx=>{
@@ -96,7 +100,7 @@ export async function reviewProspectiveReschedule(id:number,request:Request,user
     if(JSON.stringify(oldFixed)!==JSON.stringify(newFixed))throw conflict("التوزيع الجديد يغيّر فترات الاعتراف التاريخية؛ اختر توزيعاً آخر");
     if(c.closedEnd&&slices.some(s=>s.installmentId>c.locked.length&&s.periodStart<=c.closedEnd!))throw conflict("توجد فترات محاسبية مقفلة ضمن الدفعات غير المولدة");
     const effectiveDate=today();
-    const reviewToken=createHash("sha256").update(JSON.stringify({id,revision:c.revision,active:c.activeRevision,agreement:c.agreement,recognition:c.recognition,charges:c.charges,proposed,reason,effectiveDate,closed:c.closedEnd})).digest("hex");
+    const reviewToken=createHash("sha256").update(JSON.stringify({id,revision:c.revision,active:c.activeRevision,agreement:c.agreement,recognition:c.recognition,charges:c.charges,protectedLinks:c.protectedLinks,scopedAllocations:c.scopedAllocations,proposed,reason,effectiveDate,closed:c.closedEnd})).digest("hex");
     const review={reviewToken,effectiveDate,reason,previousRevision:c.revision,lockedCount:c.locked.length,remaining:c.remaining,before:c.editable,after:proposed.slice(c.locked.length),currency:c.agreement.currency};
     if(!apply)return review;
     if(request.reviewToken!==reviewToken)throw conflict("تغيرت البيانات بعد المراجعة؛ أعد المعاينة قبل الاعتماد");

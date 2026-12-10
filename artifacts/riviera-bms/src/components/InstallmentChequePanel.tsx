@@ -7,7 +7,7 @@ import {useToast} from "@/hooks/use-toast";
 import {usePermissions} from "@/lib/permissions";
 import {invalidateFinancial} from "@/lib/invalidate";
 
-type Link={installmentId:number;planRevision:number;chequeId:number;chequeNumber:string;chequeStatus:string;chequeCurrency?:string;agreedContractAmount?:string|null;replacesChequeId?:number|null;receiptVoucherId:number|null};
+type Link={installmentId:number;activeInstallmentId?:number|null;planRevision:number;chequeId:number;chequeNumber:string;chequeStatus:string;chequeCurrency?:string;agreedContractAmount?:string|null;replacesChequeId?:number|null;receiptVoucherId:number|null};
 type Installment={id:number;dueDate:string;amount:string};
 type Candidate={id:number;chequeNumber:string;bankName:string;amount:number;currency:string;status:string;type:string;tenantId:number|null;receiptVoucherId:number|null;paymentInstallmentId?:number|null;dueDate:string};
 const statusLabel:Record<string,string>={pending:"معلق",bounced:"مرتجع",cleared:"محصل",cancelled:"ملغى"};
@@ -17,7 +17,7 @@ export function InstallmentChequePanel({contractId,tenantId,currency,activeRevis
  const candidates=useQuery({queryKey:["/api/cheques","rec-int-link-candidates"],queryFn:()=>customFetch<Candidate[]>("/api/cheques"),enabled:canWrite&&!reviewRequired,staleTime:0});
  const choices=(candidates.data??[]).filter(c=>c.tenantId===tenantId&&c.type==="incoming"&&c.receiptVoucherId!=null&&!c.paymentInstallmentId&&["pending","bounced"].includes(c.status)&&["ILS","USD","JOD"].includes(c.currency));
  const row=installments.find(i=>String(i.id)===installment),cheque=choices.find(c=>String(c.id)===chequeId);
- const predecessors=links.filter(l=>l.installmentId===row?.id&&l.chequeStatus==="cancelled"&&!links.some(x=>x.replacesChequeId===l.chequeId));
+ const predecessors=links.filter(l=>(l.activeInstallmentId??l.installmentId)===row?.id&&l.chequeStatus==="cancelled"&&!links.some(x=>x.replacesChequeId===l.chequeId));
  const mixed=!!cheque&&cheque.currency!==currency;
  const equivalentCents=/^\d+(\.\d{1,2})?$/.test(equivalent)?Math.round(Number(equivalent)*100):0;
  const valid=!!row&&!!cheque&&(!replacement||predecessors.some(l=>String(l.chequeId)===replacement))&&(!mixed||Number.isSafeInteger(equivalentCents)&&equivalentCents>0&&equivalentCents<=Math.round(Number(row.amount)*100))&&!!reason.trim()&&!candidates.isFetching&&!candidates.isError&&!reviewRequired;

@@ -1,3 +1,4 @@
+import {canonicalInstallmentId} from "./paymentPlanLinks";
 import {db,contractsTable,receiptVouchersTable,receiptContractSettlementsTable,receiptAllocationsTable,rentChargesTable,financialMovementsTable,chequesTable,chargeAdjustmentsTable,auditLogTable} from "@workspace/db";
 import {and,eq,ne,or,isNull,sql} from "drizzle-orm";
 import {approvedPaymentSchedule,lockTenantReceivables} from "./receivables";
@@ -58,10 +59,11 @@ export async function applyScopedCredit(contractId:number,input:Apply,user:JwtPa
   if(e.available!==input.expectedAvailableCents||input.amountCents>e.available||input.date<v.date)throw conflict("الرصيد أو تاريخ التطبيق تغير");
   const plan=await approvedPaymentSchedule(tx,c),row=plan?.installments.find(r=>r.id===input.installmentId);
   if(!row||plan?.plan.revision!==input.expectedActiveRevision||row.amountCents!==row.amountILSCents)throw conflict("الدفعة المعتمدة غير مطابقة");
-  const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,c.id),eq(rentChargesTable.paymentInstallmentId,row.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
+  const stableId=await canonicalInstallmentId(tx,c.id,row);
+  const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,c.id),eq(rentChargesTable.paymentInstallmentId,stableId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
   if(!charge||charge.tenantId!==c.tenantId||cents(charge.amountILS)!==row.amountILSCents||charge.dueDate!==row.dueDate||charge.dueDate>input.date)throw conflict("الاستحقاق غير مطابق أو غير صادر");
   if((await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,charge.id))).length)throw conflict("استحقاق معدل يحتاج مراجعة");
-  const totals=await scopedAllocationTotals(tx,charge,c,row.id),reserved=await reservedChequeMinor(tx,row.id,c.currency);
+  const totals=await scopedAllocationTotals(tx,charge,c,stableId),reserved=await reservedChequeMinor(tx,stableId,c.currency);
   if(BigInt(totals.directMinor)+reserved+BigInt(input.amountCents)>BigInt(row.amountCents)||totals.settledCents+input.amountCents>row.amountILSCents)throw conflict("المبلغ يتجاوز المتاح بعد حجز الشيكات");
   await resolvePeriodForDate(tx,input.date);
   if(v.contractId==null){await resolvePeriodForDate(tx,v.date);await tx.update(receiptVouchersTable).set({contractId:c.id}).where(eq(receiptVouchersTable.id,v.id));}

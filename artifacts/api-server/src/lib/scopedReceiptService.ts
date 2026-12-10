@@ -1,3 +1,4 @@
+import {canonicalInstallmentId} from "./paymentPlanLinks";
 import {createHash} from "node:crypto";
 import {db,contractsTable,tenantsTable,rentChargesTable,receiptVouchersTable,receiptAllocationsTable,receiptContractSettlementsTable,financialMovementsTable,chargeAdjustmentsTable,bankAccountsTable} from "@workspace/db";
 import {and,eq,ne,sql} from "drizzle-orm";
@@ -38,11 +39,12 @@ export async function createScopedReceipt(contractId:number,input:DirectReceiptI
   const schedule=await approvedPaymentSchedule(tx,contract);
   const installment=schedule?.installments.find(x=>x.id===input.installmentId);
   if(!installment||schedule?.plan.revision!==input.expectedActiveRevision)throw conflict("الدفعة أو الإصدار المعتمد تغير");
-  const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contractId),eq(rentChargesTable.paymentInstallmentId,installment.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
+  const stableId=await canonicalInstallmentId(tx,contractId,installment);
+  const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contractId),eq(rentChargesTable.paymentInstallmentId,stableId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
   if(!charge||charge.tenantId!==contract.tenantId||charge.dueDate!==installment.dueDate||cents(charge.amountILS)!==installment.amountILSCents||charge.dueDate>input.date)throw conflict("أصدر الاستحقاق المطابق قبل تسجيل الدفعة");
   if((await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,charge.id)).limit(1)).length)throw conflict("استحقاق معدل يحتاج مراجعة");
-  const {settledMinor,settledCents,directMinor}=await scopedAllocationTotals(tx,charge,contract,installment.id);
-  const reserved=await reservedChequeMinor(tx,installment.id,contract.currency);
+  const {settledMinor,settledCents,directMinor}=await scopedAllocationTotals(tx,charge,contract,stableId);
+  const reserved=await reservedChequeMinor(tx,stableId,contract.currency);
   if(reserved+BigInt(directMinor)+BigInt(input.nominalCents)>BigInt(installment.amountCents))throw conflict("المبلغ يتجاوز الدفعة المتاحة بعد حجز الشيكات المرتبطة");
   const a=settlementAmounts({installmentMinor:installment.amountCents,installmentCents:installment.amountILSCents,settledMinor,settledCents,receiptMinor:input.nominalCents,bookedCents:input.bookedCents});
   if(a.unallocatedMinor!==0||a.settlementCents<=0)throw conflict("الرصيد الدائن يحتاج إجراء منفصلاً");

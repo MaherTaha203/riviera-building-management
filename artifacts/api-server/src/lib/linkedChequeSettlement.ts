@@ -1,3 +1,4 @@
+import {readContractInstallmentChequeLinks} from "./paymentPlanLinks";
 import { db, rentChargesTable, receiptAllocationsTable, receiptContractSettlementsTable, installmentChequeLinksTable, chequesTable, receiptVouchersTable, contractsTable, financialMovementsTable, chargeAdjustmentsTable, tenantsTable } from "@workspace/db";
 import { and, eq, ne, sql, isNull } from "drizzle-orm";
 import { approvedPaymentSchedule } from "./receivables";
@@ -23,18 +24,19 @@ export async function collectLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   if(!contract||contract.tenantId!==cheque.tenantId||contract.status!=="active")throw conflict("العقد غير نشط أو غير مطابق");
   const [link]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,cheque.id));
   const schedule=await approvedPaymentSchedule(tx,contract);
-  const installment=schedule?.installments.find(x=>x.id===link?.paymentInstallmentId);
+  const resolved=(await readContractInstallmentChequeLinks(tx,contract.id)).find(x=>x.chequeId===cheque.id);
+  const installment=schedule?.installments.find(x=>x.id===resolved?.activeInstallmentId);
   if(!installment||!schedule||!link||schedule.plan.currency!==contract.currency||receipt.currency!==cheque.currency||cents(receipt.amount)!==cents(cheque.amount)||cents(receipt.amountILS)!==cents(cheque.amountILS)||Number(receipt.exchangeRate)!==Number(cheque.exchangeRate))throw conflict("معلومات الدفعة أو العملة أو قيمة الشيك غير متطابقة");
   // Deliberately require an already issued, unadjusted rent charge. No
   // implicit issuance or guessing at legacy allocations in a collect action.
-  const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contract.id),eq(rentChargesTable.paymentInstallmentId,installment.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
+  const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contract.id),eq(rentChargesTable.paymentInstallmentId,link.paymentInstallmentId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
   if(!charge||charge.tenantId!==contract.tenantId||cents(charge.amountILS)!==installment.amountILSCents||charge.dueDate!==installment.dueDate)throw conflict("أصدر الاستحقاق المطابق للدفعة قبل تسجيل التحصيل");
   if((await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,charge.id)).limit(1)).length)throw conflict("استحقاق معدل يحتاج مراجعة محاسبية");
   const [prior]=await tx.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,receipt.id));
   if(prior||(await tx.select({id:receiptAllocationsTable.id}).from(receiptAllocationsTable).where(eq(receiptAllocationsTable.receiptVoucherId,receipt.id)).limit(1)).length)throw conflict("السند مسوى أو له تخصيص سابق");
   const active=await tx.select({id:financialMovementsTable.id}).from(financialMovementsTable).where(and(eq(financialMovementsTable.sourceType,"cheque"),eq(financialMovementsTable.sourceId,cheque.id),isNull(financialMovementsTable.reversesId),sql`not exists(select 1 from financial_movements r where r.reverses_id=${financialMovementsTable.id})`));
   if(active.length)throw conflict("توجد قيود تحصيل سابقة غير معكوسة");
-  const {settledMinor,settledCents}=await scopedAllocationTotals(tx,charge,contract,installment.id);
+  const {settledMinor,settledCents}=await scopedAllocationTotals(tx,charge,contract,link.paymentInstallmentId);
   if(receipt.currency==="ILS"&&actualBookedCents!==cents(receipt.amount))throw conflict("المبلغ المحصل بالشيكل يجب أن يطابق قيمة الشيك بالشيكل");
   const a=settlementAmounts({installmentMinor:installment.amountCents,installmentCents:installment.amountILSCents,settledMinor,settledCents,receiptMinor:chequeContractMinor({...cheque,agreedContractAmount:link.agreedContractAmount},contract.currency),bookedCents:actualBookedCents});
   if(a.unallocatedMinor!==0||a.settlementCents<=0)throw conflict("قيمة الشيك تتجاوز المتبقي؛ يلزم مراجعة الرصيد الدائن");
