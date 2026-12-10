@@ -40,6 +40,9 @@ jobs:
       - name: Full-contract outstanding regression
         run: node --experimental-strip-types --test scripts/test-contract-outstanding.mjs
 
+      - name: REC-INT-04 exact-cent FX settlement regression
+        run: node --experimental-strip-types --test scripts/test-settlement-amounts.mjs
+
       - name: Cheque retry lifecycle policy regression
         run: node --experimental-strip-types --test scripts/test-cheque-retry-policy.mjs
 
