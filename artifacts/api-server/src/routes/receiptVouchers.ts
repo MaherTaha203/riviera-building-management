@@ -43,7 +43,7 @@ router.get("/receipt-vouchers", authMiddleware, async (_req, res): Promise<void>
     unitNumber: v.contractId ? unitMap[contractMap[v.contractId]?.unitId ?? 0] ?? null : null,
     chequeId: chequeByVoucher[v.id]?.id ?? null,
     chequeStatus: chequeByVoucher[v.id]?.status ?? null,
-    installmentProtected:protectedIds.has(chequeByVoucher[v.id]?.id??0),contractSettlement:settlementOf.get(v.id)??null,
+    installmentProtected:protectedIds.has(chequeByVoucher[v.id]?.id??0)||settlementOf.has(v.id),contractSettlement:settlementOf.get(v.id)??null,
   })));
 });
 
@@ -173,6 +173,7 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
+    if((await tx.select({id:receiptContractSettlementsTable.receiptVoucherId}).from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,id)).limit(1)).length)return {kind:"installmentProtected" as const};
     const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id)).for("update");
     if(existingCheque){
       const [protectedLink]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,existingCheque.id));
@@ -382,6 +383,7 @@ router.delete("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!row) return { kind: "notFound" as const };
+    if((await tx.select({id:receiptContractSettlementsTable.receiptVoucherId}).from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,id)).limit(1)).length)return {kind:"installmentProtected" as const};
     const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id)).for("update");
     if(existingCheque){
       const [protectedLink]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,existingCheque.id));

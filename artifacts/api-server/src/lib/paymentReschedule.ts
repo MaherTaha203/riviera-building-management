@@ -7,7 +7,7 @@ import { paymentAmountCents, validatePaymentPlan, convertPaymentPlanToILS, match
 import { resolvePeriodForDate } from "./ledger";
 import { logAction } from "./audit";
 import type { JwtPayload } from "./auth";
-import { readContractInstallmentChequeLinks, installmentLinkRevisionError } from "./paymentPlanLinks";
+import { readContractInstallmentChequeLinks, installmentLinkRevisionError, hasScopedReceiptHistory } from "./paymentPlanLinks";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Row = { dueDate:string; amount:string; paymentMethod:PaymentMethod|null; paymentDetails?:PaymentDetails|null; carriedChargeId:number|null };
@@ -26,7 +26,7 @@ async function context(tx:Tx,contractId:number,economic=false){
   if(!contract || contract.tenantId!==initial.tenantId || contract.status!=="active")throw conflict("العقد غير نشط أو تغير سياقه");
   // Any linked row would acquire a new ID in the existing revision algorithm.
   // Block before preview or apply; never silently drop or rebind the cheque.
-  if ((await readContractInstallmentChequeLinks(tx,contractId)).length) throw conflict(installmentLinkRevisionError);
+  if ((await readContractInstallmentChequeLinks(tx,contractId)).length||await hasScopedReceiptHistory(tx,contractId)) throw conflict(installmentLinkRevisionError);
   const [latest]=await tx.select().from(contractPaymentPlansTable).where(eq(contractPaymentPlansTable.contractId,contractId)).orderBy(desc(contractPaymentPlansTable.revision)).limit(1);
   const active=await approvedPaymentSchedule(tx,contract);
   const agreement=paymentAgreement(contract,active?.plan);

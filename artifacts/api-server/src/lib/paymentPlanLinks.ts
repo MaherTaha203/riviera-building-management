@@ -1,4 +1,4 @@
-import { db, installmentChequeLinksTable, contractPaymentInstallmentsTable, contractPaymentPlansTable, chequesTable, receiptVouchersTable } from "@workspace/db";
+import { db, installmentChequeLinksTable, contractPaymentInstallmentsTable, contractPaymentPlansTable, chequesTable, receiptVouchersTable, receiptContractSettlementsTable } from "@workspace/db";
 import { asc, eq } from "drizzle-orm";
 
 type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -37,3 +37,5 @@ export function hasUnresolvedInstallmentLinks(links:readonly InstallmentChequeLi
     (l.receiptVoucherId!=null&&(l.receiptTenantId!==contract.tenantId||(l.receiptContractId!=null&&l.receiptContractId!==contract.id))));
 }
 export const installmentLinkRevisionError = "للجدول دفعات مرتبطة بشيكات فعلية؛ يلزم إجراء مراجعة يحافظ على هوية الدفعات وارتباطاتها قبل تغيير الإصدار. إعادة تقديم الشيك لا تتطلب تغيير جدول الدفعات.";
+
+export async function hasScopedReceiptHistory(exec:Exec,contractId:number){return (await exec.select({id:receiptContractSettlementsTable.receiptVoucherId}).from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.contractId,contractId)).limit(1)).length>0;}

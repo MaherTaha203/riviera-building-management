@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable, chargeAdjustmentsTable, installmentChequeLinksTable, financialMovementsTable, accountsTable } from "@workspace/db";
+import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable, chargeAdjustmentsTable, installmentChequeLinksTable, financialMovementsTable, accountsTable, receiptContractSettlementsTable } from "@workspace/db";
 import { readReport, validateReportDates } from "../lib/reportRead";
 import { eq, lte, ne, and, asc, sql, type SQL } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
@@ -77,17 +77,18 @@ async function statement(
   receiptConds.push(sql`not exists(select 1 from ${installmentChequeLinksTable} il where il.cheque_id=${chequesTable.id})`);
   const effectiveDate = sql<string>`case when ${receiptVouchersTable.paymentMethod} = 'cheque' and ${chequesTable.status} = 'cleared' then ${chequesTable.dueDate} else ${receiptVouchersTable.date} end`;
   if (to) receiptConds.push(lte(effectiveDate, to));
-  const receipts = await tx.select({ voucher: receiptVouchersTable, effectiveDate, status: chequesTable.status })
+  const receipts = await tx.select({ voucher: receiptVouchersTable, effectiveDate, status: chequesTable.status, settlement:receiptContractSettlementsTable })
     .from(receiptVouchersTable)
     .leftJoin(chequesTable, eq(chequesTable.receiptVoucherId, receiptVouchersTable.id))
+    .leftJoin(receiptContractSettlementsTable,eq(receiptContractSettlementsTable.receiptVoucherId,receiptVouchersTable.id))
     .where(and(...receiptConds));
 
-  for (const { voucher: v, effectiveDate: date, status } of receipts) {
+  for (const { voucher: v, effectiveDate: date, status, settlement } of receipts) {
     const chequeStatus = v.paymentMethod === "cheque" ? status ?? "pending" : null;
     const settled = chequeStatus == null || chequeStatus === "cleared";
     rows.push({
       date,
-      credit: settled ? Number(v.amountILS) : 0,
+      credit: settled ? isReceivable&&settlement?Number(settlement.settlementILS)+Number(settlement.unallocatedBookedILS):Number(v.amountILS) : 0,
       debit: 0,
       description: `${v.voucherNumber} - ${v.payerName}`,
       referenceType: "receipt_voucher",

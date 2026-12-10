@@ -1,6 +1,7 @@
 import { db, contractsTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, chequesTable, receiptVouchersTable, installmentChequeLinksTable, receiptAllocationsTable, financialMovementsTable } from "@workspace/db";
 import { and, eq, or } from "drizzle-orm";
 import { lockTenantReceivables } from "./receivables";
+import {directPaidMinor} from "./scopedAllocationTotals";
 import { paymentAmountCents } from "./paymentPlan";
 import { PaymentPlanError } from "./paymentPlanStore";
 import { logAction } from "./audit";
@@ -44,7 +45,7 @@ export async function linkInstallmentCheque(contractId:number,request:Request,us
     // Reserve the original nominal amount even on bounce/cancellation. Replacement
     // releases a reservation only via a future reviewed replacement procedure.
     const total=linked.reduce((n,c)=>{if(c.currency!==plan.currency)throw conflict("عملة ارتباط سابق غير متوافقة");return n+BigInt(paymentAmountCents(c.amount));},BigInt(amount));
-    if(total>BigInt(paymentAmountCents(installment.amount)))throw conflict("مجموع الشيكات المرتبطة يتجاوز قيمة الدفعة");
+    if(total+BigInt(await directPaidMinor(tx,installment.id,contract))>BigInt(paymentAmountCents(installment.amount)))throw conflict("مجموع الشيكات المرتبطة يتجاوز قيمة الدفعة");
     if(receipt.contractId==null)await tx.update(receiptVouchersTable).set({contractId}).where(eq(receiptVouchersTable.id,receipt.id));
     await tx.insert(installmentChequeLinksTable).values({chequeId:cheque.id,paymentInstallmentId:installment.id,createdBy:user.userId});
     await logAction(user,"UPDATE","cheque",cheque.id,JSON.stringify({operation:"installment_link",contractId,installmentId:installment.id,receiptVoucherId:receipt.id,previousContractId:receipt.contractId,reason:request.reason}),tx);

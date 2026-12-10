@@ -2,6 +2,7 @@ import { db, rentChargesTable, receiptAllocationsTable, receiptContractSettlemen
 import { and, eq, ne, sql, isNull } from "drizzle-orm";
 import { approvedPaymentSchedule } from "./receivables";
 import { paymentAmountCents } from "./paymentPlan";
+import { scopedAllocationTotals } from "./scopedAllocationTotals";
 import { settlementAmounts } from "./settlementAmounts";
 import { resolveBankAccountId, requireSystemAccountId, SYSTEM_ACCOUNTS } from "./accounts";
 import { postJournalEntry, reverseMovement, type JournalLeg } from "./ledger";
@@ -33,18 +34,8 @@ export async function collectLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   if(prior||(await tx.select({id:receiptAllocationsTable.id}).from(receiptAllocationsTable).where(eq(receiptAllocationsTable.receiptVoucherId,receipt.id)).limit(1)).length)throw conflict("السند مسوى أو له تخصيص سابق");
   const active=await tx.select({id:financialMovementsTable.id}).from(financialMovementsTable).where(and(eq(financialMovementsTable.sourceType,"cheque"),eq(financialMovementsTable.sourceId,cheque.id),isNull(financialMovementsTable.reversesId),sql`not exists(select 1 from financial_movements r where r.reverses_id=${financialMovementsTable.id})`));
   if(active.length)throw conflict("توجد قيود تحصيل سابقة غير معكوسة");
-  const allocations=await tx.select({allocation:receiptAllocationsTable,settlement:receiptContractSettlementsTable,chequeStatus:chequesTable.status,installmentId:installmentChequeLinksTable.paymentInstallmentId}).from(receiptAllocationsTable)
-    .leftJoin(receiptContractSettlementsTable,eq(receiptContractSettlementsTable.receiptVoucherId,receiptAllocationsTable.receiptVoucherId))
-    .leftJoin(chequesTable,eq(chequesTable.receiptVoucherId,receiptAllocationsTable.receiptVoucherId))
-    .leftJoin(installmentChequeLinksTable,eq(installmentChequeLinksTable.chequeId,chequesTable.id))
-    .where(eq(receiptAllocationsTable.rentChargeId,charge.id));
-  let settledMinor=0,settledCents=0;
-  for(const a of allocations){
-    const s=a.settlement;
-    if(!s||s.contractId!==contract.id||s.contractCurrency!==receipt.currency||a.chequeStatus!=="cleared"||a.installmentId!==installment.id||cents(s.settlementILS)!==cents(a.allocation.amountILS))throw conflict("تخصيص سابق غير مطابق يحتاج مراجعة");
-    settledMinor+=cents(s.settledContractAmount);settledCents+=cents(s.settlementILS);
-  }
-  if(settledCents!==cents(charge.allocatedILS))throw conflict("رصيد التخصيص غير متطابق");
+  const {settledMinor,settledCents}=await scopedAllocationTotals(tx,charge,contract,installment.id);
+  if(receipt.currency==="ILS"&&actualBookedCents!==cents(receipt.amount))throw conflict("المبلغ المحصل بالشيكل يجب أن يطابق قيمة الشيك بالشيكل");
   const a=settlementAmounts({installmentMinor:installment.amountCents,installmentCents:installment.amountILSCents,settledMinor,settledCents,receiptMinor:cents(receipt.amount),bookedCents:actualBookedCents});
   if(a.unallocatedMinor!==0||a.settlementCents<=0)throw conflict("قيمة الشيك تتجاوز المتبقي؛ يلزم مراجعة الرصيد الدائن");
   const bank=await resolveBankAccountId(tx,bankId);
