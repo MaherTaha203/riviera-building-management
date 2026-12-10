@@ -1,4 +1,4 @@
-import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chargeAdjustmentsTable } from "@workspace/db";
+import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chargeAdjustmentsTable, installmentChequeLinksTable } from "@workspace/db";
 import { and, eq, asc } from "drizzle-orm";
 import { previewContractAdjustment, type ChargeKind, type ChargeStatus } from "./contractAdjustment";
 import { paymentAmountCents } from "./paymentPlan";
@@ -23,6 +23,7 @@ export async function applyChargeAdjustment(chargeId:number, input:AdjustmentInp
       if(Number(existing.deltaILS)!==input.deltaCents/100||existing.effectiveDate!==input.effectiveDate||existing.reason!==input.reason.trim()||existing.createdBy!==user.userId) throw error(409,"معرف الطلب مستخدم لعملية مختلفة");
       return {event:existing,alreadyApplied:true};
     }
+    if(charge.paymentInstallmentId!=null&&(await tx.select({id:installmentChequeLinksTable.chequeId}).from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.paymentInstallmentId,charge.paymentInstallmentId)).limit(1)).length)throw error(409,"الدفعة مرتبطة بشيك؛ يلزم مراجعة التسوية قبل تعديل الاستحقاق");
     if(paymentAmountCents(charge.amountILS)!==input.expectedAmountCents||paymentAmountCents(charge.allocatedILS)!==input.expectedAllocatedCents) throw error(409,"تغير رصيد الاستحقاق؛ أعد تحميل البيانات");
     const allocations=await tx.select({id:receiptAllocationsTable.id,receiptId:receiptAllocationsTable.receiptVoucherId,receiptDate:receiptVouchersTable.date,amount:receiptAllocationsTable.amountILS}).from(receiptAllocationsTable).innerJoin(receiptVouchersTable,eq(receiptVouchersTable.id,receiptAllocationsTable.receiptVoucherId)).where(eq(receiptAllocationsTable.rentChargeId,chargeId));
     let preview;

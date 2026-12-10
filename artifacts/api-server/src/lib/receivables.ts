@@ -6,7 +6,7 @@
 //
 //   tenant amount due = Σ (amount − allocated) over their non-cancelled charges
 // ---------------------------------------------------------------------------
-import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable } from "@workspace/db";
+import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, installmentChequeLinksTable, receiptContractSettlementsTable } from "@workspace/db";
 import { and, eq, lte, ne, sql, asc, inArray } from "drizzle-orm";
 import { readContractInstallmentChequeLinks, hasUnresolvedInstallmentLinks } from "./paymentPlanLinks";
 
@@ -269,7 +269,7 @@ export async function allocateReceiptFIFO(
   const open = await tx
     .select()
     .from(rentChargesTable)
-    .where(and(eq(rentChargesTable.tenantId, p.tenantId), eq(rentChargesTable.status, "open")))
+    .where(and(eq(rentChargesTable.tenantId, p.tenantId), eq(rentChargesTable.status, "open"), sql`not exists (select 1 from ${installmentChequeLinksTable} il where il.payment_installment_id=${rentChargesTable.paymentInstallmentId})`))
     .orderBy(asc(rentChargesTable.dueDate), asc(rentChargesTable.id));
 
   let allocated = 0;
@@ -331,12 +331,14 @@ export async function tenantUnallocatedReceipts(
     .select({
       id: receiptVouchersTable.id, amountILS: receiptVouchersTable.amountILS,
       paymentMethod: receiptVouchersTable.paymentMethod, chequeStatus: chequesTable.status,
+      protectedReceipt: sql<boolean>`exists(select 1 from ${installmentChequeLinksTable} il where il.cheque_id=${chequesTable.id}) or exists(select 1 from ${receiptContractSettlementsTable} cs where cs.receipt_voucher_id=${receiptVouchersTable.id})`,
     })
     .from(receiptVouchersTable)
     .leftJoin(chequesTable, eq(chequesTable.receiptVoucherId, receiptVouchersTable.id))
     .where(eq(receiptVouchersTable.tenantId, tenantId))
     .orderBy(asc(receiptVouchersTable.date), asc(receiptVouchersTable.id));
-  const live = receipts.filter((r) => r.paymentMethod !== "cheque" || r.chequeStatus === "cleared");
+  // Scoped settlements are never consumed by generic tenant FIFO, including FX differences.
+  const live = receipts.filter((r) => !r.protectedReceipt && (r.paymentMethod !== "cheque" || r.chequeStatus === "cleared"));
   if (live.length === 0) return [];
 
   const sums = await exec
@@ -375,7 +377,7 @@ export async function reconcileTenantCredit(tx: Exec, tenantId: number): Promise
   const open = await tx
     .select()
     .from(rentChargesTable)
-    .where(and(eq(rentChargesTable.tenantId, tenantId), eq(rentChargesTable.status, "open")))
+    .where(and(eq(rentChargesTable.tenantId, tenantId), eq(rentChargesTable.status, "open"), sql`not exists (select 1 from ${installmentChequeLinksTable} il where il.payment_installment_id=${rentChargesTable.paymentInstallmentId})`))
     .orderBy(asc(rentChargesTable.dueDate), asc(rentChargesTable.id));
   if (open.length === 0) return 0;
 

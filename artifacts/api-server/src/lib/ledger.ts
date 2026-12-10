@@ -246,22 +246,26 @@ export async function reverseJournalEntry(
 export async function reverseMovement(
   tx: Exec,
   originalId: number,
-  opts: { reason?: string; createdBy?: number | null; periodId?: number | null } = {},
+  opts: { reason?: string; createdBy?: number | null; periodId?: number | null; actualReturnDate?: string } = {},
 ) {
   const [orig] = await tx.select().from(financialMovementsTable).where(eq(financialMovementsTable.id, originalId));
   if (!orig) throw new Error(`reverseMovement: movement ${originalId} not found`);
   // Closed-period enforcement (D5): a reversal is dated like its original, so a
   // document in a closed period cannot be edited/deleted until the period is
   // reopened. Also re-stamps the reversal's period.
-  const periodId = await resolvePeriodForDate(tx, orig.txnDate);
+  // Actual bank return is a NEW economic event, not a retroactive edit.
+  // Only the dedicated cheque lifecycle passes actualReturnDate.
+  const effectiveDate=opts.actualReturnDate??orig.txnDate;
+  if(opts.actualReturnDate&&(orig.sourceType!=="cheque"||effectiveDate<orig.txnDate))throw new Error("invalid actual cheque return date");
+  const periodId = await resolvePeriodForDate(tx, effectiveDate);
   const [rev] = await tx
     .insert(financialMovementsTable)
     .values({
       sourceType: orig.sourceType,
       sourceId: orig.sourceId,
       accountId: orig.accountId,
-      periodId: opts.periodId ?? periodId ?? orig.periodId,
-      txnDate: orig.txnDate,
+      periodId: opts.periodId ?? periodId ?? (opts.actualReturnDate?null:orig.periodId),
+      txnDate: effectiveDate,
       amountILS: orig.amountILS,
       direction: orig.direction === "credit" ? "debit" : "credit",
       relatedPartyType: orig.relatedPartyType,

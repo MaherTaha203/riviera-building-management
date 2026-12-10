@@ -34,6 +34,8 @@ const SYSTEM_ACCOUNTS: Array<{ code: string; name: string; type: string }> = [
   { code: "4100", name: "إيراد رسوم التأخير", type: "income" },
   { code: "5000", name: "المصروفات", type: "expense" },
   { code: "5900", name: "مصروفات أخرى", type: "expense" },
+  { code: "4200", name: "أرباح فروق الصرف المحققة", type: "income" },
+  { code: "5200", name: "خسائر فروق الصرف المحققة", type: "expense" },
 ];
 
 async function main() {

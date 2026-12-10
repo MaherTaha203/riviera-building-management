@@ -141,6 +141,13 @@
       "when": 1796898600000,
       "tag": "0019_cheque_collection_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796902200000,
+      "tag": "0020_fx_accounts",
+      "breakpoints": true
     }
   ]
 }

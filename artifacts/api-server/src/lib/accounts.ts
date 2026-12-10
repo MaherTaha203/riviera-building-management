@@ -74,6 +74,8 @@ export const SYSTEM_ACCOUNTS = {
   LATE_FEE_INCOME: "4100",
   EXPENSES: "5000",
   OTHER_EXPENSES: "5900",
+  FX_GAIN: "4200",
+  FX_LOSS: "5200",
 } as const;
 
 /** Resolve a system account id by its fixed code (or null if not provisioned). */
