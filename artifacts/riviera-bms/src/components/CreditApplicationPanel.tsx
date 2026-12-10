@@ -15,7 +15,7 @@ export default function CreditApplicationPanel({contractId,currency,activeRevisi
  const [releaseId,setReleaseId]=useState(""),[releaseReason,setReleaseReason]=useState(""),[releaseKey,setReleaseKey]=useState(""),[releaseBusy,setReleaseBusy]=useState(false);
  const [open,setOpen]=useState(false),[source,setSource]=useState(""),[target,setTarget]=useState(""),[amount,setAmount]=useState(""),[reason,setReason]=useState(""),[key,setKey]=useState(""),[busy,setBusy]=useState(false);
  const path="/api/contracts/"+contractId+"/payment-plans/";
- const review=useQuery({queryKey:[path+"credit-review"],queryFn:()=>customFetch<{candidates:Array<{receiptVoucherId:number;voucherNumber:string;date:string;availableCents:number|null;eligible:boolean;reason?:string}>;applications:Array<{id:number;receiptVoucherId:number;installmentId:number;amountCents:number;date:string}>;creditBalances:Record<number,number>}>>(path+"credit-review"),enabled:open&&canWrite&&currency==="ILS"});
+ const review=useQuery({queryKey:[path+"credit-review"],queryFn:()=>customFetch<{candidates:Array<{receiptVoucherId:number;voucherNumber:string;date:string;availableCents:number|null;eligible:boolean;reason?:string}>;applications:Array<{id:number;receiptVoucherId:number;installmentId:number;amountCents:number;date:string}>;creditBalances:Record<number,number>}>(path+"credit-review"),enabled:open&&canWrite&&currency==="ILS"});
  const candidates=(review.data?.candidates??[]).filter(c=>c.eligible&&c.availableCents!=null);
  const choices=rows.filter(r=>r.issued?.status==="open"&&r.dueDate<=dateToIso(new Date()));
  const v=candidates.find(c=>String(c.receiptVoucherId)===source),r=choices.find(c=>String(c.id)===target),n=asCents(amount);
