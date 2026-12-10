@@ -649,8 +649,8 @@ async function main(): Promise<void> {
   const rescheduleBody={expectedRevision:1,reason:"QA future tail only",rows:[{dueDate:later(35),amount:"150"},{dueDate:later(65),amount:"50"}]};
   const reviewCarry=await req("POST",carryPath+"/reschedule/preview",rescheduleBody);
   if(!reviewCarry.ok)throw Error("REC carry preview "+reviewCarry.status+" "+await reviewCarry.text());
-  const token=(await reviewCarry.json() as {reviewToken:string}).reviewToken;
-  const applyCarry=await req("POST",carryPath+"/reschedule/apply",{...rescheduleBody,reviewToken:token});
+  const carryToken=(await reviewCarry.json() as {reviewToken:string}).reviewToken;
+  const applyCarry=await req("POST",carryPath+"/reschedule/apply",{...rescheduleBody,reviewToken:carryToken});
   if(!applyCarry.ok)throw Error("REC carry apply "+applyCarry.status+" "+await applyCarry.text());
   const newCarry=await read(carryPath),newCarryId=newCarry.activeInstallments[0].id;
   check(newCarryId!==carryId&&newCarry.linkedCheques[0].installmentId===carryId&&newCarry.linkedCheques[0].activeInstallmentId===newCarryId&&newCarry.activeInstallments[0].issued.id===originalCharge.id&&newCarry.linkReviewRequired===false,"REC-INT-02 active revision carries immutable original installment and charge identity");
