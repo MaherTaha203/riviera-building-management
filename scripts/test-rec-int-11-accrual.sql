@@ -4,6 +4,8 @@ DECLARE f integer:=-170011101; other_id integer:=-170011102; label text:='REC-IN
  ar integer; inc integer; j text; result jsonb; rejected boolean:=false;
 BEGIN
  BEGIN
+  INSERT INTO accounts(id,code,name,type,is_system) VALUES(-170011103,'1100','Synthetic receivable','asset',true) ON CONFLICT(code) DO NOTHING;
+  INSERT INTO accounts(id,code,name,type,is_system) VALUES(-170011104,'4000','Synthetic rent income','income',true) ON CONFLICT(code) DO NOTHING;
   SELECT id INTO ar FROM accounts WHERE code='1100';
   SELECT id INTO inc FROM accounts WHERE code='4000';
   IF ar IS NULL OR inc IS NULL THEN RAISE EXCEPTION 'System chart required'; END IF;
