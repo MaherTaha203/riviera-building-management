@@ -72,6 +72,14 @@ export async function reverseLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   if(!charge||charge.contractId!==s.contractId||charge.tenantId!==cheque.tenantId||charge.status==="cancelled"||cents(charge.allocatedILS)<cents(s.settlementILS))throw conflict("الاستحقاق الأصلي غير متطابق");
   const active=await tx.select().from(financialMovementsTable).where(and(eq(financialMovementsTable.sourceType,"cheque"),eq(financialMovementsTable.sourceId,cheque.id),isNull(financialMovementsTable.reversesId),sql`not exists(select 1 from financial_movements r where r.reverses_id=${financialMovementsTable.id})`));
   if(active.length<2||new Set(active.map(m=>m.entryId)).size!==1||active.some(m=>m.txnDate!==s.effectiveDate))throw conflict("قيود التحصيل الأصلية غير مطابقة");
+  // Verify the entire source journal before changing any projection. A
+  // damaged or mismatched journal must never be silently reversed.
+  const bank=await resolveBankAccountId(tx,bankId);
+  const ar=await requireSystemAccountId(tx,SYSTEM_ACCOUNTS.RECEIVABLE);
+  const net=(id:number|null)=>active.filter(m=>m.accountId===id).reduce((n,m)=>n+(m.direction==="credit"?1:-1)*cents(m.amountILS),0);
+  const fx=cents(s.bookedAppliedILS)-cents(s.settlementILS);
+  const fxId=fx===0?null:await requireSystemAccountId(tx,fx>0?SYSTEM_ACCOUNTS.FX_GAIN:SYSTEM_ACCOUNTS.FX_LOSS);
+  if(bank==null||active.length!==(fx===0?2:3)||net(bank)!==cents(s.bookedAppliedILS)||net(ar)!==-cents(s.settlementILS)||fx!==0&&net(fxId)!==-fx||active.some(m=>m.relatedPartyType!=="tenant"||m.relatedPartyId!==cheque.tenantId))throw conflict("قيود التحصيل لا تطابق التسوية الأصلية؛ يلزم تدقيق");
   for(const m of active)await reverseMovement(tx,m.id,{createdBy:actor,reason:"actual cheque return",actualReturnDate:date});
   await tx.delete(receiptAllocationsTable).where(eq(receiptAllocationsTable.id,rows[0].id));
   await tx.delete(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,receipt.id));
