@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable, chargeAdjustmentsTable, installmentChequeLinksTable, financialMovementsTable, accountsTable } from "@workspace/db";
 import { readReport, validateReportDates } from "../lib/reportRead";
-import { eq, lte, ne, and, sql, type SQL } from "drizzle-orm";
+import { eq, lte, ne, and, asc, sql, type SQL } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 
 const router = Router();
@@ -108,7 +108,7 @@ async function statement(
     .innerJoin(chequesTable,eq(chequesTable.id,financialMovementsTable.sourceId))
     .innerJoin(installmentChequeLinksTable,eq(installmentChequeLinksTable.chequeId,chequesTable.id))
     .innerJoin(receiptVouchersTable,eq(receiptVouchersTable.id,chequesTable.receiptVoucherId))
-    .where(and(...eventConds));
+    .where(and(...eventConds)).orderBy(asc(financialMovementsTable.id));
   for(const h of history){
     const collection=isReceivable?h.direction==="debit":h.direction==="credit";
     rows.push({date:h.date,credit:collection?Number(h.amount):0,debit:collection?0:Number(h.amount),description:`${h.voucherNumber} - ${h.payerName} - ${collection?"تحصيل الشيك":"ارتجاع الشيك"}`,referenceType:"receipt_voucher",referenceId:h.receiptId,chequeStatus:collection?"cleared":"bounced"});

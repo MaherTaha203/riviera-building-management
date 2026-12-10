@@ -3,7 +3,7 @@
 // returned status and effect together with the ledger. Never use planned dates
 // for actual posting or overwrite the original due date.
 export type AttemptEventType = "requested"|"presented"|"cleared"|"bounced"|"returned"|"cancelled";
-export type AttemptEvent = {attemptNumber:number; eventType:AttemptEventType; eventDate:string; requestKey:string; reason:string; bankAccountId?:number|null};
+export type AttemptEvent = {attemptNumber:number; eventType:AttemptEventType; eventDate:string; requestKey:string; reason:string; bankAccountId?:number|null;actualBookedCents?:number|null};
 type Status = "pending"|"cleared"|"bounced"|"cancelled";
 type Input = {status:Status; originalDueDate:string; history:readonly AttemptEvent[]; event:AttemptEvent; today:string; linkedIncoming:boolean};
 const validDay=(v:string)=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
@@ -14,9 +14,10 @@ export function reviewChequeRetry({status,originalDueDate,history,event,today,li
   requireRule(Number.isSafeInteger(event.attemptNumber)&&event.attemptNumber>0,"invalid attempt number");
   requireRule(typeof event.requestKey==="string"&&event.requestKey.trim().length>0&&event.requestKey.length<=120&&typeof event.reason==="string"&&event.reason.trim().length>0&&event.reason.length<=1000,"reason and request key required");
   requireRule(event.bankAccountId==null||(Number.isSafeInteger(event.bankAccountId)&&event.bankAccountId>0),"invalid bank account");
+  requireRule(event.eventType==="cleared"?Number.isSafeInteger(event.actualBookedCents)&&event.actualBookedCents!>0&&event.actualBookedCents!<=99_999_999_999_999:event.actualBookedCents==null,"actual booked amount required only on collection");
   const duplicate=history.find(x=>x.requestKey===event.requestKey);
   if(duplicate){
-    const same=duplicate.attemptNumber===event.attemptNumber&&duplicate.eventType===event.eventType&&duplicate.eventDate===event.eventDate&&duplicate.reason===event.reason&&(duplicate.bankAccountId??null)===(event.bankAccountId??null);
+    const same=duplicate.attemptNumber===event.attemptNumber&&duplicate.eventType===event.eventType&&duplicate.eventDate===event.eventDate&&duplicate.reason===event.reason&&(duplicate.bankAccountId??null)===(event.bankAccountId??null)&&(duplicate.actualBookedCents??null)===(event.actualBookedCents??null);
     requireRule(same,"conflicting retry request key");
     return {duplicate:true as const,status,ledgerEffect:"none" as const,originalDueDate};
   }

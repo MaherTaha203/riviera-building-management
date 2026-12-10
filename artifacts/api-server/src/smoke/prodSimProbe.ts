@@ -428,7 +428,7 @@ async function main(): Promise<void> {
   const fxCharge=async()=> (await read("/rent-charges?contractId="+fxContract.id))[0];
   const fxBalance=async()=> (await read("/contracts")).find((c:{id:number})=>c.id===fxContract.id).contractualBalance;
   const fxStatement=async()=> (await read("/account-statements?tenantId="+fxTenant.id)).closingBalance;
-  const event=(attemptNumber:number,eventType:string,bankAccountId:number|null=fxBank.id)=>({attemptNumber,eventType,eventDate:fx.today,requestKey:attemptNumber+"-"+eventType,reason:"Synthetic lifecycle",bankAccountId});
+  const event=(attemptNumber:number,eventType:string,bankAccountId:number|null=fxBank.id,actualBookedCents:number|null=eventType==="cleared"?22200:null)=>({attemptNumber,eventType,eventDate:fx.today,requestKey:attemptNumber+"-"+eventType,reason:"Synthetic lifecycle",bankAccountId,actualBookedCents});
   const eventPath=(c:{id:number})=>"/cheques/"+c.id+"/collection-events";
   const doEvent=async(c:{id:number},body:ReturnType<typeof event>,expected=201)=>{
     const r=await req("POST",eventPath(c),body);if(r.status!==expected)throw Error("REC lifecycle "+body.eventType+" HTTP "+r.status+" "+await r.text());return r.json();
@@ -445,7 +445,7 @@ async function main(): Promise<void> {
   check(await fxBankBalance()===222&&(await fxCharge()).allocatedILS===216&&await fxStatement()===144&&(await fxBalance()).remainingContractILS===144,"REC-INT-07 positive FX consistent bank, charge, contract and statement");
   const repeatFX=await req("POST","/rent-charges/generate",{contractId:fxContract.id,upToDate:fx.today});
   check(repeatFX.ok&&(await fxCharge()).allocatedILS===216,"REC-INT-05 FX is not reused by FIFO");
-  await doEvent(negativeFX.c,event(1,"presented"));await doEvent(negativeFX.c,event(1,"cleared"));
+  await doEvent(negativeFX.c,event(1,"presented"));await doEvent(negativeFX.c,event(1,"cleared",fxBank.id,14000));
   const secondSettlement=(await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,negativeFX.v.id)))[0];
   check(Number(secondSettlement.settlementILS)===144&&Number(secondSettlement.bookedAppliedILS)===140&&Number(secondSettlement.unallocatedBookedILS)===0,"REC-INT-04 negative FX separated");
   check(await fxBankBalance()===362&&(await fxCharge()).allocatedILS===360&&await fxStatement()===0&&(await fxBalance()).remainingContractILS===0,"REC-INT-07 split cheques settle exact contract, bank reflects actual booked amount");
@@ -454,13 +454,15 @@ async function main(): Promise<void> {
   await doEvent(positiveFX.c,event(1,"returned"),200);
   await doEvent(positiveFX.c,event(2,"requested",null));
   check(await fxBankBalance()===140&&(await fxCharge()).allocatedILS===144,"REC-INT-06 retry request is not collection");
-  await doEvent(positiveFX.c,event(2,"presented"));await doEvent(positiveFX.c,event(2,"cleared"));
+  await doEvent(positiveFX.c,event(2,"presented"));await doEvent(positiveFX.c,event(2,"cleared",fxBank.id,22500));
   const retryEvents=await read(eventPath(positiveFX.c));
   check(retryEvents.events.length===6&&retryEvents.events.every((e:{originalDueDate:string})=>e.originalDueDate===fx.today),"REC-INT-06 immutable original due date and all six events retained");
-  check(await fxBankBalance()===362&&(await fxCharge()).allocatedILS===360&&await fxStatement()===0&&(await fxBalance()).remainingContractILS===0,"REC-INT-07 same cheque recollection settles once and balances agree");
+  check(await fxBankBalance()===365&&(await fxCharge()).allocatedILS===360&&await fxStatement()===0&&(await fxBalance()).remainingContractILS===0,"REC-INT-07 same cheque recollection settles once and balances agree");
+  const originalCheque=(await read("/cheques")).find((c:{id:number})=>c.id===positiveFX.c.id);
+  check(originalCheque.amountILS===222&&originalCheque.actualCollectedILS===225&&(await read("/receipt-vouchers/"+positiveFX.v.id)).amountILS===222,"REC-INT-06 new actual exchange value preserves original cheque and receipt booking");
   const allFxLegs=await db.select({code:accountsTable.code,kind:accountsTable.kind,amount:financialMovementsTable.amountILS,direction:financialMovementsTable.direction}).from(financialMovementsTable).innerJoin(accountsTable,eq(accountsTable.id,financialMovementsTable.accountId)).where(sql`${financialMovementsTable.sourceType}='cheque' and ${financialMovementsTable.sourceId} in (${positiveFX.c.id},${negativeFX.c.id})`);
   const sum=(code:string)=>allFxLegs.filter(m=>m.code===code).reduce((n,m)=>n+(m.direction==="credit"?1:-1)*Math.round(Number(m.amount)*100),0);
-  check(sum("1100")===-36000&&sum("4200")===-600&&sum("5200")===400,"REC-INT-07 FX accounts and receivable journal net exactly");
+  check(sum("1100")===-36000&&sum("4200")===-900&&sum("5200")===400,"REC-INT-07 FX accounts and receivable journal net exactly");
   check(allFxLegs.reduce((n,m)=>n+(m.direction==="credit"?1:-1)*Math.round(Number(m.amount)*100),0)===0,"REC-INT-07 collection and return journal groups balanced");
   const fxStatementRows=(await read("/account-statements?tenantId="+fxTenant.id)).entries;
   check(fxStatementRows.filter((e:{referenceId:number;referenceType:string})=>e.referenceType==="receipt_voucher"&&e.referenceId===positiveFX.v.id).length===3,"REC-INT-07 statement preserves both collections and return");

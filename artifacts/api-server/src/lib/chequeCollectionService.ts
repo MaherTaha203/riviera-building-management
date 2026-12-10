@@ -1,6 +1,7 @@
-import { db, chequesTable, receiptVouchersTable, installmentChequeLinksTable, chequeCollectionAttemptsTable, bankAccountsTable } from "@workspace/db";
+import { db, chequesTable, receiptVouchersTable, installmentChequeLinksTable, chequeCollectionAttemptsTable, bankAccountsTable, receiptContractSettlementsTable } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { lockTenantReceivables } from "./receivables";
+import { paymentAmountCents } from "./paymentPlan";
 import { reviewChequeRetry, type AttemptEvent, type AttemptEventType } from "./chequeRetryPolicy";
 import { collectLinkedCheque, reverseLinkedCheque } from "./linkedChequeSettlement";
 import { logAction } from "./audit";
@@ -10,7 +11,9 @@ export async function collectionEvents(chequeId:number){
   const [link]=await db.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,chequeId));
   if(!link)return {linked:false,events:[]};
   const events=await db.select().from(chequeCollectionAttemptsTable).where(eq(chequeCollectionAttemptsTable.chequeId,chequeId)).orderBy(asc(chequeCollectionAttemptsTable.id));
-  return {linked:true,installmentId:link.paymentInstallmentId,events};
+  const [c]=await db.select({receiptId:chequesTable.receiptVoucherId}).from(chequesTable).where(eq(chequesTable.id,chequeId));
+  const [settlement]=c?.receiptId==null?[]:await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,c.receiptId));
+  return {linked:true,installmentId:link.paymentInstallmentId,events,settlement:settlement??null};
 }
 export async function recordCollectionEvent(chequeId:number,event:AttemptEvent,user:JwtPayload){
   return db.transaction(async tx=>{
@@ -28,7 +31,7 @@ export async function recordCollectionEvent(chequeId:number,event:AttemptEvent,u
     if(!["pending","bounced","cleared","cancelled"].includes(cheque.status))throw conflict("حالة الشيك غير مدعومة");
     let result;
     try{
-      result=reviewChequeRetry({status:cheque.status as "pending"|"bounced"|"cleared"|"cancelled",originalDueDate:cheque.dueDate,history:rows.map(r=>({...r,eventType:r.eventType as AttemptEventType})),event,today:new Date().toISOString().slice(0,10),linkedIncoming:true});
+      result=reviewChequeRetry({status:cheque.status as "pending"|"bounced"|"cleared"|"cancelled",originalDueDate:cheque.dueDate,history:rows.map(r=>({...r,eventType:r.eventType as AttemptEventType,actualBookedCents:r.actualBookedILS==null?null:paymentAmountCents(r.actualBookedILS)})),event,today:new Date().toISOString().slice(0,10),linkedIncoming:true});
     }catch(e){throw conflict("الإجراء أو التاريخ غير متوافق مع سجل المحاولات: "+(e instanceof Error?e.message:""));}
     if(result.duplicate)return {duplicate:true,status:cheque.status};
     if(event.bankAccountId!=null){
@@ -36,9 +39,9 @@ export async function recordCollectionEvent(chequeId:number,event:AttemptEvent,u
       if(!bank)throw conflict("الحساب البنكي غير موجود");
     }
     let settlement=null;
-    if(result.ledgerEffect==="collect")settlement=await collectLinkedCheque(tx,cheque,receipt,event.bankAccountId!,event.eventDate,user.userId,event.requestKey);
+    if(result.ledgerEffect==="collect")settlement=await collectLinkedCheque(tx,cheque,receipt,event.bankAccountId!,event.eventDate,user.userId,event.requestKey,event.actualBookedCents!);
     if(result.ledgerEffect==="reverse")settlement=await reverseLinkedCheque(tx,cheque,receipt,event.bankAccountId!,event.eventDate,user.userId);
-    await tx.insert(chequeCollectionAttemptsTable).values({chequeId,attemptNumber:event.attemptNumber,eventType:event.eventType,eventDate:event.eventDate,originalDueDate:cheque.dueDate,requestKey:event.requestKey,reason:event.reason,bankAccountId:event.bankAccountId??null,createdBy:user.userId});
+    await tx.insert(chequeCollectionAttemptsTable).values({chequeId,attemptNumber:event.attemptNumber,eventType:event.eventType,eventDate:event.eventDate,originalDueDate:cheque.dueDate,requestKey:event.requestKey,reason:event.reason,bankAccountId:event.bankAccountId??null,actualBookedILS:event.actualBookedCents==null?null:(event.actualBookedCents/100).toFixed(2),createdBy:user.userId});
     await tx.update(chequesTable).set({status:result.status,...(event.eventType==="presented"?{bankAccountId:event.bankAccountId}: {})}).where(eq(chequesTable.id,chequeId));
     await logAction(user,"UPDATE","cheque",chequeId,JSON.stringify({operation:"collection_event",event,previousStatus:cheque.status,status:result.status,settlement}),tx);
     return {duplicate:false,status:result.status,settlement};

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {reviewChequeRetry as review} from "../artifacts/api-server/src/lib/chequeRetryPolicy.ts";
 const originalDueDate="2027-02-20", today="2027-03-20", linkedIncoming=true;
-const ev=(attemptNumber,eventType,eventDate,bankAccountId=null,requestKey=attemptNumber+"-"+eventType)=>({attemptNumber,eventType,eventDate,bankAccountId,requestKey,reason:"Synthetic QA"});
+const ev=(attemptNumber,eventType,eventDate,bankAccountId=null,requestKey=attemptNumber+"-"+eventType)=>({attemptNumber,eventType,eventDate,bankAccountId,requestKey,reason:"Synthetic QA",actualBookedCents:eventType==="cleared"?510000:null});
 const request=ev(1,"requested","2027-03-18");
 const presented=ev(1,"presented","2027-03-18",1);
 const clear=ev(1,"cleared","2027-03-19",1);
@@ -43,4 +43,10 @@ test("initial physical presentation is allowed only for an unsubmitted pending c
  assert.equal(call("pending",[],presented).ledgerEffect,"none");
  assert.throws(()=>call("bounced",[],presented));
  assert.throws(()=>call("pending",[],ev(2,"presented","2027-03-18",1)));
+});
+
+test("actual amount is mandatory and repeated clear cannot change amount",()=>{
+ assert.throws(()=>call("pending",[request,presented],{...clear,actualBookedCents:null}));
+ assert.throws(()=>call("cleared",[request,presented,clear],{...clear,actualBookedCents:520000}));
+ assert.throws(()=>call("bounced",[],{...request,actualBookedCents:1},"2027-03-17"));
 });

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable, financialMovementsTable, installmentChequeLinksTable, chequeCollectionAttemptsTable } from "@workspace/db";
+import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable, financialMovementsTable, installmentChequeLinksTable, chequeCollectionAttemptsTable, receiptContractSettlementsTable } from "@workspace/db";
 import { eq, isNull, and, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -51,11 +51,13 @@ router.get("/cheques", authMiddleware, async (req, res): Promise<void> => {
   const paymentNumberOf = Object.fromEntries(payments.map(p => [p.id, p.voucherNumber]));
   const links=await db.select().from(installmentChequeLinksTable);
   const installmentOf=new Map(links.map(l=>[l.chequeId,l.paymentInstallmentId]));
+  const settlements=await db.select({receiptId:receiptContractSettlementsTable.receiptVoucherId,booked:receiptContractSettlementsTable.bookedAppliedILS}).from(receiptContractSettlementsTable);
+  const actualOf=new Map(settlements.map(s=>[s.receiptId,Number(s.booked)]));
   res.json(cheques.map(c => ({...shapeCheque(
     c,
     c.tenantId ? tenantMap[c.tenantId] ?? null : null,
     c.receiptVoucherId ? receiptNumberOf[c.receiptVoucherId] ?? null : c.paymentVoucherId ? paymentNumberOf[c.paymentVoucherId] ?? null : null,
-  ),paymentInstallmentId:installmentOf.get(c.id)??null})));
+  ),paymentInstallmentId:installmentOf.get(c.id)??null,actualCollectedILS:c.receiptVoucherId==null?null:actualOf.get(c.receiptVoucherId)??null})));
 });
 
 /**
@@ -272,7 +274,7 @@ router.post("/cheques/:id/collection-events",authMiddleware,async(req,res):Promi
   if(!positive(id)||!b||!positive(b.attemptNumber)||!["requested","presented","cleared","bounced","returned","cancelled"].includes(b.eventType)||!validDate(b.eventDate)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000||(b.bankAccountId!=null&&!positive(b.bankAccountId))){
     res.status(400).json({error:"بيانات محاولة التحصيل غير صالحة"});return;
   }
-  const result=await recordCollectionEvent(id,{attemptNumber:b.attemptNumber,eventType:b.eventType as AttemptEventType,eventDate:b.eventDate,requestKey:b.requestKey.trim(),reason:b.reason.trim(),bankAccountId:b.bankAccountId??null},(req as typeof req&{user:JwtPayload}).user);
+  const result=await recordCollectionEvent(id,{attemptNumber:b.attemptNumber,eventType:b.eventType as AttemptEventType,eventDate:b.eventDate,requestKey:b.requestKey.trim(),reason:b.reason.trim(),bankAccountId:b.bankAccountId??null,actualBookedCents:b.actualBookedCents??null},(req as typeof req&{user:JwtPayload}).user);
   res.status(result.duplicate?200:201).json(result);
 });
 

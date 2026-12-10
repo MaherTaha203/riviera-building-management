@@ -148,6 +148,13 @@
       "when": 1796902200000,
       "tag": "0020_fx_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796902200001,
+      "tag": "0021_cheque_actual_booked_amount",
+      "breakpoints": true
     }
   ]
 }

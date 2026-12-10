@@ -71,6 +71,7 @@ export const chequeCollectionAttemptsTable = pgTable("cheque_collection_attempts
   requestKey: text("request_key").notNull(),
   reason: text("reason").notNull(),
   bankAccountId: integer("bank_account_id"),
+  actualBookedILS: numeric("actual_booked_ils",{precision:14,scale:2}),
   createdBy: integer("created_by").notNull(),
   createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
 }, t => [
@@ -83,5 +84,6 @@ export const chequeCollectionAttemptsTable = pgTable("cheque_collection_attempts
   check("cheque_attempt_event_ck", sql`${t.eventType} in ('requested', 'presented', 'cleared', 'bounced', 'returned', 'cancelled')`),
   check("cheque_attempt_reason_ck", sql`length(trim(${t.reason})) > 0`),
   check("cheque_attempt_request_key_ck", sql`length(trim(${t.requestKey})) > 0`),
+  check("cheque_attempt_actual_booked_ck", sql`((${t.eventType} = 'cleared' AND ${t.actualBookedILS} IS NOT NULL AND ${t.actualBookedILS} > 0) OR (${t.eventType} <> 'cleared' AND ${t.actualBookedILS} IS NULL))`),
   check("cheque_attempt_bank_ck", sql`${t.eventType} = 'requested' OR ${t.eventType} = 'cancelled' OR ${t.bankAccountId} IS NOT NULL`),
 ]);

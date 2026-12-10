@@ -32,7 +32,8 @@ async function scan() {
                         where r.bank_account_id = ba.id and r.payment_method = 'bank_transfer'), 0)
            - coalesce((select sum(p.amount_ils) from payment_vouchers p
                         where p.bank_account_id = ba.id and p.payment_method = 'bank_transfer'), 0)
-           + coalesce((select sum(ci.amount_ils) from cheques ci
+           + coalesce((select sum(coalesce(s.booked_applied_ils+s.unallocated_booked_ils,ci.amount_ils)) from cheques ci
+                        left join receipt_contract_settlements s on s.receipt_voucher_id=ci.receipt_voucher_id
                         where ci.bank_account_id = ba.id and ci.status = 'cleared' and ci.type = 'incoming'), 0)
            - coalesce((select sum(co.amount_ils) from cheques co
                         where co.bank_account_id = ba.id and co.status = 'cleared' and co.type = 'outgoing'), 0)

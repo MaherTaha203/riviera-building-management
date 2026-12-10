@@ -16,7 +16,7 @@ const money=(v:number)=>(v/100).toFixed(2);
 const number=(v:number)=>v/100;
 
 // Only called inside the voucher→cheque→tenant locked lifecycle transaction.
-export async function collectLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,bankId:number,date:string,actor:number,requestKey:string){
+export async function collectLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,bankId:number,date:string,actor:number,requestKey:string,actualBookedCents:number){
   if(cheque.type!=="incoming"||cheque.tenantId==null||receipt.tenantId!==cheque.tenantId||receipt.contractId==null||cheque.receiptVoucherId!==receipt.id||receipt.paymentMethod!=="cheque")throw conflict("تعارض هوية السند والشيك");
   const [contract]=await tx.select().from(contractsTable).where(eq(contractsTable.id,receipt.contractId)).for("update");
   if(!contract||contract.tenantId!==cheque.tenantId||contract.status!=="active")throw conflict("العقد غير نشط أو غير مطابق");
@@ -45,20 +45,20 @@ export async function collectLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
     settledMinor+=cents(s.settledContractAmount);settledCents+=cents(s.settlementILS);
   }
   if(settledCents!==cents(charge.allocatedILS))throw conflict("رصيد التخصيص غير متطابق");
-  const a=settlementAmounts({installmentMinor:installment.amountCents,installmentCents:installment.amountILSCents,settledMinor,settledCents,receiptMinor:cents(receipt.amount),bookedCents:cents(receipt.amountILS)});
+  const a=settlementAmounts({installmentMinor:installment.amountCents,installmentCents:installment.amountILSCents,settledMinor,settledCents,receiptMinor:cents(receipt.amount),bookedCents:actualBookedCents});
   if(a.unallocatedMinor!==0||a.settlementCents<=0)throw conflict("قيمة الشيك تتجاوز المتبقي؛ يلزم مراجعة الرصيد الدائن");
   const bank=await resolveBankAccountId(tx,bankId);
   if(bank==null)throw conflict("الحساب البنكي غير مربوط بالدفتر");
   const ar=await requireSystemAccountId(tx,SYSTEM_ACCOUNTS.RECEIVABLE);
   const party={relatedPartyType:"tenant",relatedPartyId:contract.tenantId,reference:"receipt #"+receipt.id};
-  const legs:JournalLeg[]=[{accountId:bank,direction:"credit",amountILS:Number(receipt.amountILS),...party},{accountId:ar,direction:"debit",amountILS:number(a.receivableCents),...party}];
+  const legs:JournalLeg[]=[{accountId:bank,direction:"credit",amountILS:number(actualBookedCents),...party},{accountId:ar,direction:"debit",amountILS:number(a.receivableCents),...party}];
   if(a.fxCents!==0)legs.push({accountId:await requireSystemAccountId(tx,a.fxCents>0?SYSTEM_ACCOUNTS.FX_GAIN:SYSTEM_ACCOUNTS.FX_LOSS),direction:a.fxCents>0?"debit":"credit",amountILS:number(Math.abs(a.fxCents)),...party});
   await postJournalEntry(tx,legs,{sourceType:"cheque",sourceId:cheque.id,txnDate:date,createdBy:actor,idempotencyKey:"cheque-settlement:"+cheque.id+":"+requestKey});
   await tx.insert(receiptContractSettlementsTable).values({receiptVoucherId:receipt.id,contractId:contract.id,contractCurrency:receipt.currency,effectiveDate:date,appliedReceiptAmount:money(a.appliedMinor),unallocatedReceiptAmount:"0",settledContractAmount:money(a.appliedMinor),bookedAppliedILS:money(a.bookedAppliedCents),settlementILS:money(a.settlementCents),unallocatedBookedILS:"0",createdBy:actor});
   await tx.insert(receiptAllocationsTable).values({receiptVoucherId:receipt.id,rentChargeId:charge.id,amountILS:money(a.settlementCents)});
   const next=settledCents+a.settlementCents;
   await tx.update(rentChargesTable).set({allocatedILS:money(next),status:next===installment.amountILSCents?"settled":"open"}).where(eq(rentChargesTable.id,charge.id));
-  await applyBankDelta(tx,{bankAccountId:bankId},Number(receipt.amountILS));
+  await applyBankDelta(tx,{bankAccountId:bankId},number(actualBookedCents));
   await tx.update(tenantsTable).set({balance:sql`${tenantsTable.balance} + ${number(a.receivableCents)}`}).where(eq(tenantsTable.id,contract.tenantId));
   return a;
 }
@@ -67,7 +67,7 @@ export async function reverseLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   const [s]=await tx.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,receipt.id));
   if(!s||cheque.bankAccountId!==bankId||cheque.tenantId==null||receipt.tenantId!==cheque.tenantId||s.contractId!==receipt.contractId)throw conflict("لا توجد تسوية مطابقة لعكسها");
   const rows=await tx.select().from(receiptAllocationsTable).where(eq(receiptAllocationsTable.receiptVoucherId,receipt.id));
-  if(rows.length!==1||cents(rows[0].amountILS)!==cents(s.settlementILS)||cents(s.unallocatedBookedILS)!==0||cents(s.bookedAppliedILS)!==cents(receipt.amountILS))throw conflict("تسوية غير متطابقة؛ يلزم تدقيق");
+  if(rows.length!==1||cents(rows[0].amountILS)!==cents(s.settlementILS)||cents(s.unallocatedBookedILS)!==0||cents(s.bookedAppliedILS)<=0)throw conflict("تسوية غير متطابقة؛ يلزم تدقيق");
   const [charge]=await tx.select().from(rentChargesTable).where(eq(rentChargesTable.id,rows[0].rentChargeId)).for("update");
   if(!charge||charge.contractId!==s.contractId||charge.tenantId!==cheque.tenantId||charge.status==="cancelled"||cents(charge.allocatedILS)<cents(s.settlementILS))throw conflict("الاستحقاق الأصلي غير متطابق");
   const active=await tx.select().from(financialMovementsTable).where(and(eq(financialMovementsTable.sourceType,"cheque"),eq(financialMovementsTable.sourceId,cheque.id),isNull(financialMovementsTable.reversesId),sql`not exists(select 1 from financial_movements r where r.reverses_id=${financialMovementsTable.id})`));
@@ -77,7 +77,7 @@ export async function reverseLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   await tx.delete(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,receipt.id));
   const next=cents(charge.allocatedILS)-cents(s.settlementILS);
   await tx.update(rentChargesTable).set({allocatedILS:money(next),status:"open"}).where(eq(rentChargesTable.id,charge.id));
-  await applyBankDelta(tx,{bankAccountId:bankId},-Number(receipt.amountILS));
+  await applyBankDelta(tx,{bankAccountId:bankId},-Number(s.bookedAppliedILS));
   await tx.update(tenantsTable).set({balance:sql`${tenantsTable.balance} - ${Number(s.settlementILS)}`}).where(eq(tenantsTable.id,cheque.tenantId));
   return {appliedMinor:cents(s.settledContractAmount),settlementCents:cents(s.settlementILS),bookedAppliedCents:cents(s.bookedAppliedILS),fxCents:cents(s.bookedAppliedILS)-cents(s.settlementILS)};
 }
