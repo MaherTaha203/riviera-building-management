@@ -338,8 +338,35 @@ async function main(): Promise<void> {
   const protectedId=activeLinkPlan.installments[0].id;
   const draftWithLink=await req("POST",linkPath+"/draft",{expectedRevision:1,rows:linkRows});
   if(!draftWithLink.ok)throw Error("REC-INT-02 fixture draft "+draftWithLink.status);
-  const [fixtureCheque]=await db.insert(chequesTable).values({chequeNumber:"REC-INT-02-QA",type:"incoming",tenantId:linkTenant.id,amount:"500",amountILS:"500",currency:"ILS",exchangeRate:"1",bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:linkRows[0].dueDate,status:"pending"}).returning();
-  await db.insert(installmentChequeLinksTable).values({chequeId:fixtureCheque.id,paymentInstallmentId:protectedId,createdBy:activeLinkPlan.active.createdBy});
+  const makeLinkFixture=async(label:string,amount:string,tenantId=linkTenant.id)=>{
+    const [v]=await db.insert(receiptVouchersTable).values({voucherNumber:"REC-INT-QA-"+label+"-"+Date.now(),date:fx.today,payerName:"QA",tenantId,amount,amountILS:amount,currency:"ILS",exchangeRate:"1",paymentMethod:"cheque",chequeNumber:label,bankName:"QA",chequeDate:fx.today,dueDate:linkRows[0].dueDate}).returning();
+    const [c]=await db.insert(chequesTable).values({chequeNumber:label,type:"incoming",tenantId,amount,amountILS:amount,currency:"ILS",exchangeRate:"1",bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:linkRows[0].dueDate,status:"pending",receiptVoucherId:v.id}).returning();
+    return {v,c};
+  };
+  const firstLink=await makeLinkFixture("REC-INT-03-A","200");
+  const fixtureCheque=firstLink.c;
+  const linkRequest={chequeId:fixtureCheque.id,receiptVoucherId:firstLink.v.id,installmentId:protectedId,expectedActiveRevision:1,reason:"Synthetic link review"};
+  const linkEndpoint=linkPath+"/link-cheque";
+  const countBefore=Number((await db.select({n:sql<string>`count(*)`}).from(financialMovementsTable))[0].n);
+  check((await req("POST",linkEndpoint,{...linkRequest,expectedActiveRevision:2})).status===409,"REC-INT-03 rejects stale active revision");
+  check((await req("POST",linkEndpoint,{...linkRequest,receiptVoucherId:2147483647})).status===404,"REC-INT-03 rejects missing receipt");
+  const linkRace=await Promise.all([req("POST",linkEndpoint,linkRequest),req("POST",linkEndpoint,linkRequest)]);
+  check(linkRace.map(r=>r.status).sort().join(",")==="200,201","REC-INT-03 concurrent link is idempotent");
+  check((await read("/receipt-vouchers/"+firstLink.v.id)).contractId===linkContract.id,"REC-INT-03 receipt explicitly attributed to contract");
+  check((await req("POST",linkEndpoint,{...linkRequest,installmentId:activeLinkPlan.installments[1].id})).status===409,"REC-INT-03 rejects reassignment of original cheque");
+  const split=await makeLinkFixture("REC-INT-03-B","300");
+  check((await req("POST",linkEndpoint,{...linkRequest,chequeId:split.c.id,receiptVoucherId:split.v.id})).status===201,"REC-INT-03 accepts second cheque on same installment");
+  const excess=await makeLinkFixture("REC-INT-03-C","1");
+  check((await req("POST",linkEndpoint,{...linkRequest,chequeId:excess.c.id,receiptVoucherId:excess.v.id})).status===409,"REC-INT-03 rejects nominal overlink");
+  const wrong=await makeLinkFixture("REC-INT-03-D","1",planTenant.id);
+  check((await req("POST",linkEndpoint,{...linkRequest,chequeId:wrong.c.id,receiptVoucherId:wrong.v.id})).status===409,"REC-INT-03 rejects cross-tenant link");
+  check((await req("PATCH","/receipt-vouchers/"+firstLink.v.id,{contractId:planContract.id})).status===409,"REC-INT-03 protects linked receipt attribution");
+  check((await req("DELETE","/receipt-vouchers/"+firstLink.v.id)).status===409,"REC-INT-03 protects linked receipt from deletion");
+  check((await req("PATCH","/cheques/"+fixtureCheque.id,{dueDate:"2096-04-12"})).status===409,"REC-INT-03 protects original cheque due date");
+  check((await req("PATCH","/cheques/"+fixtureCheque.id,{status:"cleared"})).status===409,"REC-INT-03 prevents legacy FIFO settlement bypass");
+  check(Number((await db.select({n:sql<string>`count(*)`}).from(financialMovementsTable))[0].n)===countBefore,"REC-INT-03 identity link does not post financial movements");
+  // Remove rejected synthetic test documents only; keep linked fixtures.
+  for(const x of [excess,wrong]){await db.delete(chequesTable).where(eq(chequesTable.id,x.c.id));await db.delete(receiptVouchersTable).where(eq(receiptVouchersTable.id,x.v.id));}
   const linkedBefore=await read(linkPath);
   const ledgerCount=async()=>Number((await db.select({n:sql<string>`count(*)`}).from(financialMovementsTable))[0].n);
   const beforeLinkGuard=await ledgerCount();

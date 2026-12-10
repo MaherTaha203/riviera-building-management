@@ -3,6 +3,7 @@ import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { PaymentPlanError, readPaymentPlans, savePaymentPlanDraft, approvePaymentPlan } from "../lib/paymentPlanStore";
 import { getProspectiveReschedule, reviewProspectiveReschedule, reviewEconomicAmendment } from "../lib/paymentReschedule";
 import type { PaymentPlanRow } from "../lib/paymentPlan";
+import { linkInstallmentCheque } from "../lib/installmentChequeLinkService";
 
 const router = Router();
 
@@ -79,4 +80,16 @@ for(const apply of [false,true]){
     try{res.json(await reviewEconomicAmendment(id,b,(req as typeof req&{user:JwtPayload}).user,apply));}catch(e){if(e instanceof PaymentPlanError){res.status(e.status).json({error:e.message});return;}throw e;}
   });
 }
+// Explicit identity link; never derives a match from dates or numbers.
+router.post("/contracts/:id/payment-plans/link-cheque",authMiddleware,async(req,res):Promise<void>=>{
+  const id=contractIdOf(req.params.id), b=req.body;
+  const positive=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0&&v<=2147483647;
+  if(id===null||!b||!positive(b.chequeId)||!positive(b.receiptVoucherId)||!positive(b.installmentId)||!positive(b.expectedActiveRevision)||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000){
+    res.status(400).json({error:"حدد الشيك والسند والدفعة والإصدار وسبب الربط"});return;
+  }
+  try{
+    const result=await linkInstallmentCheque(id,{chequeId:b.chequeId,receiptVoucherId:b.receiptVoucherId,installmentId:b.installmentId,expectedActiveRevision:b.expectedActiveRevision,reason:b.reason.trim()},(req as typeof req&{user:JwtPayload}).user);
+    res.status(result.created?201:200).json(result);
+  }catch(e){if(e instanceof PaymentPlanError){res.status(e.status).json({error:e.message});return;}throw e;}
+});
 export default router;

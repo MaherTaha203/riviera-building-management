@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable, financialMovementsTable } from "@workspace/db";
+import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable, financialMovementsTable, installmentChequeLinksTable } from "@workspace/db";
 import { eq, isNull, and, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -287,6 +287,14 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
     const [existing] = await tx.select().from(chequesTable).where(eq(chequesTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
 
+    const [installmentLink]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,id));
+    if(installmentLink){
+      // Until dedicated settlement/retry integration is ready, do not let
+      // legacy FIFO or generic edits bypass the protected identity.
+      const permitted=Object.keys(req.body).every(k=>k==="notes"||k==="status");
+      const safeStatus=status==null||status===existing.status||existing.status==="pending"&&status==="bounced";
+      if(!permitted||!safeStatus||existing.status==="cleared")return {kind:"installmentProtected" as const};
+    }
     const isLinked = existing.receiptVoucherId != null || existing.paymentVoucherId != null;
     const touchesSettlementFields = amount != null || currency != null || exchangeRate != null || amountILSBody != null || type != null || tenantId !== undefined;
     if (isLinked && touchesSettlementFields) {
@@ -381,6 +389,7 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
 
   if (c.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
   if (c.kind === "linked") { res.status(409).json({ error: "هذا الشيك مرتبط بسند؛ عدّل المبلغ أو العملة أو النوع أو المستأجر من السند نفسه" }); return; }
+  if (c.kind === "installmentProtected") { res.status(409).json({error:"الشيك مرتبط بدفعة محمية؛ استخدم مسار التسوية أو إعادة التقديم المخصص"});return; }
   if (c.kind === "needsReceipt") { res.status(409).json({error:"اربط شيك المستأجر بسند قبض قبل التحصيل"});return; }
   if (c.kind === "noAccount") { res.status(400).json({ error: "اختر حساب التسوية (البنكي) قبل تحصيل الشيك أو صرفه" }); return; }
   // The settlement reversal/allocation is the financially significant part of
@@ -399,7 +408,8 @@ router.delete("/cheques/:id", authMiddleware, async (req, res): Promise<void> =>
     // A cheque linked to a voucher is deleted only via that voucher (which, while
     // the cheque is still pending, cascades the delete) — never directly here,
     // so a voucher never ends up pointing at a silently vanished cheque.
-    if (existing.receiptVoucherId != null || existing.paymentVoucherId != null) {
+    const [protectedLink]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,id));
+    if (protectedLink || existing.receiptVoucherId != null || existing.paymentVoucherId != null) {
       return { kind: "linked" as const };
     }
     const contribution = chequeBankContribution(existing.type, existing.status, Number(existing.amountILS));

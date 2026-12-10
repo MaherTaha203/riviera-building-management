@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable, receiptAllocationsTable, rentChargesTable } from "@workspace/db";
+import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable, receiptAllocationsTable, rentChargesTable, installmentChequeLinksTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -169,6 +169,10 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
     const [existing] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
     const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id)).for("update");
+    if(existingCheque){
+      const [protectedLink]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,existingCheque.id));
+      if(protectedLink)return {kind:"installmentProtected" as const};
+    }
 
     const oldTenantId = existing.tenantId;
     const newTenantId = req.body.tenantId !== undefined
@@ -352,6 +356,7 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
   });
 
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
+  if (result.kind === "installmentProtected") { res.status(409).json({error:"السند مرتبط بدفعة محمية؛ استخدم مسار التصحيح المحاسبي"});return; }
   if (result.kind === "linked") { res.status(409).json({ error: "تعذّر التعديل: الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً؛ صحّح ذلك بسند جديد" }); return; }
   if (result.kind === "attributionConflict") { res.status(409).json({error:"لا يمكن ربط السند: يوجد تعارض مع عقد أو مستأجر أو تخصيص سابق؛ راجع الحساب أولاً"}); return; }
   if (result.kind === "invalidLink") { res.status(400).json({ error: "العقد لا يعود للمستأجر المحدد أو غير موجود" }); return; }
@@ -373,6 +378,10 @@ router.delete("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise
     const [row] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!row) return { kind: "notFound" as const };
     const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id)).for("update");
+    if(existingCheque){
+      const [protectedLink]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,existingCheque.id));
+      if(protectedLink)return {kind:"installmentProtected" as const};
+    }
     // A cheque that has already cleared/bounced carries a real financial effect
     // (bank balance, ledger, and possibly a settled receivable) — deleting the
     // voucher out from under it would silently erase that history. Void it via
@@ -400,6 +409,7 @@ router.delete("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise
     return { kind: "ok" as const, row };
   });
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
+  if (result.kind === "installmentProtected") { res.status(409).json({error:"السند مرتبط بدفعة محمية؛ استخدم مسار التصحيح المحاسبي"});return; }
   if (result.kind === "linked") { res.status(409).json({ error: "تعذّر الحذف: الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" }); return; }
   res.sendStatus(204);
 });
