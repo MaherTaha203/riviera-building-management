@@ -40,6 +40,15 @@ jobs:
       - name: Full-contract outstanding regression
         run: node --experimental-strip-types --test scripts/test-contract-outstanding.mjs
 
+      - name: REC-INT-04 exact-cent FX settlement regression
+        run: node --experimental-strip-types --test scripts/test-settlement-amounts.mjs
+
+      - name: Cheque retry lifecycle policy regression
+        run: node --experimental-strip-types --test scripts/test-cheque-retry-policy.mjs
+
+      - name: Reconciliation preview exact-cent regression
+        run: node --experimental-strip-types --test scripts/test-reconciliation-preview.mjs
+
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 
@@ -140,6 +149,18 @@ jobs:
       # fails the build whenever the journal and the database disagree.
       - name: Schema version guard (journal vs applied migrations)
         run: pnpm --filter @workspace/scripts run check:schema
+
+      - name: Verify migration schema snapshot has no drift
+        run: |
+          pnpm --filter @workspace/db run generate --name rec_int_storage_verify
+          if [ -n "$(git status --porcelain -- lib/db/migrations)" ]; then
+            git status --short -- lib/db/migrations
+            cat lib/db/migrations/*_rec_int_storage_verify.sql
+            exit 1
+          fi
+
+      - name: REC-INT-01 reconciliation storage constraints (isolated)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/test-reconciliation-storage.sql
 
       - name: Ledger dual-write smoke
         run: pnpm --filter @workspace/api-server run smoke:ledger

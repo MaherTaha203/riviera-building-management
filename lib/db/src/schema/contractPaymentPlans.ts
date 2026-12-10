@@ -1,4 +1,4 @@
-import { pgTable, serial, integer, text, numeric, jsonb, timestamp, date, unique, check, index, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, numeric, jsonb, timestamp, date, unique, check, index, uniqueIndex, foreignKey, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { contractsTable } from "./contracts";
 import { usersTable } from "./users";
@@ -39,9 +39,13 @@ export const contractPaymentInstallmentsTable = pgTable("contract_payment_instal
   paymentDetails: jsonb("payment_details").$type<{note?:string;parts?:Array<{method:"cash"|"cheque"|"bank_transfer"|"other";amount:string;note?:string}>}>(),
   // Historical charge identity carried into a new agreement; never reissued.
   carriedChargeId: integer("carried_charge_id").references(():AnyPgColumn=>rentChargesTable.id,{onDelete:"restrict"}),
+  carriedInstallmentId: integer("carried_installment_id"),
 }, t => [
   unique("contract_payment_installments_position_uq").on(t.planId, t.position),
   unique("contract_payment_installments_carry_uq").on(t.planId,t.carriedChargeId),
+  foreignKey({name:"contract_installment_original_fk",columns:[t.carriedInstallmentId],foreignColumns:[t.id]}).onDelete("restrict"),
+  unique("contract_payment_installments_identity_uq").on(t.planId,t.carriedInstallmentId),
+  check("contract_payment_installments_identity_ck",sql`${t.carriedInstallmentId} is null or ${t.carriedInstallmentId} <> ${t.id}`),
   check("contract_payment_installments_carry_ck",sql`${t.carriedChargeId} > 0`),
   check("contract_payment_installments_position_ck", sql`${t.position} > 0`),
   check("contract_payment_installments_amount_ck", sql`${t.amount} > 0`),

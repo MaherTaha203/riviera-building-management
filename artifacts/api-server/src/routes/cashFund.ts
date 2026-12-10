@@ -1,3 +1,4 @@
+import {scopedReceiptVoided} from "../lib/scopedReceiptVoided";
 import { Router } from "express";
 import { db, receiptVouchersTable, paymentVouchersTable, accountsTable, transfersTable, financialMovementsTable } from "@workspace/db";
 import { eq, sql, and } from "drizzle-orm";
@@ -13,7 +14,7 @@ router.get("/cash-fund", authMiddleware, async (_req, res): Promise<void> => {
   // projections). The legacy voucher-sum is kept as a self-guarding fallback:
   // until the cash account has any posted movement, we still trust the legacy
   // figure so a balance is never wrongly shown as zero.
-  const [cashIn] = await db.select({ total: sql<number>`coalesce(sum(amount_ils), 0)` }).from(receiptVouchersTable).where(eq(receiptVouchersTable.paymentMethod, "cash"));
+  const [cashIn] = await db.select({ total: sql<number>`coalesce(sum(amount_ils), 0)` }).from(receiptVouchersTable).where(and(eq(receiptVouchersTable.paymentMethod, "cash"),sql`not (${scopedReceiptVoided})`));
   const [cashOut] = await db.select({ total: sql<number>`coalesce(sum(amount_ils), 0)` }).from(paymentVouchersTable).where(eq(paymentVouchersTable.paymentMethod, "cash"));
   const legacy = Number(cashIn.total) - Number(cashOut.total);
 

@@ -8,6 +8,7 @@ import { usePermissions, PermissionButton } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { formatAmount, formatDate } from "@/lib/format";
 import type { ReactNode } from "react";
+import {ScopedReceiptReversalPanel} from "./ScopedReceiptReversalPanel";
 
 export const payMethodLabels:Record<string,string>={cash:"نقداً",bank_transfer:"حوالة بنكية",cheque:"شيك",other:"أخرى"};
 export const chequeStatusColors:Record<string,"default"|"secondary"|"destructive"|"outline">={pending:"secondary",deposited:"secondary",cleared:"default",bounced:"destructive",cancelled:"outline"};
@@ -38,19 +39,22 @@ export function FinancialProfile({id,title,testId,record,fields,busy,blocked,onC
 export const ils=(v:number)=>formatAmount(Number(v),"ILS");
 export function VoucherProfile({id,record,receipt,busy,blocked,onClose,onEdit,onDelete,onPrint}:{id:number|null;record:any;receipt:boolean;busy:boolean;blocked:boolean;onClose:()=>void;onEdit:()=>void;onDelete:()=>void;onPrint:()=>void}){
   const v=record;
-  const locked=v?.chequeStatus!=null&&v.chequeStatus!=="pending";
+  const locked=!!v?.installmentProtected||(v?.chequeStatus!=null&&v.chequeStatus!=="pending");
   return <FinancialProfile id={id} title={(receipt?"ملف سند القبض — ":"ملف سند الصرف — ")+(v?.voucherNumber??"#"+id)} testId={receipt?"receipt-center":"payment-center"} record={v} busy={busy} blocked={blocked} onClose={onClose} fields={v?[
     ["التاريخ",formatDate(v.date)],[receipt?"الدافع":"المستفيد",receipt?v.payerName:v.beneficiaryName],
     receipt?["المستأجر",<SourceLink path="/tenants" idKey="tenantId" id={v.tenantId}>{v.tenantName??(v.tenantId?"#"+v.tenantId:"—")}</SourceLink>]:["البند",v.category],
     ...(receipt?[["العقد",<SourceLink path="/contracts" idKey="contractId" id={v.contractId}>{v.contractId?"#"+v.contractId:"—"}</SourceLink>]] as [string,ReactNode][]:[]),
     ["المبلغ",formatAmount(v.amount,v.currency)],["المبلغ بالشيكل",ils(v.amountILS)],["سعر الصرف",v.exchangeRate],["طريقة الدفع",payMethodLabels[v.paymentMethod]??v.paymentMethod],
+    ...(receipt&&v.contractSettlement?[["التحصيل الفعلي",ils(v.contractSettlement.bookedAppliedILS)],["تسوية الدفعة",ils(v.contractSettlement.settlementILS)],["فرق الصرف",ils(Number(v.contractSettlement.bookedAppliedILS)-Number(v.contractSettlement.settlementILS))]] as [string,ReactNode][]:[]),
     ["الحساب البنكي",<SourceLink path="/bank-accounts" idKey="bankId" id={v.bankAccountId}>{v.bankName??(v.bankAccountId?"#"+v.bankAccountId:"—")}</SourceLink>],
     ["الشيك المرتبط",<SourceLink path="/cheques" idKey="chequeId" id={v.chequeId}>{v.chequeNumber??"—"}</SourceLink>],["حالة الشيك",(receipt?receiptChequeLabels:paymentChequeLabels)[v.chequeStatus]??"—"],["ملاحظات",v.notes]
   ]:[]}>
     <Button variant="outline" disabled={busy} onClick={onPrint}>طباعة</Button>
-    <PermissionButton disabled={busy} onClick={onEdit}>تعديل السند</PermissionButton>
+    <PermissionButton disabled={busy||!!v?.installmentProtected} onClick={onEdit}>تعديل السند</PermissionButton>
     <PermissionButton variant="destructive" disabled={busy||locked} onClick={onDelete}>إلغاء السند</PermissionButton>
-    {locked&&<p className="text-xs text-muted-foreground">الشيك غير معلق؛ لا يمكن إلغاء السند وتخضع التعديلات لقيود التسوية الحالية.</p>}
+    {receipt&&v?.voided&&<p role="status" className="text-xs text-destructive">سند معكوس — محفوظ للتدقيق ولا يمثل قبضاً قائماً.</p>}
+    {receipt&&v?.contractSettlement&&v.canReverseScoped&&!v.voided&&["cash","bank_transfer"].includes(v.paymentMethod)&&<ScopedReceiptReversalPanel key={v.id} receipt={v}/>}
+    {locked&&<p className="text-xs text-muted-foreground">{v?.installmentProtected?"السند مرتبط بدفعة محمية؛ استخدم سجل الشيك أو إجراء التصحيح المخصص حسب وسيلة الدفع.":"الشيك غير معلق؛ لا يمكن إلغاء السند وتخضع التعديلات لقيود التسوية الحالية."}</p>}
   </FinancialProfile>;
 }
 const sources:Record<string,[string,string]>={receipt_voucher:["/receipt-vouchers","voucherId"],payment_voucher:["/payment-vouchers","voucherId"],receipt:["/receipt-vouchers","voucherId"],payment:["/payment-vouchers","voucherId"],cheque:["/cheques","chequeId"],transfer:["/transfers","transferId"]};
@@ -69,8 +73,8 @@ export function useVoucherRegister(rows:any[],receipt:boolean){
     {label:"التاريخ",render:(v:any)=><span className="ltr-nums">{fmtDate(v.date)}</span>},
     {label:receipt?"الدافع":"المستفيد",render:(v:any)=>receipt?v.payerName:v.beneficiaryName},
     ...(receipt?[]:[{label:"البند",render:(v:any)=>v.category}]),
-    {label:"المبلغ (شيكل)",render:(v:any)=><span className="ltr-nums">{fmtMoney(v.amountILS,"ILS")}</span>}
-  ]} rows={rows} footer={<tr><td colSpan={receipt?3:4}>الإجمالي</td><td className="ltr-nums">{fmtMoney(rows.reduce((s,v)=>s+Number(v.amountILS),0),"ILS")}</td></tr>}/>,{title:"سجل سندات "+(receipt?"القبض":"الصرف")});
+    {label:"المبلغ (شيكل)",render:(v:any)=><span className="ltr-nums">{fmtMoney(v.amountILS,"ILS")}{v.voided?" (معكوس)":""}</span>}
+  ]} rows={rows} footer={<tr><td colSpan={receipt?3:4}>الإجمالي</td><td className="ltr-nums">{fmtMoney(rows.reduce((s,v)=>s+(v.voided?0:Number(v.amountILS)),0),"ILS")}</td></tr>}/>,{title:"سجل سندات "+(receipt?"القبض":"الصرف")});
 }
 
 export function StatementSource({entry,children}:{entry:{referenceType:string;referenceId:number;chargeId?:number|null};children:ReactNode}){

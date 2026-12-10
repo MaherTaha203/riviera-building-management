@@ -6,8 +6,9 @@
 //
 //   tenant amount due = Σ (amount − allocated) over their non-cancelled charges
 // ---------------------------------------------------------------------------
-import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable } from "@workspace/db";
+import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable, installmentChequeLinksTable, receiptContractSettlementsTable } from "@workspace/db";
 import { and, eq, lte, ne, sql, asc, inArray } from "drizzle-orm";
+import { readContractInstallmentChequeLinks, hasUnresolvedInstallmentLinks } from "./paymentPlanLinks";
 
 import { validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, paymentAmountCents, type RecognitionPeriod } from "./paymentPlan";
 
@@ -175,7 +176,12 @@ export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike
   if (recognition.reduce((sum,p)=>sum+p.amountILSCents,0) !== paymentAmountCents(plan.totalILS)) {
     throw Object.assign(new Error("قيمة العقد تغيّرت عن جدول الدفعات المعتمد"), {status:409, expose:true});
   }
-  const installments = convertPaymentPlanToILS(validated, plan.totalILS).map((p,i)=>({...p,id:rows[i].id,carriedChargeId:rows[i].carriedChargeId}));
+  const originalIds=rows.flatMap(r=>r.carriedInstallmentId==null?[]:[r.carriedInstallmentId]);
+  if(originalIds.length){
+    const originals=await exec.select({row:contractPaymentInstallmentsTable,plan:contractPaymentPlansTable}).from(contractPaymentInstallmentsTable).innerJoin(contractPaymentPlansTable,eq(contractPaymentPlansTable.id,contractPaymentInstallmentsTable.planId)).where(inArray(contractPaymentInstallmentsTable.id,originalIds));
+    if(new Set(originalIds).size!==originalIds.length||rows.some(r=>r.carriedInstallmentId!=null&&!originals.some(o=>o.row.id===r.carriedInstallmentId&&o.row.carriedInstallmentId==null&&o.plan.contractId===contract.id&&o.plan.status==="superseded"&&o.plan.currency===plan.currency&&o.plan.revision<plan.revision&&o.row.dueDate===r.dueDate&&paymentAmountCents(o.row.amount)===paymentAmountCents(r.amount))))throw Object.assign(new Error("هوية الدفعة المحمولة غير مطابقة"),{status:409,expose:true});
+  }
+  const installments = convertPaymentPlanToILS(validated, plan.totalILS).map((p,i)=>({...p,id:rows[i].id,carriedChargeId:rows[i].carriedChargeId,carriedInstallmentId:rows[i].carriedInstallmentId}));
   const slices = matchPaymentRecognition(recognition,installments);
   return { plan, installments, slices };
 }
@@ -195,19 +201,21 @@ export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike
  */
 export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null, fromDate = contract.startDate) {
   const manual = await approvedPaymentSchedule(tx, contract);
+  const links=await readContractInstallmentChequeLinks(tx,contract.id);
+  if (hasUnresolvedInstallmentLinks(links,contract,manual?.plan.id??null)) throw Object.assign(new Error("توجد شيكات مرتبطة بدفعات غير متوافقة مع الجدول المعتمد؛ يلزم مراجعة الارتباط قبل التوليد"),{status:409,expose:true});
   if (manual) {
     const live = await tx.select({id:rentChargesTable.id,installmentId:rentChargesTable.paymentInstallmentId}).from(rentChargesTable).where(and(
       eq(rentChargesTable.contractId,contract.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"),
     ));
     const carried = new Set(manual.installments.flatMap(p=>p.carriedChargeId==null?[]:[p.carriedChargeId]));
-    const ids = new Set(manual.installments.map(p=>p.id));
+    const ids = new Set(manual.installments.map(p=>p.carriedInstallmentId??p.id));
     if (live.some(r=>!carried.has(r.id)&&(r.installmentId==null||!ids.has(r.installmentId))) || [...carried].some(id=>!live.some(r=>r.id===id))) throw Object.assign(new Error("توجد استحقاقات لا تتوافق مع الجدول المعتمد؛ أوقف التوليد للمراجعة"),{status:409,expose:true});
     const taken = new Set(live.map(r=>r.installmentId));
-    const pending = manual.installments.filter(p=>p.carriedChargeId==null && p.dueDate>=fromDate && p.dueDate<=upToDate && !taken.has(p.id));
+    const pending = manual.installments.filter(p=>p.carriedChargeId==null && p.dueDate>=fromDate && p.dueDate<=upToDate && !taken.has(p.carriedInstallmentId??p.id));
     if (!pending.length) return [];
     return tx.insert(rentChargesTable).values(pending.map(p=>{
       const slices = manual.slices.filter(s=>s.installmentId===p.id);
-      return {contractId:contract.id,tenantId:contract.tenantId,paymentInstallmentId:p.id,
+      return {contractId:contract.id,tenantId:contract.tenantId,paymentInstallmentId:p.carriedInstallmentId??p.id,
         periodStart:slices[0].periodStart,periodEnd:slices[slices.length-1].periodEnd,dueDate:p.dueDate,
         amountILS:(p.amountILSCents/100).toFixed(2),createdBy:createdBy??null};
     })).returning();
@@ -266,7 +274,7 @@ export async function allocateReceiptFIFO(
   const open = await tx
     .select()
     .from(rentChargesTable)
-    .where(and(eq(rentChargesTable.tenantId, p.tenantId), eq(rentChargesTable.status, "open")))
+    .where(and(eq(rentChargesTable.tenantId, p.tenantId), eq(rentChargesTable.status, "open"), sql`not exists (select 1 from ${installmentChequeLinksTable} il where il.payment_installment_id=${rentChargesTable.paymentInstallmentId}) and not exists (select 1 from ${receiptAllocationsTable} a join ${receiptContractSettlementsTable} s on s.receipt_voucher_id=a.receipt_voucher_id where a.rent_charge_id=${rentChargesTable.id}) and not exists (select 1 from audit_log e where (case when e.entity_type in ('receipt_credit_release','foreign_credit_release') then e.details::jsonb->>'chargeId' else null end)="rent_charges"."id"::text)`))
     .orderBy(asc(rentChargesTable.dueDate), asc(rentChargesTable.id));
 
   let allocated = 0;
@@ -328,12 +336,14 @@ export async function tenantUnallocatedReceipts(
     .select({
       id: receiptVouchersTable.id, amountILS: receiptVouchersTable.amountILS,
       paymentMethod: receiptVouchersTable.paymentMethod, chequeStatus: chequesTable.status,
+      protectedReceipt: sql<boolean>`exists(select 1 from ${installmentChequeLinksTable} il where il.cheque_id=${chequesTable.id}) or exists(select 1 from ${receiptContractSettlementsTable} cs where cs.receipt_voucher_id=${receiptVouchersTable.id})`,
     })
     .from(receiptVouchersTable)
     .leftJoin(chequesTable, eq(chequesTable.receiptVoucherId, receiptVouchersTable.id))
     .where(eq(receiptVouchersTable.tenantId, tenantId))
     .orderBy(asc(receiptVouchersTable.date), asc(receiptVouchersTable.id));
-  const live = receipts.filter((r) => r.paymentMethod !== "cheque" || r.chequeStatus === "cleared");
+  // Scoped settlements are never consumed by generic tenant FIFO, including FX differences.
+  const live = receipts.filter((r) => !r.protectedReceipt && (r.paymentMethod !== "cheque" || r.chequeStatus === "cleared"));
   if (live.length === 0) return [];
 
   const sums = await exec
@@ -372,7 +382,7 @@ export async function reconcileTenantCredit(tx: Exec, tenantId: number): Promise
   const open = await tx
     .select()
     .from(rentChargesTable)
-    .where(and(eq(rentChargesTable.tenantId, tenantId), eq(rentChargesTable.status, "open")))
+    .where(and(eq(rentChargesTable.tenantId, tenantId), eq(rentChargesTable.status, "open"), sql`not exists (select 1 from ${installmentChequeLinksTable} il where il.payment_installment_id=${rentChargesTable.paymentInstallmentId}) and not exists (select 1 from ${receiptAllocationsTable} a join ${receiptContractSettlementsTable} s on s.receipt_voucher_id=a.receipt_voucher_id where a.rent_charge_id=${rentChargesTable.id}) and not exists (select 1 from audit_log e where (case when e.entity_type in ('receipt_credit_release','foreign_credit_release') then e.details::jsonb->>'chargeId' else null end)="rent_charges"."id"::text)`))
     .orderBy(asc(rentChargesTable.dueDate), asc(rentChargesTable.id));
   if (open.length === 0) return 0;
 

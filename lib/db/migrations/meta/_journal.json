@@ -127,6 +127,55 @@
       "when": 1796796000003,
       "tag": "0017_optional_payment_details",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796889600000,
+      "tag": "0018_reconciliation_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796898600000,
+      "tag": "0019_cheque_collection_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796902200000,
+      "tag": "0020_fx_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796902200001,
+      "tag": "0021_cheque_actual_booked_amount",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796902200002,
+      "tag": "0022_cheque_contract_equivalent",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796902200003,
+      "tag": "0023_retired_cheque_replacement",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796902200004,
+      "tag": "0024_carried_installment_identity",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
+import {scopedReceiptVoided} from "../lib/scopedReceiptVoided";
 import { Router } from "express";
-import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable, chargeAdjustmentsTable, rentChargesTable, financialMovementsTable, accountsTable, contractPaymentPlansTable } from "@workspace/db";
+import { db, unitsTable, tenantsTable, contractsTable, receiptVouchersTable, paymentVouchersTable, chequesTable, bankAccountsTable, auditLogTable, chargeAdjustmentsTable, rentChargesTable, financialMovementsTable, accountsTable, contractPaymentPlansTable, receiptContractSettlementsTable } from "@workspace/db";
 import { desc, and, eq, lte, gte, inArray, ne } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
@@ -36,7 +37,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     }).from(unitsTable),
     db.select({ count: sql<number>`count(*)` }).from(tenantsTable),
     listContracts().then(rows=>rows.filter(c=>c.status==="active")),
-    db.select({ cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)` }).from(receiptVouchersTable),
+    db.select({ cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)` }).from(receiptVouchersTable).where(sql`not (${scopedReceiptVoided})`),
     db.select({ cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)` }).from(paymentVouchersTable),
     db.select({
       pending: sql<number>`count(*) filter (where status in ('pending', 'deposited'))`,
@@ -164,7 +165,7 @@ router.get("/dashboard/latest-receipts", authMiddleware, async (_req, res): Prom
       voucherNumber: receiptVouchersTable.voucherNumber,
       date: receiptVouchersTable.date,
       payerName: receiptVouchersTable.payerName,
-      amountILS: receiptVouchersTable.amountILS,
+      amountILS: sql<string>`coalesce(${receiptContractSettlementsTable.bookedAppliedILS}+${receiptContractSettlementsTable.unallocatedBookedILS},${receiptVouchersTable.amountILS})`,
       paymentMethod: receiptVouchersTable.paymentMethod,
       // Settle-on-clear: surfaced so this widget doesn't read as money already
       // received for a cheque that's still pending collection.
@@ -172,6 +173,8 @@ router.get("/dashboard/latest-receipts", authMiddleware, async (_req, res): Prom
     })
     .from(receiptVouchersTable)
     .leftJoin(chequesTable, eq(chequesTable.receiptVoucherId, receiptVouchersTable.id))
+    .leftJoin(receiptContractSettlementsTable,eq(receiptContractSettlementsTable.receiptVoucherId,receiptVouchersTable.id))
+    .where(sql`not (${scopedReceiptVoided})`)
     .orderBy(desc(receiptVouchersTable.date), desc(receiptVouchersTable.id))
     .limit(5);
   res.json(rows.map(r => ({ ...r, amountILS: Number(r.amountILS) })));

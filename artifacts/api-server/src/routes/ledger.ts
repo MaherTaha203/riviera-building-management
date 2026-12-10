@@ -1,3 +1,4 @@
+import {scopedReceiptVoided} from "../lib/scopedReceiptVoided";
 // ---------------------------------------------------------------------------
 // Ledger read endpoints (Phase 1, slice 9). Read-only windows onto the
 // financial_movements ledger and its agreement with the legacy balances.
@@ -10,7 +11,7 @@
 // ---------------------------------------------------------------------------
 import { Router } from "express";
 import { db, accountsTable, bankAccountsTable, receiptVouchersTable, paymentVouchersTable } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, and } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
 import { accountBalanceILS, allAccountBalancesILS, accountTransferDeltaILS } from "../lib/ledger";
 import { resolveCashAccountId } from "../lib/accounts";
@@ -51,7 +52,7 @@ router.get("/ledger/reconcile", authMiddleware, async (_req, res): Promise<void>
   };
 
   // Cash: legacy = Σ cash receipts − Σ cash payments; ledger = cash account.
-  const [cashIn] = await db.select({ t: sql<string>`coalesce(sum(amount_ils),0)` }).from(receiptVouchersTable).where(eq(receiptVouchersTable.paymentMethod, "cash"));
+  const [cashIn] = await db.select({ t: sql<string>`coalesce(sum(amount_ils),0)` }).from(receiptVouchersTable).where(and(eq(receiptVouchersTable.paymentMethod, "cash"),sql`not (${scopedReceiptVoided})`));
   const [cashOut] = await db.select({ t: sql<string>`coalesce(sum(amount_ils),0)` }).from(paymentVouchersTable).where(eq(paymentVouchersTable.paymentMethod, "cash"));
   const cashAccId = await resolveCashAccountId(db);
   await line("cash", cashAccId, "الصندوق", Number(cashIn.t) - Number(cashOut.t), cashAccId != null);

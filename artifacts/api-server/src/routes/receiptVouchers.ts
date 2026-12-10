@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable } from "@workspace/db";
+import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable, receiptAllocationsTable, rentChargesTable, installmentChequeLinksTable, receiptContractSettlementsTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -13,21 +13,29 @@ import { CreateReceiptVoucherBody, UpdateReceiptVoucherBody } from "@workspace/a
 
 import { validVoucherAmounts } from "../lib/voucherValidation";
 
+import {reverseScopedReceipt} from "../lib/scopedReceiptService";
+import {scopedReceiptVoided,scopedReceiptOrigin} from "../lib/scopedReceiptVoided";
+import {validDate} from "../lib/reportRead";
 const router = Router();
 
 const toNum = (v: unknown) => v != null ? Number(v) : null;
 
 router.get("/receipt-vouchers", authMiddleware, async (_req, res): Promise<void> => {
-  const vouchers = await db.select().from(receiptVouchersTable).orderBy(sql`date desc, id desc`);
+  const vouchers = await db.select({voucher:receiptVouchersTable,voided:scopedReceiptVoided,scopedOrigin:scopedReceiptOrigin}).from(receiptVouchersTable).orderBy(sql`date desc, id desc`);
   const tenants = await db.select({ id: tenantsTable.id, name: tenantsTable.name }).from(tenantsTable);
   const contracts = await db.select({ id: contractsTable.id, contractNumber: contractsTable.contractNumber, unitId: contractsTable.unitId }).from(contractsTable);
   const units = await db.select({ id: unitsTable.id, unitNumber: unitsTable.unitNumber }).from(unitsTable);
   const cheques = await db.select({ id: chequesTable.id, receiptVoucherId: chequesTable.receiptVoucherId, status: chequesTable.status }).from(chequesTable);
+  const links=await db.select({chequeId:installmentChequeLinksTable.chequeId}).from(installmentChequeLinksTable);
+  const protectedIds=new Set(links.map(l=>l.chequeId));
+  const settlements=await db.select().from(receiptContractSettlementsTable);
+  const settlementOf=new Map(settlements.map(s=>[s.receiptVoucherId,s]));
   const tenantMap = Object.fromEntries(tenants.map(t => [t.id, t.name]));
   const contractMap = Object.fromEntries(contracts.map(c => [c.id, { number: c.contractNumber, unitId: c.unitId }]));
   const unitMap = Object.fromEntries(units.map(u => [u.id, u.unitNumber]));
   const chequeByVoucher = Object.fromEntries(cheques.filter(c => c.receiptVoucherId != null).map(c => [c.receiptVoucherId as number, c]));
-  res.json(vouchers.map(v => ({
+  res.json(vouchers.map(({voucher:v,voided,scopedOrigin}) => ({
+    voided,canReverseScoped:scopedOrigin&&!voided,
     ...v,
     amount: Number(v.amount),
     exchangeRate: Number(v.exchangeRate),
@@ -39,6 +47,7 @@ router.get("/receipt-vouchers", authMiddleware, async (_req, res): Promise<void>
     unitNumber: v.contractId ? unitMap[contractMap[v.contractId]?.unitId ?? 0] ?? null : null,
     chequeId: chequeByVoucher[v.id]?.id ?? null,
     chequeStatus: chequeByVoucher[v.id]?.status ?? null,
+    installmentProtected:protectedIds.has(chequeByVoucher[v.id]?.id??0)||settlementOf.has(v.id),contractSettlement:settlementOf.get(v.id)??null,
   })));
 });
 
@@ -152,12 +161,21 @@ router.post("/receipt-vouchers", authMiddleware, validateBody(CreateReceiptVouch
 
 router.get("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const [v] = await db.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id));
+  const [record] = await db.select({voucher:receiptVouchersTable,voided:scopedReceiptVoided,scopedOrigin:scopedReceiptOrigin}).from(receiptVouchersTable).where(eq(receiptVouchersTable.id,id));
+  const v=record?.voucher;
   if (!v) { res.status(404).json({ error: "Not found" }); return; }
   const [cheque] = await db.select({ id: chequesTable.id, status: chequesTable.status }).from(chequesTable).where(eq(chequesTable.receiptVoucherId, id));
-  res.json({ ...v, amount: Number(v.amount), exchangeRate: Number(v.exchangeRate), amountILS: Number(v.amountILS), previousBalance: toNum(v.previousBalance), newBalance: toNum(v.newBalance), chequeId: cheque?.id ?? null, chequeStatus: cheque?.status ?? null });
+  const [settlement]=await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,id));
+  res.json({ ...v,voided:record!.voided,canReverseScoped:record!.scopedOrigin&&!record!.voided,contractSettlement:settlement??null,installmentProtected:!!settlement||!!(cheque&&(await db.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,cheque.id))).length), amount: Number(v.amount), exchangeRate: Number(v.exchangeRate), amountILS: Number(v.amountILS), previousBalance: toNum(v.previousBalance), newBalance: toNum(v.newBalance), chequeId: cheque?.id ?? null, chequeStatus: cheque?.status ?? null });
 });
 
+router.post("/receipt-vouchers/:id/reverse-scoped",authMiddleware,async(req,res):Promise<void>=>{
+ const id=Number(req.params.id),b=req.body;
+ const cents=(x:unknown)=>typeof x==="number"&&Number.isSafeInteger(x)&&x>0&&x<=99_999_999_999_999;
+ if(!Number.isSafeInteger(id)||id<=0||id>2147483647||!b||!validDate(b.date)||b.date>new Date().toISOString().slice(0,10)||!cents(b.expectedBookedCents)||!cents(b.expectedSettlementCents)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000){res.status(400).json({error:"بيانات عكس السند غير صالحة"});return;}
+ const result=await reverseScopedReceipt(id,{date:b.date,requestKey:b.requestKey.trim(),reason:b.reason.trim(),expectedBookedCents:b.expectedBookedCents,expectedSettlementCents:b.expectedSettlementCents},(req as typeof req&{user:JwtPayload}).user);
+ res.status(result.alreadyReversed?200:201).json(result);
+});
 router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceiptVoucherBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
@@ -168,7 +186,12 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!existing) return { kind: "notFound" as const };
+    if((await tx.select({id:receiptContractSettlementsTable.receiptVoucherId}).from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,id)).limit(1)).length)return {kind:"installmentProtected" as const};
     const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id)).for("update");
+    if(existingCheque){
+      const [protectedLink]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,existingCheque.id));
+      if(protectedLink)return {kind:"installmentProtected" as const};
+    }
 
     const oldTenantId = existing.tenantId;
     const newTenantId = req.body.tenantId !== undefined
@@ -180,6 +203,34 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
         const [contract] = await tx.select({ tenantId: contractsTable.tenantId }).from(contractsTable).where(eq(contractsTable.id, newContractId));
         if (!contract || (newTenantId != null && contract.tenantId !== newTenantId)) return { kind: "invalidLink" as const };
       }
+    }
+    // REC-01: a pure contract attribution is not a new collection, a
+    // correction of money, or a request to recalculate FIFO. Preserve the
+    // original receipt, its allocations and all ledger movements exactly.
+    if (Object.keys(req.body).length === 1 && req.body.contractId !== undefined) {
+      if (newContractId == null || oldTenantId == null ||
+          (existing.contractId != null && existing.contractId !== newContractId) ||
+          (existingCheque && (existingCheque.type !== "incoming" || existingCheque.tenantId !== oldTenantId))) {
+        return { kind: "attributionConflict" as const };
+      }
+      await lockTenantReceivables(tx, oldTenantId);
+      const allocations = await tx.select({
+        contractId: rentChargesTable.contractId,
+        tenantId: rentChargesTable.tenantId,
+        status: rentChargesTable.status,
+      }).from(receiptAllocationsTable)
+        .innerJoin(rentChargesTable, eq(receiptAllocationsTable.rentChargeId, rentChargesTable.id))
+        .where(eq(receiptAllocationsTable.receiptVoucherId, id));
+      if (allocations.some(a => a.contractId !== newContractId || a.tenantId !== oldTenantId || a.status === "cancelled")) {
+        return { kind: "attributionConflict" as const };
+      }
+      if (existing.contractId === newContractId) return { kind: "ok" as const, updated: existing };
+      const [updated] = await tx.update(receiptVouchersTable).set({contractId:newContractId})
+        .where(eq(receiptVouchersTable.id,id)).returning();
+      if (!updated) throw new Error("Locked receipt disappeared");
+      await logAction(user,"UPDATE","receipt_voucher",id,
+        JSON.stringify({operation:"contract_attribution",before:existing.contractId,after:newContractId}),tx);
+      return { kind: "ok" as const, updated };
     }
     const oldAmountILS = Number(existing.amountILS);
     const newAmountILS = req.body.amountILS != null ? Number(req.body.amountILS) : oldAmountILS;
@@ -324,7 +375,9 @@ router.patch("/receipt-vouchers/:id", authMiddleware, validateBody(UpdateReceipt
   });
 
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
+  if (result.kind === "installmentProtected") { res.status(409).json({error:"السند مرتبط بدفعة محمية؛ استخدم مسار التصحيح المحاسبي"});return; }
   if (result.kind === "linked") { res.status(409).json({ error: "تعذّر التعديل: الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً؛ صحّح ذلك بسند جديد" }); return; }
+  if (result.kind === "attributionConflict") { res.status(409).json({error:"لا يمكن ربط السند: يوجد تعارض مع عقد أو مستأجر أو تخصيص سابق؛ راجع الحساب أولاً"}); return; }
   if (result.kind === "invalidLink") { res.status(400).json({ error: "العقد لا يعود للمستأجر المحدد أو غير موجود" }); return; }
   if (result.kind === "invalidAmount") { res.status(400).json({ error: "تحقق من المبلغ وسعر الصرف والمبلغ المعادل بالشيكل" }); return; }
   if (result.kind === "missingChequeFields") { res.status(400).json({ error: "بيانات الشيك مطلوبة عند اختيار طريقة الدفع «شيك» (رقم الشيك، البنك، تاريخ الشيك، تاريخ الاستحقاق)" }); return; }
@@ -343,7 +396,12 @@ router.delete("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id)).for("update");
     if (!row) return { kind: "notFound" as const };
+    if((await tx.select({id:receiptContractSettlementsTable.receiptVoucherId}).from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,id)).limit(1)).length)return {kind:"installmentProtected" as const};
     const [existingCheque] = await tx.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId, id)).for("update");
+    if(existingCheque){
+      const [protectedLink]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,existingCheque.id));
+      if(protectedLink)return {kind:"installmentProtected" as const};
+    }
     // A cheque that has already cleared/bounced carries a real financial effect
     // (bank balance, ledger, and possibly a settled receivable) — deleting the
     // voucher out from under it would silently erase that history. Void it via
@@ -371,6 +429,7 @@ router.delete("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise
     return { kind: "ok" as const, row };
   });
   if (result.kind === "notFound") { res.status(404).json({ error: "Not found" }); return; }
+  if (result.kind === "installmentProtected") { res.status(409).json({error:"السند مرتبط بدفعة محمية؛ استخدم مسار التصحيح المحاسبي"});return; }
   if (result.kind === "linked") { res.status(409).json({ error: "تعذّر الحذف: الشيك المرتبط بهذا السند تم تحصيله أو ارتجاعه فعلاً؛ تعامل معه من صفحة الشيكات" }); return; }
   res.sendStatus(204);
 });
