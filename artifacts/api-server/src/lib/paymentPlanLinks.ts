@@ -33,8 +33,8 @@ export type InstallmentChequeLink = Awaited<ReturnType<typeof readContractInstal
 /** A link to an earlier revision is not carried by matching its date or value.
  * Generation fails closed until explicit, reviewed identity carry-forward
  * exists. A cheque without a receipt is permitted here; it is not collected. */
-export function hasUnresolvedInstallmentLinks(links:readonly InstallmentChequeLink[], contract:{id:number;tenantId:number}, activePlanId:number|null) {
-  return links.some(l=>l.planId!==activePlanId||l.planStatus!=="approved"||l.chequeType!=="incoming"||l.chequeTenantId!==contract.tenantId||
+export function hasUnresolvedInstallmentLinks(links:readonly InstallmentChequeLink[], contract:{id:number;tenantId:number;currency?:string}, activePlanId:number|null) {
+  return links.some(l=>l.planId!==activePlanId||l.planStatus!=="approved"||l.chequeType!=="incoming"||l.chequeTenantId!==contract.tenantId||(contract.currency!=null&&l.chequeCurrency!==contract.currency&&(l.agreedContractAmount==null||Number(l.agreedContractAmount)<=0))||
     (l.receiptVoucherId!=null&&(l.receiptTenantId!==contract.tenantId||(l.receiptContractId!=null&&l.receiptContractId!==contract.id))));
 }
 export const installmentLinkRevisionError = "للجدول دفعات مرتبطة بشيكات أو تسويات فعلية؛ يلزم إجراء مراجعة يحافظ على هويتها قبل تغيير الإصدار. إعادة تقديم الشيك لا تتطلب تغيير الجدول.";

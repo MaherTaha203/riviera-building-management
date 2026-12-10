@@ -24,7 +24,7 @@ type PlanResponse = {
   hasHistory?: boolean;
   tenantId:number;
   activeInstallments:Array<{id:number;dueDate:string;amount:string;issued?:{id:number;amountILS:string;allocatedILS:string;status:string}|null}>;
-  linkedCheques:Array<{installmentId:number;planRevision:number;chequeId:number;chequeNumber:string;chequeStatus:string;chequeCurrency?:string;agreedContractAmount?:string|null;receiptVoucherId:number|null}>;
+  linkedCheques:Array<{installmentId:number;planRevision:number;chequeId:number;chequeNumber:string;chequeStatus:string;chequeCurrency?:string;agreedContractAmount?:string|null;replacesChequeId?:number|null;receiptVoucherId:number|null}>;
   scheduleRevisionBlocked?:boolean;
   linkReviewRequired?:boolean;
   issuedCharges?:Array<{id:number;dueDate:string;amountILS:string;allocatedILS:string;status:string}>;

@@ -571,6 +571,24 @@ async function main(): Promise<void> {
   await doEvent(mixedC,{...event(1,"returned"),eventDate:fx.today});
   check(await fxBankBalance()===mixedBankStart&&(await read("/account-statements?tenantId="+mixedTenant.id)).closingBalance===360,"REC-INT-04 mixed currency return reverses original settlement");
 
+  // REC-INT-06: retirement releases only the reservation; replacement carries
+  // its predecessor's explicit identity, not a reused cheque number.
+  const beforeRetirement=await ledgerCount();
+  await doEvent(mixedC,{...event(1,"retired",null),eventDate:fx.today});
+  await doEvent(mixedC,{...event(1,"retired",null),eventDate:fx.today},200);
+  await doEvent(mixedC,{...event(2,"requested",null),eventDate:fx.today},409);
+  check(await ledgerCount()===beforeRetirement,"REC-INT-06 retirement preserves all prior journals without posting money");
+  const [replacementV]=await db.insert(receiptVouchersTable).values({voucherNumber:"REC-REPLACE-QA-"+Date.now(),date:fx.today,payerName:"QA",tenantId:mixedTenant.id,amount:"100",amountILS:"365",currency:"USD",exchangeRate:"3.65",paymentMethod:"cheque",chequeNumber:"REC-REPLACE-QA",bankName:"QA",chequeDate:fx.today,dueDate:fx.today}).returning();
+  const [replacementC]=await db.insert(chequesTable).values({chequeNumber:"REC-REPLACE-QA",type:"incoming",tenantId:mixedTenant.id,amount:"100",amountILS:"365",currency:"USD",exchangeRate:"3.65",bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:fx.today,status:"pending",receiptVoucherId:replacementV.id}).returning();
+  const replacementBody={...mixBody,chequeId:replacementC.id,receiptVoucherId:replacementV.id,replacesChequeId:mixedC.id};
+  const replacementLink=await req("POST",mixedPath+"/link-cheque",replacementBody);
+  if(!replacementLink.ok)throw Error("REC replacement link "+replacementLink.status+" "+await replacementLink.text());
+  check((await req("POST",mixedPath+"/link-cheque",replacementBody)).status===200,"REC-INT-06 duplicate replacement is idempotent");
+  const replacementPlan=await read(mixedPath);
+  check(replacementPlan.linkedCheques.some((c:{chequeId:number;replacesChequeId:number})=>c.chequeId===replacementC.id&&c.replacesChequeId===mixedC.id)&&replacementPlan.linkedCheques.some((c:{chequeId:number;chequeStatus:string})=>c.chequeId===mixedC.id&&c.chequeStatus==="cancelled"),"REC-INT-06 explicit predecessor preserved with original cheque and receipt");
+  await doEvent(replacementC,{...event(1,"presented"),eventDate:fx.today});
+  await doEvent(replacementC,{...event(1,"cleared",fxBank.id,36500),eventDate:fx.today});
+  check(await fxBankBalance()===mixedBankStart+365&&(await read("/account-statements?tenantId="+mixedTenant.id)).closingBalance===0,"REC-INT-06 replacement settles original installment exactly once");
   // CTR-06: paid-charge discount and addition, no fabricated cash effect.
   const target=firstRows.slice().sort((a,b)=>a.id-b.id)[0];
   const pay=await req("POST","/receipt-vouchers",{date:fx.today,payerName:"CTR06 QA",tenantId:planTenant.id,contractId:planContract.id,amount:target.amountILS,amountILS:target.amountILS,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
