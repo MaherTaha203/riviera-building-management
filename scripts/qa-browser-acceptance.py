@@ -1320,7 +1320,7 @@ def exercise_rec_int_direct(page):
         panel.get_by_role("button",name="مراجعة القبض المباشر",exact=True).click()
         assert len(api(page,"GET","/receipt-vouchers"))==receipt_count
         panel.get_by_role("button",name="تأكيد القبض المباشر",exact=True).evaluate("(b)=>{b.click();b.click()}")
-        expect(page.get_by_text(re.compile("تم تسجيل سند القبض #"))).to_be_visible(timeout=30000)
+        expect(page.get_by_text(re.compile("^تم تسجيل سند القبض #\\d+$"))).to_be_visible(timeout=30000)
         assert len(api(page,"GET","/receipt-vouchers"))==receipt_count+1
     collect("cash",40,152)
     assert cash()==before_cash+152 and due()==216
