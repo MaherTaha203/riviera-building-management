@@ -155,6 +155,13 @@
       "when": 1796902200001,
       "tag": "0021_cheque_actual_booked_amount",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796902200002,
+      "tag": "0022_cheque_contract_equivalent",
+      "breakpoints": true
     }
   ]
 }

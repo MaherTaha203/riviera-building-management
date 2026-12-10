@@ -13,6 +13,7 @@ import { bankAccountsTable } from "./bankAccounts";
 export const installmentChequeLinksTable = pgTable("installment_cheque_links", {
   chequeId: integer("cheque_id").primaryKey(),
   paymentInstallmentId: integer("payment_installment_id").notNull(),
+  agreedContractAmount: numeric("agreed_contract_amount",{precision:14,scale:2}),
   createdBy: integer("created_by").notNull(),
   createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
 }, t => [
@@ -20,6 +21,7 @@ export const installmentChequeLinksTable = pgTable("installment_cheque_links", {
   foreignKey({ name:"installment_cheque_links_payment_installment_id_fkey", columns:[t.paymentInstallmentId], foreignColumns:[contractPaymentInstallmentsTable.id] }).onDelete("restrict"),
   foreignKey({ name:"installment_cheque_links_created_by_fkey", columns:[t.createdBy], foreignColumns:[usersTable.id] }).onDelete("restrict"),
   index("installment_cheque_links_installment_idx").on(t.paymentInstallmentId),
+  check("installment_cheque_contract_amount_ck",sql`${t.agreedContractAmount} is null or ${t.agreedContractAmount} > 0`),
 ]);
 
 // Current settlement metadata, not an independent ledger or receipt. FX is

@@ -13,6 +13,7 @@ export async function readContractInstallmentChequeLinks(exec:Exec, contractId:n
     planRevision:contractPaymentPlansTable.revision,
     planStatus:contractPaymentPlansTable.status,
     chequeId:chequesTable.id,
+    chequeCurrency:chequesTable.currency,agreedContractAmount:installmentChequeLinksTable.agreedContractAmount,
     chequeNumber:chequesTable.chequeNumber,
     chequeStatus:chequesTable.status,
     chequeType:chequesTable.type,

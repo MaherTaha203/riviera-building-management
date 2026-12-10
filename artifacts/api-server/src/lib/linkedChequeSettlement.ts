@@ -2,7 +2,7 @@ import { db, rentChargesTable, receiptAllocationsTable, receiptContractSettlemen
 import { and, eq, ne, sql, isNull } from "drizzle-orm";
 import { approvedPaymentSchedule } from "./receivables";
 import { paymentAmountCents } from "./paymentPlan";
-import { scopedAllocationTotals } from "./scopedAllocationTotals";
+import { scopedAllocationTotals,chequeContractMinor } from "./scopedAllocationTotals";
 import { settlementAmounts } from "./settlementAmounts";
 import { resolveBankAccountId, requireSystemAccountId, SYSTEM_ACCOUNTS } from "./accounts";
 import { postJournalEntry, reverseMovement, type JournalLeg } from "./ledger";
@@ -24,7 +24,7 @@ export async function collectLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   const [link]=await tx.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,cheque.id));
   const schedule=await approvedPaymentSchedule(tx,contract);
   const installment=schedule?.installments.find(x=>x.id===link?.paymentInstallmentId);
-  if(!installment||!schedule||schedule.plan.currency!==receipt.currency||receipt.currency!==cheque.currency||cents(receipt.amount)!==cents(cheque.amount)||cents(receipt.amountILS)!==cents(cheque.amountILS)||Number(receipt.exchangeRate)!==Number(cheque.exchangeRate))throw conflict("معلومات الدفعة أو العملة أو قيمة الشيك غير متطابقة");
+  if(!installment||!schedule||!link||schedule.plan.currency!==contract.currency||receipt.currency!==cheque.currency||cents(receipt.amount)!==cents(cheque.amount)||cents(receipt.amountILS)!==cents(cheque.amountILS)||Number(receipt.exchangeRate)!==Number(cheque.exchangeRate))throw conflict("معلومات الدفعة أو العملة أو قيمة الشيك غير متطابقة");
   // Deliberately require an already issued, unadjusted rent charge. No
   // implicit issuance or guessing at legacy allocations in a collect action.
   const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,contract.id),eq(rentChargesTable.paymentInstallmentId,installment.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
@@ -36,7 +36,7 @@ export async function collectLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   if(active.length)throw conflict("توجد قيود تحصيل سابقة غير معكوسة");
   const {settledMinor,settledCents}=await scopedAllocationTotals(tx,charge,contract,installment.id);
   if(receipt.currency==="ILS"&&actualBookedCents!==cents(receipt.amount))throw conflict("المبلغ المحصل بالشيكل يجب أن يطابق قيمة الشيك بالشيكل");
-  const a=settlementAmounts({installmentMinor:installment.amountCents,installmentCents:installment.amountILSCents,settledMinor,settledCents,receiptMinor:cents(receipt.amount),bookedCents:actualBookedCents});
+  const a=settlementAmounts({installmentMinor:installment.amountCents,installmentCents:installment.amountILSCents,settledMinor,settledCents,receiptMinor:chequeContractMinor({...cheque,agreedContractAmount:link.agreedContractAmount},contract.currency),bookedCents:actualBookedCents});
   if(a.unallocatedMinor!==0||a.settlementCents<=0)throw conflict("قيمة الشيك تتجاوز المتبقي؛ يلزم مراجعة الرصيد الدائن");
   const bank=await resolveBankAccountId(tx,bankId);
   if(bank==null)throw conflict("الحساب البنكي غير مربوط بالدفتر");
@@ -45,7 +45,7 @@ export async function collectLinkedCheque(tx:Tx,cheque:Cheque,receipt:Receipt,ba
   const legs:JournalLeg[]=[{accountId:bank,direction:"credit",amountILS:number(actualBookedCents),...party},{accountId:ar,direction:"debit",amountILS:number(a.receivableCents),...party}];
   if(a.fxCents!==0)legs.push({accountId:await requireSystemAccountId(tx,a.fxCents>0?SYSTEM_ACCOUNTS.FX_GAIN:SYSTEM_ACCOUNTS.FX_LOSS),direction:a.fxCents>0?"debit":"credit",amountILS:number(Math.abs(a.fxCents)),...party});
   await postJournalEntry(tx,legs,{sourceType:"cheque",sourceId:cheque.id,txnDate:date,createdBy:actor,idempotencyKey:"cheque-settlement:"+cheque.id+":"+requestKey});
-  await tx.insert(receiptContractSettlementsTable).values({receiptVoucherId:receipt.id,contractId:contract.id,contractCurrency:receipt.currency,effectiveDate:date,appliedReceiptAmount:money(a.appliedMinor),unallocatedReceiptAmount:"0",settledContractAmount:money(a.appliedMinor),bookedAppliedILS:money(a.bookedAppliedCents),settlementILS:money(a.settlementCents),unallocatedBookedILS:"0",createdBy:actor});
+  await tx.insert(receiptContractSettlementsTable).values({receiptVoucherId:receipt.id,contractId:contract.id,contractCurrency:contract.currency,effectiveDate:date,appliedReceiptAmount:receipt.amount,unallocatedReceiptAmount:"0",settledContractAmount:money(a.appliedMinor),bookedAppliedILS:money(a.bookedAppliedCents),settlementILS:money(a.settlementCents),unallocatedBookedILS:"0",createdBy:actor});
   await tx.insert(receiptAllocationsTable).values({receiptVoucherId:receipt.id,rentChargeId:charge.id,amountILS:money(a.settlementCents)});
   const next=settledCents+a.settlementCents;
   await tx.update(rentChargesTable).set({allocatedILS:money(next),status:next===installment.amountILSCents?"settled":"open"}).where(eq(rentChargesTable.id,charge.id));
