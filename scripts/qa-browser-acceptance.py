@@ -1168,6 +1168,36 @@ def exercise_sim_integrated_workflow(page):
     print("PASS SIM-02C–08: shared contract edit, stale and historical guards, reviewed direct receipt/payment/transfer, bank scope and cheque settlement, exact cross-module balances")
 
 
+
+def exercise_receipt_attribution(page):
+    # Isolated synthetic fixtures: contract-only PATCH must preserve the original
+    # financial state even when existing FIFO allocations already settle rent.
+    def contract_for(tenant, suffix):
+        unit=api(page,"POST","/units",{"unitNumber":"QA-REC-"+suffix,"floor":"1","type":"office","area":25,"status":"vacant"},201)
+        return api(page,"POST","/contracts",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":"2096-01-01","endDate":"2096-02-29","rentAmount":1000,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":2},201)
+    tenant=api(page,"POST","/tenants",{"name":"QA-REC-tenant","type":"individual"},201)
+    other=api(page,"POST","/tenants",{"name":"QA-REC-other","type":"individual"},201)
+    c=contract_for(tenant,"A")
+    wrong=contract_for(other,"B")
+    other_contract=contract_for(tenant,"C")
+    api(page,"POST","/rent-charges/generate",{"contractId":c["id"],"upToDate":"2096-02-29"},201)
+    v=api(page,"POST","/receipt-vouchers",{"date":"2096-01-01","payerName":tenant["name"],"tenantId":tenant["id"],"amount":300,"currency":"ILS","exchangeRate":1,"amountILS":300,"paymentMethod":"cash"},201)
+    path="/receipt-vouchers/"+str(v["id"])
+    def state():
+        return (api(page,"GET","/rent-charges"),api(page,"GET","/ledger/reconcile"),api(page,"GET","/reports/trial-balance"),api(page,"GET","/tenants"),api(page,"GET","/cheques"))
+    before=state()
+    api(page,"PATCH",path,{"contractId":wrong["id"]},400)
+    api(page,"PATCH",path,{"contractId":other_contract["id"]},409)
+    assert state()==before
+    linked=api(page,"PATCH",path,{"contractId":c["id"]})
+    assert linked["contractId"]==c["id"]
+    assert linked["amountILS"]==300 and linked["date"]==v["date"] and linked["voucherNumber"]==v["voucherNumber"]
+    assert state()==before
+    assert api(page,"PATCH",path,{"contractId":c["id"]})["contractId"]==c["id"]
+    api(page,"PATCH",path,{"contractId":other_contract["id"]},409)
+    assert state()==before
+    print("PASS REC-01: same-tenant contract attribution, wrong tenant/allocation rejection, idempotence and unchanged money/charges/ledger")
+
 WRITE_ROUTES = {"dashboard","cash-fund","units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
@@ -1339,6 +1369,7 @@ def main():
                     exercise_unified_contract(page)
                     exercise_prospective_rescheduling(page)
                     exercise_sim_integrated_workflow(page)
+                    exercise_receipt_attribution(page)
                 inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)
