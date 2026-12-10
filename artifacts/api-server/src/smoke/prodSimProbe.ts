@@ -33,7 +33,7 @@
 //
 // Exit codes: 0 = every probe acceptable, 1 = at least one failure.
 // ---------------------------------------------------------------------------
-import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, receiptVouchersTable, financialMovementsTable, accountsTable } from "@workspace/db";
+import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, receiptVouchersTable, financialMovementsTable, accountsTable, chequesTable, installmentChequeLinksTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import app from "../app";
 import { hashPassword } from "../lib/hash";
@@ -324,6 +324,55 @@ async function main(): Promise<void> {
   check(generatedSummary.cashBalanceILS===afterDraft.cashBalanceILS,"generation does not move cash");
   check((await read("/reports/trial-balance?asOf=2097-04-10")).balanced===true,"manual accrual entries balance");
 
+
+  // REC-INT-02: direct link fixture only in the isolated endpoint probe.
+  // Test the real HTTP revision/preview/generation routes, not a mocked guard.
+  const [linkTenant]=await db.insert(tenantsTable).values({name:"REC-INT-02 QA",phone:"0"}).returning();
+  const [linkUnit]=await db.insert(unitsTable).values({unitNumber:"REC-INT-02-QA-"+Date.now(),area:"50",floor:"1",status:"occupied"}).returning();
+  const [linkContract]=await db.insert(contractsTable).values({contractNumber:"REC-INT-02-QA-"+Date.now(),tenantId:linkTenant.id,unitId:linkUnit.id,startDate:"2096-04-11",endDate:"2097-04-10",rentAmount:"1000",rentAmountILS:"1000",currency:"ILS",exchangeRate:"1",rentBasis:"annual",paymentFrequency:"monthly",paymentCount:12,status:"active"}).returning();
+  const linkPath="/contracts/"+linkContract.id+"/payment-plans";
+  const linkRows=[{dueDate:"2096-04-11",amount:"500",paymentMethod:"cheque"},{dueDate:"2097-04-10",amount:"500",paymentMethod:"cash"}];
+  const linkApproved=await req("POST",linkPath+"/replace",{expectedRevision:0,rows:linkRows});
+  if(!linkApproved.ok)throw Error("REC-INT-02 fixture approval "+linkApproved.status+" "+await linkApproved.text());
+  const activeLinkPlan=await read(linkPath);
+  const protectedId=activeLinkPlan.installments[0].id;
+  const draftWithLink=await req("POST",linkPath+"/draft",{expectedRevision:1,rows:linkRows});
+  if(!draftWithLink.ok)throw Error("REC-INT-02 fixture draft "+draftWithLink.status);
+  const [fixtureCheque]=await db.insert(chequesTable).values({chequeNumber:"REC-INT-02-QA",type:"incoming",tenantId:linkTenant.id,amount:"500",amountILS:"500",currency:"ILS",exchangeRate:"1",bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:linkRows[0].dueDate,status:"pending"}).returning();
+  await db.insert(installmentChequeLinksTable).values({chequeId:fixtureCheque.id,paymentInstallmentId:protectedId,createdBy:activeLinkPlan.active.createdBy});
+  const linkedBefore=await read(linkPath);
+  const ledgerCount=async()=>Number((await db.select({n:sql<string>`count(*)`}).from(financialMovementsTable))[0].n);
+  const beforeLinkGuard=await ledgerCount();
+  check(linkedBefore.scheduleRevisionBlocked===true&&linkedBefore.linkReviewRequired===false&&linkedBefore.linkedCheques[0].installmentId===protectedId,"linked cheque remains visible when a newer draft exists");
+  for(const endpoint of ["draft","replace","approve"]){
+    check((await req("POST",linkPath+"/"+endpoint,{expectedRevision:2,rows:linkRows})).status===409,"REC-INT-02 blocks "+endpoint+" with actual cheque");
+  }
+  for(const endpoint of ["reschedule","amendment"]){
+    check((await req("GET",linkPath+"/"+endpoint)).status===409,"REC-INT-02 blocks "+endpoint+" preview with actual cheque");
+  }
+  check((await req("PATCH","/cheques/"+fixtureCheque.id,{status:"bounced"})).ok,"uncollected fixture cheque can bounce");
+  check((await req("POST",linkPath+"/approve",{expectedRevision:2})).status===409,"bounced cheque still protects installment identity");
+  const linkedAfter=await read(linkPath);
+  check(linkedAfter.active.id===linkedBefore.active.id&&linkedAfter.latest.id===linkedBefore.latest.id&&linkedAfter.linkedCheques[0].chequeId===fixtureCheque.id&&linkedAfter.linkedCheques[0].chequeStatus==="bounced","rejected revisions retain active plan and original cheque identity");
+  check(await ledgerCount()===beforeLinkGuard,"rejected revisions and uncollected bounce do not post money");
+  const linkGeneration=await req("POST","/rent-charges/generate",{contractId:linkContract.id,upToDate:linkRows[0].dueDate});
+  if(!linkGeneration.ok)throw Error("REC-INT-02 linked generation "+linkGeneration.status+" "+await linkGeneration.text());
+  const generatedLinkCharges=await linkGeneration.json() as Array<{paymentInstallmentId:number;amountILS:number}>;
+  check(generatedLinkCharges.length===1&&generatedLinkCharges[0].paymentInstallmentId===protectedId&&generatedLinkCharges[0].amountILS===500,"generation uses original protected installment without changing amount");
+  const repeatedLinkGeneration=await req("POST","/rent-charges/generate",{contractId:linkContract.id,upToDate:linkRows[0].dueDate});
+  check(repeatedLinkGeneration.ok&&(await repeatedLinkGeneration.json() as unknown[]).length===0,"protected generation remains idempotent");
+  // A synthetic link to the newer draft must not be silently mapped by date.
+  const [draftCheque]=await db.insert(chequesTable).values({chequeNumber:"REC-INT-02-DRAFT-QA",type:"incoming",tenantId:linkTenant.id,amount:"500",amountILS:"500",bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:linkRows[0].dueDate,status:"pending"}).returning();
+  const draftId=linkedAfter.installments[0].id;
+  await db.insert(installmentChequeLinksTable).values({chequeId:draftCheque.id,paymentInstallmentId:draftId,createdBy:activeLinkPlan.active.createdBy});
+  check((await read(linkPath)).linkReviewRequired===true,"nonactive installment link flagged for review");
+  const beforeInvalidGeneration=await ledgerCount();
+  check((await req("POST","/rent-charges/generate",{contractId:linkContract.id})).status===409,"generation rejects link to inactive revision");
+  check(await ledgerCount()===beforeInvalidGeneration,"rejected generation creates no ledger entries");
+  // Remove only the deliberate invalid synthetic link, so later global probes
+  // operate on coherent fixture state; the real linked bounced cheque remains.
+  await db.delete(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,draftCheque.id));
+  await db.delete(chequesTable).where(eq(chequesTable.id,draftCheque.id));
 
   // CTR-06: paid-charge discount and addition, no fabricated cash effect.
   const target=firstRows.slice().sort((a,b)=>a.id-b.id)[0];

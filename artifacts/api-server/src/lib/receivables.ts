@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 import { db, rentChargesTable, receiptAllocationsTable, receiptVouchersTable, chequesTable, contractPaymentPlansTable, contractPaymentInstallmentsTable } from "@workspace/db";
 import { and, eq, lte, ne, sql, asc, inArray } from "drizzle-orm";
+import { readContractInstallmentChequeLinks, hasUnresolvedInstallmentLinks } from "./paymentPlanLinks";
 
 import { validatePaymentPlan, convertPaymentPlanToILS, matchPaymentRecognition, paymentAmountCents, type RecognitionPeriod } from "./paymentPlan";
 
@@ -195,6 +196,8 @@ export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike
  */
 export async function generateChargesForContract(tx: Exec, contract: ContractLike, upToDate: string, createdBy?: number | null, fromDate = contract.startDate) {
   const manual = await approvedPaymentSchedule(tx, contract);
+  const links=await readContractInstallmentChequeLinks(tx,contract.id);
+  if (hasUnresolvedInstallmentLinks(links,contract,manual?.plan.id??null)) throw Object.assign(new Error("توجد شيكات مرتبطة بدفعات غير متوافقة مع الجدول المعتمد؛ يلزم مراجعة الارتباط قبل التوليد"),{status:409,expose:true});
   if (manual) {
     const live = await tx.select({id:rentChargesTable.id,installmentId:rentChargesTable.paymentInstallmentId}).from(rentChargesTable).where(and(
       eq(rentChargesTable.contractId,contract.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"),
