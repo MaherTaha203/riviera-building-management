@@ -641,6 +641,52 @@ async function main(): Promise<void> {
   const reapplied=await req("POST",creditPath+"/apply-credit",{...creditBody,expectedAvailableCents:6000,requestKey:"credit-reapply"});
   if(!reapplied.ok)throw Error("REC credit reapply "+reapplied.status+" "+await reapplied.text());
   check((await read("/rent-charges?contractId="+creditContract.id)).every((r:{allocatedILS:number})=>r.allocatedILS===60)&&await ledgerCount()===creditLedger,"REC-INT-05 released credit can be explicitly reapplied");
+  // Foreign existing credit: exact nominal consumption, actual booked cash
+  // preserved, FX-only reclassification and dated reversal.
+  const [foreignTenant]=await db.insert(tenantsTable).values({name:"REC FOREIGN CREDIT QA",phone:"0"}).returning();
+  const [foreignUnit]=await db.insert(unitsTable).values({unitNumber:"REC-FC-"+Date.now(),floor:"1",area:"50",status:"occupied"}).returning();
+  const [foreignContract]=await db.insert(contractsTable).values({contractNumber:"REC-FC-"+Date.now(),tenantId:foreignTenant.id,unitId:foreignUnit.id,startDate:fxDay,endDate:fxEnd.toISOString().slice(0,10),rentAmount:"200",rentAmountILS:"720",currency:"USD",exchangeRate:"3.6",rentBasis:"annual",paymentFrequency:"monthly",status:"active"}).returning();
+  const foreignPath="/contracts/"+foreignContract.id+"/payment-plans";
+  const fa=await req("POST",foreignPath+"/replace",{expectedRevision:0,rows:[{dueDate:fxDay,amount:"100"},{dueDate:fx.today,amount:"100"}]});
+  if(!fa.ok)throw Error("REC foreign approval "+fa.status+" "+await fa.text());
+  const foreignRows=(await read(foreignPath)).activeInstallments as Array<{id:number;dueDate:string}>;
+  for(const row of foreignRows){
+    const label="REC-FC-"+row.id;
+    const [v]=await db.insert(receiptVouchersTable).values({voucherNumber:label,date:fxDay,payerName:"QA",tenantId:foreignTenant.id,amount:"40",amountILS:"144",currency:"USD",exchangeRate:"3.6",paymentMethod:"cheque",chequeNumber:label,bankName:"QA",chequeDate:fxDay,dueDate:row.dueDate}).returning();
+    const [c]=await db.insert(chequesTable).values({chequeNumber:label,type:"incoming",tenantId:foreignTenant.id,amount:"40",amountILS:"144",currency:"USD",exchangeRate:"3.6",bankName:"QA",drawerName:"QA",chequeDate:fxDay,dueDate:row.dueDate,status:"pending",receiptVoucherId:v.id}).returning();
+    const linked=await req("POST",foreignPath+"/link-cheque",{chequeId:c.id,receiptVoucherId:v.id,installmentId:row.id,expectedActiveRevision:1,reason:"QA foreign credit reservation"});
+    if(!linked.ok)throw Error("REC foreign link "+linked.status+" "+await linked.text());
+  }
+  const fg=await req("POST","/rent-charges/generate",{contractId:foreignContract.id,upToDate:fx.today});
+  if(!fg.ok)throw Error("REC foreign generation "+fg.status+" "+await fg.text());
+  const fv=await req("POST","/receipt-vouchers",{date:fx.today,payerName:"QA foreign credit",tenantId:foreignTenant.id,contractId:foreignContract.id,amount:120,currency:"USD",exchangeRate:3.7,amountILS:444,paymentMethod:"cash"});
+  if(!fv.ok)throw Error("REC foreign source "+fv.status+" "+await fv.text());
+  const foreignVoucher=(await fv.json() as {id:number}).id;
+  const foreignCash=Number((await read("/cash-fund")).balanceILS),foreignLedger=await ledgerCount();
+  const foreignReview=await read(foreignPath+"/credit-review");
+  check(foreignReview.candidates.some((v:{receiptVoucherId:number;availableCents:number;availableBookedCents:number})=>v.receiptVoucherId===foreignVoucher&&v.availableCents===12000&&v.availableBookedCents===44400),"REC-INT-04 foreign credit shows nominal and actual booked remainder");
+  const foreignBody={receiptVoucherId:foreignVoucher,installmentId:foreignRows[0].id,expectedActiveRevision:1,expectedAvailableCents:12000,amountCents:6000,date:fx.today,requestKey:"foreign-credit-one",reason:"QA FX-only credit"};
+  const foreignRace=await Promise.all([req("POST",foreignPath+"/apply-credit",foreignBody),req("POST",foreignPath+"/apply-credit",foreignBody)]);
+  if(foreignRace.some(r=>!r.ok))throw Error("REC foreign apply "+(await Promise.all(foreignRace.map(r=>r.text()))).join(" | "));
+  check(foreignRace.map(r=>r.status).sort().join(",")==="200,201","REC-INT-04 foreign credit idempotent");
+  const ff=await req("POST",foreignPath+"/apply-credit",{...foreignBody,installmentId:foreignRows[1].id,expectedAvailableCents:6000,requestKey:"foreign-credit-two"});
+  if(!ff.ok)throw Error("REC foreign second "+ff.status+" "+await ff.text());
+  const foreignSettlement=(await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,foreignVoucher)))[0];
+  check(Number(foreignSettlement.settledContractAmount)===120&&Number(foreignSettlement.bookedAppliedILS)===444&&Number(foreignSettlement.settlementILS)===432&&Number(foreignSettlement.unallocatedBookedILS)===0,"REC-INT-04 foreign existing credit separates historical cash from settlement");
+  check(await ledgerCount()===foreignLedger+4&&Number((await read("/cash-fund")).balanceILS)===foreignCash&&(await read("/account-statements?tenantId="+foreignTenant.id)).closingBalance===288,"REC-INT-07 FX-only reclassification preserves cash, exact receivable");
+  const foreignApplication=(await read(foreignPath+"/credit-review")).applications.find((a:{receiptVoucherId:number;installmentId:number})=>a.receiptVoucherId===foreignVoucher&&a.installmentId===foreignRows[0].id);
+  const frBody={receiptVoucherId:foreignVoucher,applicationId:foreignApplication.id,expectedActiveRevision:1,expectedAvailableCents:0,date:fx.today,requestKey:"foreign-release-one",reason:"QA release FX credit"};
+  const frRace=await Promise.all([req("POST",foreignPath+"/release-credit",frBody),req("POST",foreignPath+"/release-credit",frBody)]);
+  if(frRace.some(r=>!r.ok))throw Error("REC foreign release "+(await Promise.all(frRace.map(r=>r.text()))).join(" | "));
+  check(frRace.map(r=>r.status).sort().join(",")==="200,201","REC-INT-04 foreign release exactly once");
+  const frReview=await read(foreignPath+"/credit-review");
+  check(frReview.candidates.some((r:{receiptVoucherId:number;availableCents:number;availableBookedCents:number})=>r.receiptVoucherId===foreignVoucher&&r.availableCents===6000&&r.availableBookedCents===22200)&&await ledgerCount()===foreignLedger+6&&Number((await read("/cash-fund")).balanceILS)===foreignCash&&(await read("/account-statements?tenantId="+foreignTenant.id)).closingBalance===282,"REC-INT-04 FX release restores actual credit without refund");
+  const foreignBalance=(await read("/contracts")).find((r:{id:number})=>r.id===foreignContract.id).contractualBalance;
+  check(foreignBalance.remainingContractILS===288,"REC-INT-07 unallocated foreign credit valued at contractual rate, not actual FX");
+  const frAgain=await req("POST",foreignPath+"/apply-credit",{...foreignBody,expectedAvailableCents:6000,requestKey:"foreign-credit-again"});
+  if(!frAgain.ok)throw Error("REC foreign reapply "+frAgain.status+" "+await frAgain.text());
+  check((await read("/rent-charges?contractId="+foreignContract.id)).every((r:{allocatedILS:number})=>r.allocatedILS===216)&&Number((await read("/cash-fund")).balanceILS)===foreignCash,"REC-INT-04 reapply foreign credit exactly");
+
   // REC-INT-02: carry a financially protected issued charge into a new
   // prospective revision without reassigning its original cheque identity.
   const [carryTenant]=await db.insert(tenantsTable).values({name:"REC CARRY QA",phone:"0"}).returning();
