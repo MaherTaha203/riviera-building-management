@@ -21,6 +21,9 @@ export interface DashboardSummary {
   activeContractTotalILS?: number;
   activeContractAdjustmentsILS?: number;
   activeContractNetTotalILS?: number;
+  activeContractRemainingILS?: number | null;
+  activeContractYearRemainingILS?: number | null;
+  activeContractReviewCount?: number;
   pendingChequesTotalILS?: number;
   pendingIncomingChequesILS?: number;
   pendingOutgoingChequesILS?: number;

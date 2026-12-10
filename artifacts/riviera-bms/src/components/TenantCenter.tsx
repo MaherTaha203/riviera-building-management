@@ -1,5 +1,6 @@
 import {ReceiptVoucherForm,type ReceiptContext} from "@/components/ReceiptVoucherForm";
 import { StatementSource } from "@/components/FinancialProfile";
+import { ContractBalancePanel } from "@/components/ContractBalancePanel";
 import { ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -56,6 +57,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
   const [tab,setTab]=useState<Tab>(initialTab);
   const [chargeId,setChargeId]=useState<number|null>(initialChargeId??null);
   const [history,setHistory]=useState(false);
+  const [showCancelled,setShowCancelled]=useState(false);
   const [adjust,setAdjust]=useState<Charge|null>(null);
   const [cancelId,setCancelId]=useState<number|null>(null);
   const [generate,setGenerate]=useState(false);
@@ -69,7 +71,7 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
   const cancel=useCancelRentCharge(),cancelLock=useRef(false);
   const tenant=useGetTenant(tenantId);
   const charges=useListRentCharges({tenantId},{query:{enabled:tab==="charges"} as any});
-  const contracts=useListContracts({query:{enabled:tab==="contracts"} as any});
+  const contracts=useListContracts({query:{enabled:tab==="contracts"||tab==="overview"||tab==="charges"} as any});
   const receipts=useListReceiptVouchers({query:{enabled:tab==="receipts"} as any});
   const cheques=useListCheques(undefined,{query:{enabled:tab==="cheques"} as any});
   const docs=useListDocuments({entityType:"tenant",entityId:tenantId},{query:{enabled:tab==="documents"} as any});
@@ -105,26 +107,37 @@ export function TenantCenter({tenantId,initialChargeId,initialTab="overview",onC
         <div className="min-h-0 overflow-y-auto space-y-3 p-1" role="tabpanel">
           {tenant.isError?<DataState query={tenant}>{null}</DataState>:null}
           {tab==="overview"&&<>
+            <DataState query={contracts}><ContractBalancePanel contracts={contractRows.filter(c=>c.status==="active")} scope="العقود النشطة للمستأجر"/></DataState>
             <DataState query={tenant}>
               {person&&<ProfileFields fields={[["الاسم",person.name],["النوع",person.type==="company"?"شركة":"فرد"],["الهاتف",person.phone],["البريد",person.email],["الهوية",person.idNumber],["العنوان",person.address],["ملاحظات",person.notes]]}/>}
             </DataState>
-            <DataState query={statement}>{statement.data&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{[["إجمالي الاستحقاقات",statement.data.totalDebit],["السداد والخصومات",statement.data.totalCredit],[Number(statement.data.closingBalance)<0?"رصيد لصالح المستأجر":"المستحق على المستأجر",Math.abs(Number(statement.data.closingBalance))]].map(([label,value])=><div key={String(label)} className="rounded border p-2 text-sm"><p className="text-muted-foreground">{label}</p><strong>{money(value)}</strong></div>)}</div>}</DataState>
+            <DataState query={statement}>{statement.data&&<div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{[["إجمالي الاستحقاقات",statement.data.totalDebit],["السداد والخصومات",statement.data.totalCredit],[Number(statement.data.closingBalance)<0?"رصيد لصالح المستأجر":"الرصيد المحاسبي المستحق",Math.abs(Number(statement.data.closingBalance))]].map(([label,value])=><div key={String(label)} className="rounded border p-2 text-sm"><p className="text-muted-foreground">{label}</p><strong>{money(value)}</strong></div>)}</div>}</DataState>
             <div className="flex flex-wrap gap-2">
-              <PermissionButton disabled={!fresh} onClick={()=>setReceipt({tenantId,tenantName:person?.name})}>تسجيل قبض</PermissionButton><PermissionButton disabled={!fresh} onClick={()=>setEdit(true)}>تعديل بيانات المستأجر</PermissionButton>
-              <PermissionButton disabled={!fresh} variant="destructive" onClick={()=>setRemove(true)}>حذف المستأجر</PermissionButton>
+              <PermissionButton disabled={!fresh} onClick={()=>setReceipt({tenantId,tenantName:person?.name})}>تسجيل قبض</PermissionButton>
               <Button variant="outline" onClick={()=>setTab("statement")}>كشف الحساب</Button>
+              {canWrite&&<details className="w-full border rounded p-2"><summary className="cursor-pointer text-sm font-medium">إدارة بيانات المستأجر</summary><div className="flex flex-wrap gap-2 pt-2"><PermissionButton variant="outline" disabled={!fresh} onClick={()=>setEdit(true)}>تعديل بيانات المستأجر</PermissionButton><PermissionButton disabled={!fresh} variant="destructive" onClick={()=>setRemove(true)}>حذف المستأجر</PermissionButton></div></details>}
             </div>
           </>}
           {tab==="charges"&&<>
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">اختر استحقاقاً محدداً لإظهار إجراءاته.</p><PermissionButton size="sm" disabled={!fresh} onClick={()=>setGenerate(true)}>توليد استحقاقات</PermissionButton></div>
+            <DataState query={contracts}><ContractBalancePanel contracts={contractRows.filter(c=>c.status==="active")} scope="العقود النشطة للمستأجر"/></DataState>
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">اختر استحقاقاً ثم نفّذ الإجراء من اللوحة أعلاه.</p>{canWrite&&<details><summary className="cursor-pointer text-sm font-medium">إدارة الاستحقاقات</summary><div className="pt-2"><PermissionButton size="sm" variant="outline" disabled={!fresh} onClick={()=>setGenerate(true)}>إنشاء الاستحقاقات</PermissionButton><p className="text-xs text-muted-foreground mt-1">إنشاء قيود مستحقة من العقود، وليس تسجيل قبض.</p></div></details>}</div>
             <DataState query={charges} empty={!chargeRows.length}>
-              <div className="space-y-1">{chargeRows.map(c=><button type="button" key={c.id} data-testid={"tenant-charge-"+c.id} aria-pressed={c.id===chargeId} onClick={()=>{setChargeId(c.id);setHistory(false);}} className={"w-full rounded border p-2 text-start text-sm "+(c.id===chargeId?"border-primary bg-primary/5":"")}><div className="flex items-center justify-between gap-2"><strong>{formatDate(c.dueDate)} · عقد #{c.contractId}</strong><Badge variant="outline">{status[c.status]??c.status}</Badge></div><div className="mt-1 grid grid-cols-3 gap-1 text-xs"><span>المبلغ {money(c.amountILS)}</span><span>المخصص {money(c.allocatedILS)}</span><span>المتبقي {money(c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS))}</span></div></button>)}</div>
-              {selected&&<div className="rounded border p-3 space-y-2"><strong className="text-sm">إجراءات استحقاق {formatDate(selected.dueDate)}</strong><div className="flex flex-wrap gap-2">
-                {selected.status!=="cancelled"&&<PermissionButton size="sm" disabled={!chargeReady} onClick={()=>setAdjust(selected)}>تعديل مالي</PermissionButton>}
-                <Button variant="outline" size="sm" onClick={()=>setHistory(v=>!v)}>سجل التعديلات</Button>
-                {cancelAllowed(selected)&&<PermissionButton size="sm" variant="destructive" disabled={!chargeReady} onClick={()=>setCancelId(selected.id)}>إلغاء الاستحقاق</PermissionButton>}
-                <PermissionButton size="sm" variant="outline" disabled={!chargeReady||selected.status==="cancelled"||Number(selected.amountILS)<=Number(selected.allocatedILS)} onClick={()=>setReceipt({tenantId,tenantName:person?.name,contractId:selected.contractId??undefined,amount:Number(selected.amountILS)-Number(selected.allocatedILS)})}>تسجيل دفعة</PermissionButton>
-              </div>{!cancelAllowed(selected)&&<p className="text-xs text-muted-foreground">الإلغاء غير متاح لهذا الاستحقاق وفق حالته أو ارتباطاته.</p>}{history&&<DataState query={events} empty={!events.data?.length}><ChargeAdjustmentHistory events={events.data}/></DataState>}</div>}
+              {selected&&<div key={selected.id} className="rounded border p-3 space-y-2" data-testid="charge-action-panel">
+                <div className="flex justify-between gap-2 items-center"><strong className="text-sm">استحقاق {formatDate(selected.dueDate)}</strong><span className="text-xs text-muted-foreground">المتبقي {money(selected.status==="cancelled"?0:Number(selected.amountILS)-Number(selected.allocatedILS))}</span></div>
+                {canWrite&&selected.status!=="cancelled"&&Number(selected.amountILS)>Number(selected.allocatedILS)&&<PermissionButton size="sm" disabled={!chargeReady} onClick={()=>setReceipt({tenantId,tenantName:person?.name,contractId:selected.contractId??undefined,amount:Number(selected.amountILS)-Number(selected.allocatedILS)})}>تسجيل دفعة</PermissionButton>}
+                <details className="border-t pt-2">
+                  <summary className="cursor-pointer text-sm font-medium">التعديلات والإجراءات المحاسبية</summary>
+                  <div className="space-y-2 pt-2">
+                    {canWrite&&selected.status!=="cancelled"&&<div><PermissionButton size="sm" variant="outline" disabled={!chargeReady} onClick={()=>setAdjust(selected)}>تعديل مالي</PermissionButton><p className="text-xs text-muted-foreground">تصحيح قيمة الاستحقاق بقيد موثق؛ لا يسجل قبضاً.</p></div>}
+                    <Button variant="outline" size="sm" onClick={()=>setHistory(v=>!v)}>{history?"إخفاء سجل التعديلات":"سجل التعديلات"}</Button>
+                    {canWrite&&cancelAllowed(selected)&&<div><PermissionButton size="sm" variant="destructive" disabled={!chargeReady} onClick={()=>setCancelId(selected.id)}>إلغاء الاستحقاق</PermissionButton><p className="text-xs text-muted-foreground">عكس القيد فقط إذا كان الإلغاء مسموحاً.</p></div>}
+                    {canWrite&&!cancelAllowed(selected)&&<p className="text-xs text-muted-foreground">الإلغاء غير متاح لهذا الاستحقاق وفق حالته أو ارتباطاته.</p>}
+                    {history&&<DataState query={events} empty={!events.data?.length}><ChargeAdjustmentHistory events={events.data}/></DataState>}
+                  </div>
+                </details>
+              </div>}
+              {chargeRows.some(c=>c.status==="cancelled")&&<Button size="sm" variant="ghost" aria-expanded={showCancelled} onClick={()=>setShowCancelled(v=>!v)}>{showCancelled?"إخفاء الملغاة":"عرض الملغاة ("+chargeRows.filter(c=>c.status==="cancelled").length+")"}</Button>}
+              <div className="space-y-1">{chargeRows.filter(c=>showCancelled||c.status!=="cancelled"||c.id===chargeId).map(c=><button type="button" key={c.id} data-testid={"tenant-charge-"+c.id} aria-pressed={c.id===chargeId} onClick={()=>{setChargeId(c.id);setHistory(false);}} className={"w-full rounded border p-2 text-start text-sm "+(c.id===chargeId?"border-primary bg-primary/5":"")}><div className="flex items-center justify-between gap-2"><strong>{formatDate(c.dueDate)} · عقد #{c.contractId}</strong><Badge variant="outline">{status[c.status]??c.status}</Badge></div><div className="mt-1 grid grid-cols-3 gap-1 text-xs"><span>المبلغ {money(c.amountILS)}</span><span>المخصص {money(c.allocatedILS)}</span><span>المتبقي {money(c.status==="cancelled"?0:Number(c.amountILS)-Number(c.allocatedILS))}</span></div></button>)}</div>
             </DataState>
           </>}
           {tab==="contracts"&&<RelatedPanel tab={tab} query={contracts} go={go} rows={contractRows.map(c=>({id:c.id,title:<ProfileLink onClick={()=>{onClose();navigate(entityPath(tenantPath("/contracts",tenantId),"contractId",c.id));}}>{c.contractNumber} · {c.unitNumber}</ProfileLink>,detail:formatDate(c.startDate)+" — "+formatDate(c.endDate),right:<Button size="sm" variant="outline" onClick={()=>setPlan({id:c.id,contractNumber:c.contractNumber})}>جدول الدفعات</Button>}))}/>}

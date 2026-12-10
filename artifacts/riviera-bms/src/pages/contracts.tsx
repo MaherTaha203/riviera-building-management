@@ -1,6 +1,7 @@
 import { useOpenNewSignal } from "@/lib/shortcuts";
 import { FileText as PageIcon } from "lucide-react";
 import { useLocation } from "wouter";
+import { ContractBalancePanel, readBalance, balanceMoney } from "@/components/ContractBalancePanel";
 import { EntityProfile, ProfileFields, ProfileLink } from "@/components/EntityProfile";
 import { TenantContextBanner } from "@/components/TenantContextBanner";
 import { useTenantContext, useTenantScopeGuard, useEntityContext, entityPath, tenantPath } from "@/lib/tenant-context";
@@ -55,11 +56,11 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-const listLabels=["رقم العقد","المستأجر","الوحدة","تاريخ البداية","تاريخ الانتهاء","دورية الدفع","الدفعة (₪)","عدد الدفعات","المعادل السنوي (₪)","إجمالي العقد (₪)","الصافي بعد التعديلات (₪)"];
+const listLabels=["رقم العقد","المستأجر","الوحدة","تاريخ البداية","تاريخ الانتهاء","دورية الدفع","الدفعة (₪)","عدد الدفعات","المعادل السنوي (₪)","إجمالي العقد (₪)","الصافي بعد التعديلات (₪)","المتبقي لنهاية العقد (₪)","المتبقي لنهاية العام (₪)"];
 function listValues(c:any,printed=false){
   const d=contractDisplay(c),date=printed?fmtDate:formatDate,format=printed?fmtMoney:formatAmount;
   const money=(n:number|null)=>n==null?"—":format(n,"ILS");
-  return [c.contractNumber,c.tenantName,c.unitNumber,date(c.startDate),date(c.endDate),d.frequency,paymentLabel(c,n=>money(n)),d.count??"—",money(d.annual),money(d.total),money(c.netContractTotalILS??d.total)];
+  return [c.contractNumber,c.tenantName,c.unitNumber,date(c.startDate),date(c.endDate),d.frequency,paymentLabel(c,n=>money(n)),d.count??"—",money(d.annual),money(d.total),money(readBalance(c)?.netILS??null),money(readBalance(c)?.remainingContractILS??null),money(readBalance(c)?.remainingYearILS??null)];
 }
 
 export default function Contracts() {
@@ -320,8 +321,8 @@ export default function Contracts() {
               { label: "طباعة القائمة", onClick: printList },
               { label: "طباعة كل العقود", onClick: printAllContracts },
             ]}
-            exportSpec={{ filename: "contracts", headers: ["رقم العقد","المستأجر","الوحدة","البداية","الانتهاء","دورية الدفع","الدفعة (شيكل)","الدفعة الأخيرة (شيكل)","عدد الدفعات","المعادل السنوي (شيكل)","إجمالي العقد (شيكل)","الصافي بعد التعديلات (شيكل)","الحالة"],
-              getRows: () => scopedContracts.map((c: any) => {const d=contractDisplay(c);return [c.contractNumber,c.tenantName,c.unitNumber,c.startDate,c.endDate,d.frequency,d.first??"",d.last??"",d.count??"",d.annual??"",d.total??"",c.netContractTotalILS??d.total??"",c.status];}) }}
+            exportSpec={{ filename: "contracts", headers: ["رقم العقد","المستأجر","الوحدة","البداية","الانتهاء","دورية الدفع","الدفعة (شيكل)","الدفعة الأخيرة (شيكل)","عدد الدفعات","المعادل السنوي (شيكل)","إجمالي العقد (شيكل)","الصافي بعد التعديلات (شيكل)","المتبقي لنهاية العقد (شيكل)","المتبقي لنهاية العام (شيكل)","الحالة"],
+              getRows: () => scopedContracts.map((c: any) => {const d=contractDisplay(c);return [c.contractNumber,c.tenantName,c.unitNumber,c.startDate,c.endDate,d.frequency,d.first??"",d.last??"",d.count??"",d.annual??"",d.total??"",readBalance(c)?.netILS??"",readBalance(c)?.remainingContractILS??"",readBalance(c)?.remainingYearILS??"",c.status];}) }}
           />
           <PermissionButton onClick={openNew} className="flex items-center gap-2"><Plus size={16} />إضافة عقد</PermissionButton>
         </div>
@@ -346,7 +347,7 @@ export default function Contracts() {
               <TableHeader>
                 <TableRow>
                   {listLabels.slice(0,10).map((label,i)=><TableHead key={label} className={[6,8,9].includes(i)?"rv-money":[0,2,3,4,7].includes(i)?"rv-center":undefined}>{label}</TableHead>)}
-                  <TableHead className="rv-center">الحالة</TableHead>{canWrite&&<TableHead className="rv-center">الإجراءات</TableHead>}
+                  <TableHead className="rv-money">المتبقي لنهاية العقد</TableHead><TableHead className="rv-center">الحالة</TableHead><TableHead className="rv-center">التفاصيل</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -355,8 +356,8 @@ export default function Contracts() {
                   return (
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-sm ltr-nums"><ProfileLink onClick={()=>showProfile(c.id)}>{c.contractNumber}</ProfileLink></TableCell>
-                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{[5,7,8].includes(i)?<span className="ltr-nums">{value}</span>:value}{i===8&&c.netContractTotalILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{formatAmount(c.netContractTotalILS,"ILS")}</span></div>}</TableCell>)}
-                      <TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell>{canWrite&&<TableCell className="rv-center"><PermissionButton size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>openEdit(c)}>تعديل العقد</PermissionButton></TableCell>}
+                      {listValues(c).slice(1,10).map((value,i)=><TableCell key={i} className={[5,7,8].includes(i)?"rv-money":[1,2,3,6].includes(i)?"rv-center":undefined}>{[5,7,8].includes(i)?<span className="ltr-nums">{value}</span>:value}{i===8&&readBalance(c)?.netILS!=null&&<div className="text-xs text-muted-foreground">الصافي: <span className="ltr-nums">{balanceMoney(readBalance(c)?.netILS)}</span></div>}</TableCell>)}
+                      <TableCell className="rv-money">{balanceMoney(readBalance(c)?.remainingContractILS)}</TableCell><TableCell className="rv-center"><Badge variant={st.variant}>{st.label}</Badge></TableCell><TableCell className="rv-center"><Button size="sm" variant="outline" disabled={isFetching||isError} onClick={()=>showProfile(c.id)}>عرض العقد</Button></TableCell>
                     </TableRow>
                   );
                 })}
@@ -367,30 +368,41 @@ export default function Contracts() {
       </Card>
 
       {contractId!==null&&!open&&<EntityProfile title={"ملف العقد — "+(selected?.contractNumber??"#"+contractId)} description={!canWrite?"للاطلاع فقط":"بيانات العقد وإجراءاته"} testId="contract-center" onClose={()=>{if(!open&&!deleteId&&!attachContract&&!planContract)closeProfile();}}>
-        {selected&&display?<><ProfileFields fields={[
+        {selected&&display?<>
+        <ContractBalancePanel contracts={[selected]}/>
+        <div className="rounded-md border p-3 space-y-2" data-testid="contract-action-panel">
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={!ready} onClick={()=>setPlanContract({id:selected.id,contractNumber:selected.contractNumber})}>اتفاق الدفعات</Button>
+            <PermissionButton variant="outline" disabled={!ready} onClick={()=>openEdit(selected)}>تعديل بيانات العقد</PermissionButton>
+          </div>
+          <p className="text-xs text-muted-foreground">اتفاق الدفعات لتحديد المبالغ والتواريخ؛ تعديل البيانات للمعلومات الإدارية فقط عند وجود قيود مالية.</p>
+          <details className="border-t pt-2">
+            <summary className="cursor-pointer text-sm font-medium">إجراءات أخرى</summary>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <Button variant="outline" disabled={!ready||documentOutputBlocked} onClick={()=>print(<ContractDoc c={selected} attachments={attachmentsByContract[selected.id]??[]}/>,{title:"عقد إيجار "+selected.contractNumber,refNumber:selected.contractNumber})}>طباعة</Button>
+              <Button variant="outline" disabled={!ready} onClick={()=>setAttachContract(selected)}>المرفقات</Button>
+              <PermissionButton variant="destructive" disabled={!ready} onClick={()=>setDeleteId(selected.id)}>حذف العقد</PermissionButton>
+            </div>
+          </details>
+        </div>
+        <ProfileFields fields={[
           ["المستأجر",<ProfileLink onClick={()=>navigate(tenantPath("/tenants",selected.tenantId))}>{selected.tenantName}</ProfileLink>],
           ["الوحدة",<ProfileLink onClick={()=>navigate(entityPath("/units","unitId",selected.unitId))}>{selected.unitNumber}</ProfileLink>],
-          ...listLabels.slice(3).map((label,i)=>[label,display[i+3]] as [string,React.ReactNode]),
+          ...listLabels.slice(3,10).map((label,i)=>[label,display[i+3]] as [string,React.ReactNode]),
           ["الحالة",statusLabels[selected.status]?.label??selected.status],
           [selected.manualPaymentSchedule?"الإيجار وفق أساس العقد الأصلي":selected.rentBasis==="annual"?"إيجار كامل مدة العقد":"إيجار فترة الدفع",formatAmount(selected.rentAmount,selected.currency)],
           ["مبلغ التأمين",selected.depositAmount==null?"—":formatAmount(selected.depositAmount,selected.currency)],
           ["طريقة الدفع",payMethodLabels[selected.paymentMethod]??selected.paymentMethod],
           ["ملاحظات",selected.notes],["شروط إضافية",selected.additionalTerms]
         ]}/>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={!ready||documentOutputBlocked} onClick={()=>print(<ContractDoc c={selected} attachments={attachmentsByContract[selected.id]??[]}/>,{title:"عقد إيجار "+selected.contractNumber,refNumber:selected.contractNumber})}>طباعة</Button>
-          <Button variant="outline" disabled={!ready} onClick={()=>setAttachContract(selected)}>المرفقات</Button>
-          <Button variant="outline" disabled={!ready} onClick={()=>setPlanContract({id:selected.id,contractNumber:selected.contractNumber})}>جدول الدفعات</Button>
-          <PermissionButton disabled={!ready} onClick={()=>openEdit(selected)}>تعديل العقد</PermissionButton>
-          <PermissionButton variant="destructive" disabled={!ready} onClick={()=>setDeleteId(selected.id)}>حذف العقد</PermissionButton>
-        </div></>:<p role="status">{isFetching?"جاري التحميل...":"العقد غير متاح في هذا السياق"}</p>}
+</>:<p role="status">{isFetching?"جاري التحميل...":"العقد غير متاح في هذا السياق"}</p>}
       </EntityProfile>}
       <PaymentPlanDialog contract={planContract} onClose={() => setPlanContract(null)} />
 
       {/* Form Dialog */}
       <Dialog open={canWrite && (open)} onOpenChange={v=>{if(!createLock.current)setOpen(v);}}>
         <DialogContent className="sm:max-w-[850px] flex flex-col overflow-hidden" dir="rtl">
-          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل عقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
+          <DialogHeader className="shrink-0 border-b pb-3 pe-7"><DialogTitle>{editing ? "تعديل بيانات العقد" : "إضافة عقد جديد"}</DialogTitle></DialogHeader>
           {editing!==null&&<div className="flex flex-wrap gap-2 items-center"><Button variant={editSection==="terms"?"default":"outline"} size="sm" onClick={()=>setEditSection("terms")} disabled={editSection==="schedule"}>بيانات العقد</Button><Button variant={editSection==="schedule"?"default":"outline"} size="sm" disabled={JSON.stringify(form)!==baseline.current||update.isPending||editSection==="schedule"} onClick={()=>setEditSection("schedule")}>اتفاق الدفعات</Button>{editSection==="terms"&&JSON.stringify(form)!==baseline.current&&<span className="text-xs text-muted-foreground">احفظ تعديل البيانات قبل تعديل الاتفاق.</span>}</div>}
           {editing!==null&&editSection==="schedule"?<InlinePaymentPlan contractId={editing} onClose={()=>setOpen(false)}/>:<>
           <div className="min-h-0 overflow-y-auto grid gap-2.5 py-1 px-1" inert={reviewNew||creatingPlan||createUncertain}>

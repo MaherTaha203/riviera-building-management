@@ -6,7 +6,7 @@ import { authMiddleware } from "../lib/auth";
 import { smark } from "../lib/diag";
 import { cashBalanceILS, resolveBankBalances } from "../lib/accounts";
 import { computeNotices } from "../lib/notices";
-import { contractChargeSchedule } from "../lib/receivables";
+import { listContracts } from "../lib/listQueries";
 
 const router = Router();
 
@@ -35,16 +35,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
       vacant: sql<number>`count(*) filter (where status = 'vacant')`,
     }).from(unitsTable),
     db.select({ count: sql<number>`count(*)` }).from(tenantsTable),
-    db.select({
-      startDate: contractsTable.startDate,
-      approvedTotal:sql<string|null>`(select p.total_ils from ${contractPaymentPlansTable} p where p.contract_id="contracts"."id" and p.status='approved')`,
-      adjustmentsILS: sql<string>`coalesce((select sum(a.delta_ils) from ${chargeAdjustmentsTable} a join ${rentChargesTable} c on c.id=a.charge_id where c.contract_id="contracts"."id" and c.kind='rent' and c.status<>'cancelled'),0)`,
-      endDate: contractsTable.endDate,
-      rentAmountILS: contractsTable.rentAmountILS,
-      rentBasis: contractsTable.rentBasis,
-      paymentFrequency: contractsTable.paymentFrequency,
-      paymentCount: contractsTable.paymentCount,
-    }).from(contractsTable).where(eq(contractsTable.status, "active")),
+    listContracts().then(rows=>rows.filter(c=>c.status==="active")),
     db.select({ cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)` }).from(receiptVouchersTable),
     db.select({ cash: sql<number>`coalesce(sum(amount_ils) filter (where payment_method = 'cash'), 0)` }).from(paymentVouchersTable),
     db.select({
@@ -66,9 +57,13 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
   ]);
   const totalBankBalance = [...bankBalances.values()].reduce((s, v) => s + v, 0);
   // Full contractual value, independent of charge generation and collections.
-  const activeContractTotalILS = contracts.reduce((sum, c) => sum + (c.approvedTotal==null?contractChargeSchedule(c, c.endDate).reduce((cents, p) => cents + Math.round(p.amountILS * 100), 0):Math.round(Number(c.approvedTotal)*100)), 0) / 100;
-  const activeContractAdjustmentsILS = contracts.reduce((sum,c)=>sum+Math.round(Number(c.adjustmentsILS)*100),0)/100;
+  const activeContractTotalILS = contracts.reduce((sum, c) => sum + Math.round((c.manualPaymentSchedule?.totalILS??c.displaySchedule.totalILS)*100),0)/100;
+  const activeContractAdjustmentsILS = contracts.reduce((sum,c)=>sum+Math.round(Number(c.adjustmentsILS??0)*100),0)/100;
   const activeContractNetTotalILS = Math.round((activeContractTotalILS+activeContractAdjustmentsILS)*100)/100;
+  const contractualSum=(key:"remainingContractILS"|"remainingYearILS")=>contracts.some(c=>c.contractualBalance[key]===null)?null:contracts.reduce((sum,c)=>sum+Math.round(c.contractualBalance[key]!*100),0)/100;
+  const activeContractRemainingILS=contractualSum("remainingContractILS");
+  const activeContractYearRemainingILS=contractualSum("remainingYearILS");
+  const activeContractReviewCount=contracts.filter(c=>c.contractualBalance.needsReview).length;
   const pendingIncomingChequesILS = Number(cheques[0]?.incoming ?? 0);
   const pendingOutgoingChequesILS = Number(cheques[0]?.outgoing ?? 0);
   const pendingChequesTotalILS = Math.round((pendingIncomingChequesILS + pendingOutgoingChequesILS) * 100) / 100;
@@ -120,6 +115,7 @@ router.get("/dashboard/summary", authMiddleware, async (_req, res): Promise<void
     activeContractTotalILS,
     activeContractAdjustmentsILS,
     activeContractNetTotalILS,
+    activeContractRemainingILS,activeContractYearRemainingILS,activeContractReviewCount,
     pendingIncomingChequesILS,
     pendingOutgoingChequesILS,
     pendingChequesTotalILS,

@@ -94,6 +94,8 @@ export default function Arrears() {
 
       {/* Late-fee runner */}
       <Card>
+        <details>
+        <summary className="cursor-pointer px-4 py-3 font-medium text-sm">إدارة رسوم التأخير — إجراءات متقدمة</summary>
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <CardTitle className="text-base flex items-center gap-2">رسوم التأخير {lateFeeOn ? <Badge variant="default">مفعّلة</Badge> : <Badge variant="secondary">معطّلة</Badge>}</CardTitle>
           <PermissionButton disabled={tenantId!==null||!!search.trim()||!lateFeeOn || (pv?.count ?? 0) === 0 || apply.isPending} onClick={() => setConfirmApply(true)}>تطبيق رسوم التأخير</PermissionButton>
@@ -122,6 +124,7 @@ export default function Arrears() {
             </div>
           )}
         </CardContent>
+        </details>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">

@@ -1759,6 +1759,12 @@ components:
           type: number
         activeContractNetTotalILS:
           type: number
+        activeContractRemainingILS:
+          type: ["number", "null"]
+        activeContractYearRemainingILS:
+          type: ["number", "null"]
+        activeContractReviewCount:
+          type: integer
         pendingChequesTotalILS:
           type: number
         pendingIncomingChequesILS:
@@ -2003,6 +2009,34 @@ components:
       type: object
       required: [id, contractNumber, tenantId, unitId, startDate, endDate, rentAmount, currency, status]
       properties:
+        contractualBalance:
+          type: object
+          required: [grossILS, paidILS, postedRentRemainingILS, unattributedTenantCreditILS, netILS, remainingContractILS, remainingYearILS, remainingTodayILS, creditILS, needsReview, adjustmentReview, cutoff]
+          properties:
+            grossILS:
+              type: number
+            paidILS:
+              type: number
+            postedRentRemainingILS:
+              type: number
+            unattributedTenantCreditILS:
+              type: number
+            netILS:
+              type: ["number", "null"]
+            remainingContractILS:
+              type: ["number", "null"]
+            remainingYearILS:
+              type: ["number", "null"]
+            remainingTodayILS:
+              type: ["number", "null"]
+            creditILS:
+              type: ["number", "null"]
+            needsReview:
+              type: boolean
+            adjustmentReview:
+              type: boolean
+            cutoff:
+              type: string
         id:
           type: integer
         contractNumber:

@@ -83,6 +83,9 @@ export interface DashboardSummary {
   activeContractTotalILS?: number;
   activeContractAdjustmentsILS?: number;
   activeContractNetTotalILS?: number;
+  activeContractRemainingILS?: number | null;
+  activeContractYearRemainingILS?: number | null;
+  activeContractReviewCount?: number;
   pendingChequesTotalILS?: number;
   pendingIncomingChequesILS?: number;
   pendingOutgoingChequesILS?: number;
@@ -380,6 +383,20 @@ export const ContractPaymentMethod = {
 } as const;
 
 export interface Contract {
+  contractualBalance?: {
+    grossILS: number;
+    paidILS: number;
+    postedRentRemainingILS: number;
+    unattributedTenantCreditILS: number;
+    netILS: number | null;
+    remainingContractILS: number | null;
+    remainingYearILS: number | null;
+    remainingTodayILS: number | null;
+    creditILS: number | null;
+    needsReview: boolean;
+    adjustmentReview: boolean;
+    cutoff: string;
+  };
   id: number;
   contractNumber: string;
   tenantId: number;
