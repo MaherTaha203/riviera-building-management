@@ -147,7 +147,11 @@ jobs:
       - name: Verify migration schema snapshot has no drift
         run: |
           pnpm --filter @workspace/db run generate --name rec_int_storage_verify
-          test -z "$(git status --porcelain -- lib/db/migrations)"
+          if [ -n "$(git status --porcelain -- lib/db/migrations)" ]; then
+            git status --short -- lib/db/migrations
+            cat lib/db/migrations/*_rec_int_storage_verify.sql
+            exit 1
+          fi
 
       - name: REC-INT-01 reconciliation storage constraints (isolated)
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/test-reconciliation-storage.sql
