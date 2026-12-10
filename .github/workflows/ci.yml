@@ -144,6 +144,9 @@ jobs:
       - name: Schema version guard (journal vs applied migrations)
         run: pnpm --filter @workspace/scripts run check:schema
 
+      - name: REC-INT-01 reconciliation storage constraints (isolated)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/test-reconciliation-storage.sql
+
       - name: Ledger dual-write smoke
         run: pnpm --filter @workspace/api-server run smoke:ledger
 
