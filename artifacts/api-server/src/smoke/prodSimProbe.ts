@@ -33,7 +33,7 @@
 //
 // Exit codes: 0 = every probe acceptable, 1 = at least one failure.
 // ---------------------------------------------------------------------------
-import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, receiptVouchersTable, financialMovementsTable, accountsTable, chequesTable, installmentChequeLinksTable } from "@workspace/db";
+import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, receiptVouchersTable, financialMovementsTable, accountsTable, chequesTable, installmentChequeLinksTable, receiptContractSettlementsTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import app from "../app";
 import { hashPassword } from "../lib/hash";
@@ -400,6 +400,70 @@ async function main(): Promise<void> {
   // operate on coherent fixture state; the real linked bounced cheque remains.
   await db.delete(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,draftCheque.id));
   await db.delete(chequesTable).where(eq(chequesTable.id,draftCheque.id));
+
+  // REC-INT-04–07: real API, same-currency USD cheques with different
+  // booking FX, independently linked to one issued installment. No customer data.
+  const [fxTenant]=await db.insert(tenantsTable).values({name:"REC-FX QA",phone:"0"}).returning();
+  const [fxUnit]=await db.insert(unitsTable).values({unitNumber:"REC-FX-QA-"+Date.now(),floor:"1",area:"50",status:"occupied"}).returning();
+  const fxEnd=new Date(fx.today+"T00:00:00Z");fxEnd.setUTCFullYear(fxEnd.getUTCFullYear()+1);fxEnd.setUTCDate(fxEnd.getUTCDate()-1);
+  const [fxContract]=await db.insert(contractsTable).values({contractNumber:"REC-FX-QA-"+Date.now(),tenantId:fxTenant.id,unitId:fxUnit.id,startDate:fx.today,endDate:fxEnd.toISOString().slice(0,10),rentAmount:"100",rentAmountILS:"360",currency:"USD",exchangeRate:"3.6",rentBasis:"annual",paymentFrequency:"annually",paymentCount:1,status:"active"}).returning();
+  const fxPath="/contracts/"+fxContract.id+"/payment-plans";
+  const fxApproved=await req("POST",fxPath+"/replace",{expectedRevision:0,rows:[{dueDate:fx.today,amount:"100",paymentMethod:"cheque"}]});
+  if(!fxApproved.ok)throw Error("REC FX approval "+fxApproved.status+" "+await fxApproved.text());
+  const fxPlan=await read(fxPath), fxInstallment=fxPlan.installments[0].id;
+  const fxBankResponse=await req("POST","/bank-accounts",{bankName:"REC FX QA",accountNumber:"REC-FX-"+Date.now(),accountName:"QA",currency:"ILS"});
+  if(!fxBankResponse.ok)throw Error("REC FX bank "+fxBankResponse.status+" "+await fxBankResponse.text());
+  const fxBank=await fxBankResponse.json() as {id:number};
+  const fxBankBalance=async()=>Number((await read("/bank-accounts/"+fxBank.id)).balanceILS);
+  const makeFX=async(label:string,amount:string,rate:string,booked:string)=>{
+    const [v]=await db.insert(receiptVouchersTable).values({voucherNumber:"REC-FX-"+label+"-"+Date.now(),date:fx.today,payerName:"FX QA",tenantId:fxTenant.id,amount,amountILS:booked,currency:"USD",exchangeRate:rate,paymentMethod:"cheque",chequeNumber:label,bankName:"QA",chequeDate:fx.today,dueDate:fx.today}).returning();
+    const [c]=await db.insert(chequesTable).values({chequeNumber:label,type:"incoming",tenantId:fxTenant.id,amount,amountILS:booked,currency:"USD",exchangeRate:rate,bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:fx.today,status:"pending",receiptVoucherId:v.id}).returning();
+    const link=await req("POST",fxPath+"/link-cheque",{chequeId:c.id,receiptVoucherId:v.id,installmentId:fxInstallment,expectedActiveRevision:1,reason:"FX QA"});
+    if(!link.ok)throw Error("REC FX link "+link.status+" "+await link.text());
+    return {v,c};
+  };
+  const positiveFX=await makeFX("FX-A","60","3.7","222"),negativeFX=await makeFX("FX-B","40","3.5","140");
+  const fxGenerate=await req("POST","/rent-charges/generate",{contractId:fxContract.id,upToDate:fx.today});
+  if(!fxGenerate.ok)throw Error("REC FX generate "+fxGenerate.status+" "+await fxGenerate.text());
+  const fxCharge=async()=> (await read("/rent-charges?contractId="+fxContract.id))[0];
+  const fxBalance=async()=> (await read("/contracts")).find((c:{id:number})=>c.id===fxContract.id).contractualBalance;
+  const fxStatement=async()=> (await read("/account-statements?tenantId="+fxTenant.id)).closingBalance;
+  const event=(attemptNumber:number,eventType:string,bankAccountId:number|null=fxBank.id)=>({attemptNumber,eventType,eventDate:fx.today,requestKey:attemptNumber+"-"+eventType,reason:"Synthetic lifecycle",bankAccountId});
+  const eventPath=(c:{id:number})=>"/cheques/"+c.id+"/collection-events";
+  const doEvent=async(c:{id:number},body:ReturnType<typeof event>,expected=201)=>{
+    const r=await req("POST",eventPath(c),body);if(r.status!==expected)throw Error("REC lifecycle "+body.eventType+" HTTP "+r.status+" "+await r.text());return r.json();
+  };
+  await doEvent(positiveFX.c,event(1,"cleared"),409);
+  await doEvent(positiveFX.c,event(1,"presented"));
+  check(await fxBankBalance()===0&&(await fxCharge()).allocatedILS===0,"REC-INT-06 presentation posts no money");
+  check((await req("PATCH","/cheques/"+positiveFX.c.id,{status:"bounced"})).status===409,"REC-INT-06 rejects generic PATCH after presentation");
+  const clears=await Promise.all([req("POST",eventPath(positiveFX.c),event(1,"cleared")),req("POST",eventPath(positiveFX.c),event(1,"cleared"))]);
+  if(clears.some(r=>!r.ok))throw Error("REC FX clear "+(await Promise.all(clears.map(r=>r.text()))).join(" | "));
+  check(clears.map(r=>r.status).sort().join(",")==="200,201","REC-INT-06 concurrent clear posts exactly once");
+  const firstSettlement=(await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,positiveFX.v.id)))[0];
+  check(Number(firstSettlement.settlementILS)===216&&Number(firstSettlement.bookedAppliedILS)===222&&Number(firstSettlement.unallocatedBookedILS)===0,"REC-INT-04 positive FX separated");
+  check(await fxBankBalance()===222&&(await fxCharge()).allocatedILS===216&&await fxStatement()===144&&(await fxBalance()).remainingContractILS===144,"REC-INT-07 positive FX consistent bank, charge, contract and statement");
+  const repeatFX=await req("POST","/rent-charges/generate",{contractId:fxContract.id,upToDate:fx.today});
+  check(repeatFX.ok&&(await fxCharge()).allocatedILS===216,"REC-INT-05 FX is not reused by FIFO");
+  await doEvent(negativeFX.c,event(1,"presented"));await doEvent(negativeFX.c,event(1,"cleared"));
+  const secondSettlement=(await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,negativeFX.v.id)))[0];
+  check(Number(secondSettlement.settlementILS)===144&&Number(secondSettlement.bookedAppliedILS)===140&&Number(secondSettlement.unallocatedBookedILS)===0,"REC-INT-04 negative FX separated");
+  check(await fxBankBalance()===362&&(await fxCharge()).allocatedILS===360&&await fxStatement()===0&&(await fxBalance()).remainingContractILS===0,"REC-INT-07 split cheques settle exact contract, bank reflects actual booked amount");
+  await doEvent(positiveFX.c,event(1,"returned"));
+  check(await fxBankBalance()===140&&(await fxCharge()).allocatedILS===144&&await fxStatement()===216&&(await fxBalance()).remainingContractILS===216,"REC-INT-06 actual return reverses only its original settlement");
+  await doEvent(positiveFX.c,event(1,"returned"),200);
+  await doEvent(positiveFX.c,event(2,"requested",null));
+  check(await fxBankBalance()===140&&(await fxCharge()).allocatedILS===144,"REC-INT-06 retry request is not collection");
+  await doEvent(positiveFX.c,event(2,"presented"));await doEvent(positiveFX.c,event(2,"cleared"));
+  const retryEvents=await read(eventPath(positiveFX.c));
+  check(retryEvents.events.length===6&&retryEvents.events.every((e:{originalDueDate:string})=>e.originalDueDate===fx.today),"REC-INT-06 immutable original due date and all six events retained");
+  check(await fxBankBalance()===362&&(await fxCharge()).allocatedILS===360&&await fxStatement()===0&&(await fxBalance()).remainingContractILS===0,"REC-INT-07 same cheque recollection settles once and balances agree");
+  const allFxLegs=await db.select({code:accountsTable.code,kind:accountsTable.kind,amount:financialMovementsTable.amountILS,direction:financialMovementsTable.direction}).from(financialMovementsTable).innerJoin(accountsTable,eq(accountsTable.id,financialMovementsTable.accountId)).where(sql`${financialMovementsTable.sourceType}='cheque' and ${financialMovementsTable.sourceId} in (${positiveFX.c.id},${negativeFX.c.id})`);
+  const sum=(code:string)=>allFxLegs.filter(m=>m.code===code).reduce((n,m)=>n+(m.direction==="credit"?1:-1)*Math.round(Number(m.amount)*100),0);
+  check(sum("1100")===-36000&&sum("4200")===-600&&sum("5200")===400,"REC-INT-07 FX accounts and receivable journal net exactly");
+  check(allFxLegs.reduce((n,m)=>n+(m.direction==="credit"?1:-1)*Math.round(Number(m.amount)*100),0)===0,"REC-INT-07 collection and return journal groups balanced");
+  const fxStatementRows=(await read("/account-statements?tenantId="+fxTenant.id)).entries;
+  check(fxStatementRows.filter((e:{referenceId:number;referenceType:string})=>e.referenceType==="receipt_voucher"&&e.referenceId===positiveFX.v.id).length===3,"REC-INT-07 statement preserves both collections and return");
 
   // CTR-06: paid-charge discount and addition, no fabricated cash effect.
   const target=firstRows.slice().sort((a,b)=>a.id-b.id)[0];
