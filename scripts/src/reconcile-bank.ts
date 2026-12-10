@@ -29,7 +29,7 @@ async function scan() {
            ba.bank_name || ' — ' || ba.account_name as label,
            ba.balance_ils::float8 as stored,
            ( coalesce((select sum(r.amount_ils) from receipt_vouchers r
-                        where r.bank_account_id = ba.id and r.payment_method = 'bank_transfer'), 0)
+                        where r.bank_account_id = ba.id and r.payment_method = 'bank_transfer' and not exists(select 1 from financial_movements r0 join financial_movements o0 on o0.id=r0.reverses_id where o0.source_type='receipt' and o0.source_id=r.id and o0.idempotency_key like 'scoped-receipt:%' and r0.reason like 'scoped-void:%' and r0.status='posted')), 0)
            - coalesce((select sum(p.amount_ils) from payment_vouchers p
                         where p.bank_account_id = ba.id and p.payment_method = 'bank_transfer'), 0)
            + coalesce((select sum(coalesce(s.booked_applied_ils+s.unallocated_booked_ils,ci.amount_ils)) from cheques ci

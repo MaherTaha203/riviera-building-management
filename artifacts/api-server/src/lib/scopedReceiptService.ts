@@ -7,7 +7,7 @@ import {paymentAmountCents as cents} from "./paymentPlan";
 import {settlementAmounts} from "./settlementAmounts";
 import {generateReceiptVoucherNumber} from "./vouchers";
 import {resolveBankAccountId,resolveCashAccountId,requireSystemAccountId,SYSTEM_ACCOUNTS} from "./accounts";
-import {postJournalEntry,type JournalLeg} from "./ledger";
+import {postJournalEntry,reverseMovement,type JournalLeg} from "./ledger";
 import {applyBankDelta} from "./bank";
 import {logAction} from "./audit";
 import type {JwtPayload} from "./auth";
@@ -69,5 +69,40 @@ export async function createScopedReceipt(contractId:number,input:DirectReceiptI
   await tx.update(tenantsTable).set({balance:sql`${tenantsTable.balance}+${a.receivableCents/100}`}).where(eq(tenantsTable.id,tenant.id));
   await logAction(user,"CREATE","receipt_voucher",receipt.id,JSON.stringify({operation:"scoped_receipt",contractId,installmentId:installment.id,requestKey:input.requestKey,reason:input.reason,settlement:a}),tx);
   return {created:true,receiptVoucherId:receipt.id,settlement};
+ });
+}
+
+/** Reverse an actual scoped receipt without deleting its accounting history. */
+export async function reverseScopedReceipt(id:number,input:{date:string;requestKey:string;reason:string;expectedBookedCents:number;expectedSettlementCents:number},user:JwtPayload){
+ return db.transaction(async tx=>{
+  const [v]=await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id,id)).for("update");
+  if(!v)throw fail(404,"سند القبض غير موجود");
+  if(v.tenantId==null||v.contractId==null||!["cash","bank_transfer"].includes(v.paymentMethod))throw conflict("هذا السند ليس قبضاً مباشراً مخصصاً");
+  await lockTenantReceivables(tx,v.tenantId);
+  const [s]=await tx.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,id));
+  if(!s||s.contractId!==v.contractId||cents(s.unallocatedBookedILS)!==0||cents(s.bookedAppliedILS)!==input.expectedBookedCents||cents(s.settlementILS)!==input.expectedSettlementCents||input.date<s.effectiveDate)throw conflict("التسوية أو التاريخ تغير؛ راجع السند");
+  const movements=await tx.select().from(financialMovementsTable).where(and(eq(financialMovementsTable.sourceType,"receipt"),eq(financialMovementsTable.sourceId,id)));
+  const originals=movements.filter(m=>m.reversesId==null),reversals=movements.filter(m=>m.reversesId!=null);
+  const marker="scoped-void:"+createHash("sha256").update(JSON.stringify(input)).digest("hex")+":"+input.reason;
+  if(reversals.length){
+   if(originals.length===reversals.length&&originals.every(o=>reversals.filter(r=>r.reversesId===o.id&&r.reason===marker&&r.txnDate===input.date).length===1))return {alreadyReversed:true,receiptVoucherId:id};
+   throw conflict("السند معكوس سابقاً أو يحتاج تدقيقاً");
+  }
+  const alloc=await tx.select().from(receiptAllocationsTable).where(eq(receiptAllocationsTable.receiptVoucherId,id));
+  if(alloc.length!==1||cents(alloc[0].amountILS)!==input.expectedSettlementCents)throw conflict("التخصيص الأصلي غير مطابق");
+  const [charge]=await tx.select().from(rentChargesTable).where(eq(rentChargesTable.id,alloc[0].rentChargeId)).for("update");
+  if(!charge||charge.contractId!==v.contractId||charge.tenantId!==v.tenantId||charge.status==="cancelled"||cents(charge.allocatedILS)<input.expectedSettlementCents)throw conflict("الاستحقاق الأصلي غير مطابق");
+  const moneyId=v.paymentMethod==="cash"?await resolveCashAccountId(tx):v.bankAccountId==null?null:await resolveBankAccountId(tx,v.bankAccountId);
+  const ar=await requireSystemAccountId(tx,SYSTEM_ACCOUNTS.RECEIVABLE);
+  const fx=input.expectedBookedCents-input.expectedSettlementCents,fxId=fx===0?null:await requireSystemAccountId(tx,fx>0?SYSTEM_ACCOUNTS.FX_GAIN:SYSTEM_ACCOUNTS.FX_LOSS);
+  const net=(account:number|null)=>originals.filter(m=>m.accountId===account).reduce((n,m)=>n+(m.direction==="credit"?1:-1)*cents(m.amountILS),0);
+  if(moneyId==null||originals.length!==(fx===0?2:3)||new Set(originals.map(m=>m.entryId)).size!==1||originals.some(m=>m.txnDate!==s.effectiveDate||m.relatedPartyType!=="tenant"||m.relatedPartyId!==v.tenantId||!m.idempotencyKey?.startsWith("scoped-receipt:"))||net(moneyId)!==input.expectedBookedCents||net(ar)!==-input.expectedSettlementCents||(fx!==0&&net(fxId)!==-fx))throw conflict("قيد السند الأصلي غير مطابق");
+  for(const m of originals)await reverseMovement(tx,m.id,{actualReceiptCorrectionDate:input.date,reason:marker,createdBy:user.userId});
+  await tx.delete(receiptAllocationsTable).where(eq(receiptAllocationsTable.id,alloc[0].id));
+  await tx.update(rentChargesTable).set({allocatedILS:money(cents(charge.allocatedILS)-input.expectedSettlementCents),status:"open"}).where(eq(rentChargesTable.id,charge.id));
+  if(v.paymentMethod==="bank_transfer")await applyBankDelta(tx,{bankAccountId:v.bankAccountId},-input.expectedBookedCents/100);
+  await tx.update(tenantsTable).set({balance:sql`${tenantsTable.balance}-${input.expectedSettlementCents/100}`}).where(eq(tenantsTable.id,v.tenantId));
+  await logAction(user,"UPDATE","receipt_voucher",id,JSON.stringify({operation:"scoped_receipt_reversal",...input,chargeId:charge.id}),tx);
+  return {alreadyReversed:false,receiptVoucherId:id};
  });
 }

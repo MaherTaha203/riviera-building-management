@@ -74,7 +74,7 @@ async function statement(
   const receiptConds: SQL[] = [];
   if (tenantId) receiptConds.push(eq(receiptVouchersTable.tenantId, tenantId));
   if (contractId) receiptConds.push(eq(receiptVouchersTable.contractId, contractId));
-  receiptConds.push(sql`not exists(select 1 from ${installmentChequeLinksTable} il where il.cheque_id=${chequesTable.id})`);
+  receiptConds.push(sql`not exists(select 1 from ${installmentChequeLinksTable} il where il.cheque_id=${chequesTable.id}) and not exists(select 1 from receipt_contract_settlements s where s.receipt_voucher_id=${receiptVouchersTable.id} and ${receiptVouchersTable.paymentMethod} in ('cash','bank_transfer'))`);
   const effectiveDate = sql<string>`case when ${receiptVouchersTable.paymentMethod} = 'cheque' and ${chequesTable.status} = 'cleared' then ${chequesTable.dueDate} else ${receiptVouchersTable.date} end`;
   if (to) receiptConds.push(lte(effectiveDate, to));
   const receipts = await tx.select({ voucher: receiptVouchersTable, effectiveDate, status: chequesTable.status, settlement:receiptContractSettlementsTable })
@@ -115,6 +115,16 @@ async function statement(
     rows.push({date:h.date,credit:collection?Number(h.amount):0,debit:collection?0:Number(h.amount),description:`${h.voucherNumber} - ${h.payerName} - ${collection?"تحصيل الشيك":"ارتجاع الشيك"}`,referenceType:"receipt_voucher",referenceId:h.receiptId,chequeStatus:collection?"cleared":"bounced"});
   }
 
+  const directConds:SQL[]=[eq(financialMovementsTable.sourceType,"receipt"),eq(financialMovementsTable.status,"posted"),isReceivable?eq(accountsTable.code,"1100"):sql`${accountsTable.kind} in ('cash','bank')`,sql`${receiptVouchersTable.paymentMethod} in ('cash','bank_transfer')`];
+  if(tenantId)directConds.push(eq(receiptVouchersTable.tenantId,tenantId));
+  if(contractId)directConds.push(eq(receiptVouchersTable.contractId,contractId));
+  if(to)directConds.push(lte(financialMovementsTable.txnDate,to));
+  const direct=await tx.select({id:receiptVouchersTable.id,number:receiptVouchersTable.voucherNumber,payer:receiptVouchersTable.payerName,date:financialMovementsTable.txnDate,direction:financialMovementsTable.direction,amount:financialMovementsTable.amountILS}).from(financialMovementsTable)
+   .innerJoin(accountsTable,eq(accountsTable.id,financialMovementsTable.accountId))
+   .innerJoin(receiptVouchersTable,eq(receiptVouchersTable.id,financialMovementsTable.sourceId))
+   .innerJoin(receiptContractSettlementsTable,eq(receiptContractSettlementsTable.receiptVoucherId,receiptVouchersTable.id))
+   .where(and(...directConds)).orderBy(asc(financialMovementsTable.id));
+  for(const d of direct){const collection=isReceivable?d.direction==="debit":d.direction==="credit";rows.push({date:d.date,credit:collection?Number(d.amount):0,debit:collection?0:Number(d.amount),description:d.number+" - "+d.payer+(collection?"":" - عكس سند القبض"),referenceType:"receipt_voucher",referenceId:d.id,chequeStatus:null});}
   // Rent charges (debit entries): the accrual that makes the rent a debt on the
   // tenant, whatever they paid before or after it was generated. A cancelled
   // charge is excluded — its ledger accrual is reversed, so it is no longer a
