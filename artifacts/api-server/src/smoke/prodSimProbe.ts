@@ -627,6 +627,20 @@ async function main(): Promise<void> {
   check(await ledgerCount()===creditLedger&&Number((await read("/cash-fund")).balanceILS)===creditCash&&(await read("/account-statements?tenantId="+creditTenant.id)).closingBalance===80,"REC-INT-07 true credit application changes no money location or receivable ledger");
   check((await req("PATCH","/receipt-vouchers/"+creditVoucher,{notes:"blocked"})).status===409,"REC-INT-05 allocated credit source protected");
 
+  const application=(await read(creditPath+"/credit-review")).applications.find((a:{receiptVoucherId:number;installmentId:number})=>a.receiptVoucherId===creditVoucher&&a.installmentId===creditRows[0].id);
+  check(!!application,"REC-INT-05 released allocation has durable application identity");
+  const releaseBody={receiptVoucherId:creditVoucher,applicationId:application.id,expectedActiveRevision:1,expectedAvailableCents:0,date:fx.today,requestKey:"credit-release-one",reason:"QA release original allocation"};
+  const releaseRace=await Promise.all([req("POST",creditPath+"/release-credit",releaseBody),req("POST",creditPath+"/release-credit",releaseBody)]);
+  if(releaseRace.some(r=>!r.ok))throw Error("REC credit release "+(await Promise.all(releaseRace.map(r=>r.text()))).join(" | "));
+  check(releaseRace.map(r=>r.status).sort().join(",")==="200,201","REC-INT-05 release exactly once");
+  check((await req("POST",creditPath+"/release-credit",{...releaseBody,requestKey:"different-release"})).status===409,"REC-INT-05 already released application cannot be consumed twice");
+  const released=await read(creditPath+"/credit-review");
+  check(released.candidates.some((r:{receiptVoucherId:number;availableCents:number})=>r.receiptVoucherId===creditVoucher&&r.availableCents===6000)&&!released.applications.some((r:{id:number})=>r.id===application.id),"REC-INT-05 release restores true credit and preserves original audit");
+  const releasedCharges=await read("/rent-charges?contractId="+creditContract.id);
+  check(releasedCharges.some((r:{allocatedILS:number})=>r.allocatedILS===0)&&releasedCharges.some((r:{allocatedILS:number})=>r.allocatedILS===60)&&await ledgerCount()===creditLedger&&Number((await read("/cash-fund")).balanceILS)===creditCash,"REC-INT-05 release only changes target allocation, no money movement");
+  const reapplied=await req("POST",creditPath+"/apply-credit",{...creditBody,expectedAvailableCents:6000,requestKey:"credit-reapply"});
+  if(!reapplied.ok)throw Error("REC credit reapply "+reapplied.status+" "+await reapplied.text());
+  check((await read("/rent-charges?contractId="+creditContract.id)).every((r:{allocatedILS:number})=>r.allocatedILS===60)&&await ledgerCount()===creditLedger,"REC-INT-05 released credit can be explicitly reapplied");
   // REC-INT-02: carry a financially protected issued charge into a new
   // prospective revision without reassigning its original cheque identity.
   const [carryTenant]=await db.insert(tenantsTable).values({name:"REC CARRY QA",phone:"0"}).returning();

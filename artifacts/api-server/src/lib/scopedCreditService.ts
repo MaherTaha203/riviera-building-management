@@ -1,5 +1,5 @@
 import {canonicalInstallmentId} from "./paymentPlanLinks";
-import {db,contractsTable,receiptVouchersTable,receiptContractSettlementsTable,receiptAllocationsTable,rentChargesTable,financialMovementsTable,chequesTable,chargeAdjustmentsTable,auditLogTable} from "@workspace/db";
+import {db,contractsTable,receiptVouchersTable,receiptContractSettlementsTable,receiptAllocationsTable,rentChargesTable,financialMovementsTable,chequesTable,chargeAdjustmentsTable,auditLogTable,contractPaymentPlansTable,contractPaymentInstallmentsTable} from "@workspace/db";
 import {and,eq,ne,or,isNull,sql} from "drizzle-orm";
 import {approvedPaymentSchedule,lockTenantReceivables} from "./receivables";
 import {scopedAllocationTotals,reservedChequeMinor} from "./scopedAllocationTotals";
@@ -41,7 +41,10 @@ export async function reviewScopedCredits(contractId:number){
    try{const e=await creditEvidence(tx,v,c);if(e.available>0)candidates.push({receiptVoucherId:v.id,voucherNumber:v.voucherNumber,date:v.date,availableCents:e.available,eligible:true});}
    catch(e){if((e as {status?:number}).status!==409)throw e;candidates.push({receiptVoucherId:v.id,voucherNumber:v.voucherNumber,date:v.date,availableCents:null,eligible:false,reason:(e as Error).message});}
   }
-  return {contractId,currency:c.currency,candidates};
+  const events=await tx.select({id:auditLogTable.id,receiptVoucherId:auditLogTable.entityId,type:auditLogTable.entityType,details:auditLogTable.details}).from(auditLogTable).where(or(eq(auditLogTable.entityType,"receipt_credit_application"),eq(auditLogTable.entityType,"receipt_credit_release")));
+  const parsed=events.flatMap(event=>{try{return [{...event,data:JSON.parse(event.details??"")}];}catch{return [];}});
+  const applications=parsed.filter(e=>e.type==="receipt_credit_application"&&e.data?.contractId===c.id&&!parsed.some(r=>r.type==="receipt_credit_release"&&r.data?.applicationId===e.id)).map(e=>({id:e.id,receiptVoucherId:e.receiptVoucherId,installmentId:e.data.installmentId,amountCents:e.data.amountCents,date:e.data.date}));
+  return {contractId,currency:c.currency,candidates,applications};
  });
 }
 type Apply={receiptVoucherId:number;installmentId:number;expectedActiveRevision:number;expectedAvailableCents:number;amountCents:number;date:string;requestKey:string;reason:string};
@@ -78,5 +81,51 @@ export async function applyScopedCredit(contractId:number,input:Apply,user:JwtPa
   await tx.update(rentChargesTable).set({allocatedILS:money(next),status:next===row.amountILSCents?"settled":"open"}).where(eq(rentChargesTable.id,charge.id));
   await logAction(user,"UPDATE","receipt_credit_application",v.id,details,tx);
   return {alreadyApplied:false,receiptVoucherId:v.id,availableCents:left};
+ });
+}
+
+type Release={receiptVoucherId:number;applicationId:number;expectedActiveRevision:number;expectedAvailableCents:number;date:string;requestKey:string;reason:string};
+/** Undo exactly one reviewed allocation, not the collection. Original credit
+ * remains attached to its contract. The audit entry is the immutable identity
+ * of the application, including when the active schedule has been revised. */
+export async function releaseScopedCredit(contractId:number,input:Release,user:JwtPayload){
+ return db.transaction(async tx=>{
+  const [v]=await tx.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id,input.receiptVoucherId)).for("update");
+  if(!v||v.tenantId==null)throw fail(404,"سند الرصيد غير موجود");
+  await lockTenantReceivables(tx,v.tenantId);
+  const [c]=await tx.select().from(contractsTable).where(eq(contractsTable.id,contractId)).for("update");
+  if(!c||c.tenantId!==v.tenantId||v.contractId!==c.id||c.status!=="active")throw conflict("العقد أو السند غير مطابق");
+  const details=JSON.stringify({contractId,...input});
+  const releases=await tx.select().from(auditLogTable).where(and(eq(auditLogTable.entityType,"receipt_credit_release"),eq(auditLogTable.entityId,v.id)));
+  for(const r of releases){
+   let d;try{d=JSON.parse(r.details??"");}catch{throw conflict("سجل تحرير سابق غير قابل للتدقيق");}
+   if(d?.requestKey===input.requestKey){if(d.request!==details)throw conflict("معرف الطلب مستخدم لعملية مختلفة");return {alreadyReleased:true,receiptVoucherId:v.id};}
+   if(d?.applicationId===input.applicationId)throw conflict("تم تحرير هذا التخصيص سابقاً");
+  }
+  const [original]=await tx.select().from(auditLogTable).where(and(eq(auditLogTable.id,input.applicationId),eq(auditLogTable.entityType,"receipt_credit_application"),eq(auditLogTable.entityId,v.id)));
+  let a;try{a=JSON.parse(original?.details??"");}catch{throw conflict("سجل التخصيص الأصلي غير مطابق");}
+  if(!a||a.contractId!==contractId||a.receiptVoucherId!==v.id||!Number.isSafeInteger(a.amountCents)||a.amountCents<=0||input.date<a.date)throw conflict("هوية التخصيص أو التاريخ غير مطابق");
+  const e=await creditEvidence(tx,v,c);
+  if(!e.s||e.available!==input.expectedAvailableCents||e.applied<a.amountCents)throw conflict("الرصيد تغير؛ أعد المراجعة");
+  const [historical]=await tx.select({row:contractPaymentInstallmentsTable,plan:contractPaymentPlansTable}).from(contractPaymentInstallmentsTable).innerJoin(contractPaymentPlansTable,eq(contractPaymentPlansTable.id,contractPaymentInstallmentsTable.planId)).where(and(eq(contractPaymentInstallmentsTable.id,a.installmentId),eq(contractPaymentPlansTable.contractId,c.id)));
+  if(!historical||historical.plan.revision!==a.expectedActiveRevision)throw conflict("الدفعة الأصلية غير مطابقة");
+  const stableId=await canonicalInstallmentId(tx,c.id,historical.row);
+  const plan=await approvedPaymentSchedule(tx,c);
+  if(!plan||plan.plan.revision!==input.expectedActiveRevision)throw conflict("تغير الإصدار المعتمد");
+  const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,c.id),eq(rentChargesTable.paymentInstallmentId,stableId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
+  const row=plan.installments.find(r=>r.id===stableId||r.carriedChargeId===charge?.id);
+  if(!charge||!row||charge.tenantId!==c.tenantId||cents(charge.amountILS)!==row.amountILSCents||charge.dueDate!==row.dueDate)throw conflict("الاستحقاق الحالي غير مطابق");
+  if((await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,charge.id))).length)throw conflict("استحقاق معدل يحتاج مراجعة");
+  const totals=await scopedAllocationTotals(tx,charge,c,stableId);
+  const allocations=await tx.select().from(receiptAllocationsTable).where(and(eq(receiptAllocationsTable.receiptVoucherId,v.id),eq(receiptAllocationsTable.rentChargeId,charge.id)));
+  if(allocations.length!==1||cents(allocations[0].amountILS)<a.amountCents||totals.directMinor<a.amountCents||totals.settledCents<a.amountCents)throw conflict("التخصيص الحالي لا يغطي المبلغ الأصلي");
+  await resolvePeriodForDate(tx,input.date);
+  const left=e.available+a.amountCents,applied=e.applied-a.amountCents,remainingAllocation=cents(allocations[0].amountILS)-a.amountCents;
+  await tx.update(receiptContractSettlementsTable).set({appliedReceiptAmount:money(applied),unallocatedReceiptAmount:money(left),settledContractAmount:money(applied),bookedAppliedILS:money(applied),settlementILS:money(applied),unallocatedBookedILS:money(left)}).where(eq(receiptContractSettlementsTable.receiptVoucherId,v.id));
+  if(remainingAllocation===0)await tx.delete(receiptAllocationsTable).where(eq(receiptAllocationsTable.id,allocations[0].id));
+  else await tx.update(receiptAllocationsTable).set({amountILS:money(remainingAllocation)}).where(eq(receiptAllocationsTable.id,allocations[0].id));
+  await tx.update(rentChargesTable).set({allocatedILS:money(totals.settledCents-a.amountCents),status:"open"}).where(eq(rentChargesTable.id,charge.id));
+  await logAction(user,"UPDATE","receipt_credit_release",v.id,JSON.stringify({contractId,requestKey:input.requestKey,applicationId:input.applicationId,chargeId:charge.id,amountCents:a.amountCents,request:details}),tx);
+  return {alreadyReleased:false,receiptVoucherId:v.id,availableCents:left};
  });
 }

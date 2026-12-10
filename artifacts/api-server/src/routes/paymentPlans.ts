@@ -1,4 +1,4 @@
-import {reviewScopedCredits,applyScopedCredit} from "../lib/scopedCreditService";
+import {reviewScopedCredits,applyScopedCredit,releaseScopedCredit} from "../lib/scopedCreditService";
 import {createScopedReceipt} from "../lib/scopedReceiptService";
 import {validDate} from "../lib/reportRead";
 import { Router } from "express";
@@ -109,5 +109,12 @@ router.post("/contracts/:id/payment-plans/apply-credit",authMiddleware,async(req
  const id=contractIdOf(req.params.id),b=req.body;const positive=(v:unknown,max:number)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0&&v<=max;
  if(id===null||!b||!positive(b.receiptVoucherId,2147483647)||!positive(b.installmentId,2147483647)||!positive(b.expectedActiveRevision,2147483647)||!positive(b.expectedAvailableCents,99_999_999_999_999)||!positive(b.amountCents,99_999_999_999_999)||!validDate(b.date)||b.date>new Date().toISOString().slice(0,10)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000){res.status(400).json({error:"بيانات تخصيص الرصيد غير صالحة"});return;}
  const result=await applyScopedCredit(id,{receiptVoucherId:b.receiptVoucherId,installmentId:b.installmentId,expectedActiveRevision:b.expectedActiveRevision,expectedAvailableCents:b.expectedAvailableCents,amountCents:b.amountCents,date:b.date,requestKey:b.requestKey.trim(),reason:b.reason.trim()},(req as typeof req&{user:JwtPayload}).user);res.status(result.alreadyApplied?200:201).json(result);
+});
+router.post("/contracts/:id/payment-plans/release-credit",authMiddleware,async(req,res):Promise<void>=>{
+ const id=contractIdOf(req.params.id),b=req.body;
+ const positive=(v:unknown,max:number)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0&&v<=max;
+ if(id===null||!b||!positive(b.receiptVoucherId,2147483647)||!positive(b.applicationId,2147483647)||!positive(b.expectedActiveRevision,2147483647)||!Number.isSafeInteger(b.expectedAvailableCents)||b.expectedAvailableCents<0||b.expectedAvailableCents>99_999_999_999_999||!validDate(b.date)||b.date>new Date().toISOString().slice(0,10)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000){res.status(400).json({error:"بيانات تحرير التخصيص غير صالحة"});return;}
+ const result=await releaseScopedCredit(id,{receiptVoucherId:b.receiptVoucherId,applicationId:b.applicationId,expectedActiveRevision:b.expectedActiveRevision,expectedAvailableCents:b.expectedAvailableCents,date:b.date,requestKey:b.requestKey.trim(),reason:b.reason.trim()},(req as typeof req&{user:JwtPayload}).user);
+ res.status(result.alreadyReleased?200:201).json(result);
 });
 export default router;
