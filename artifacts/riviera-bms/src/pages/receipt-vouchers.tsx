@@ -134,7 +134,7 @@ export default function ReceiptVouchers() {
           <PrintExportButton disabled={isLoading || isFetching || isError}
             prints={[{ label: "طباعة السجل", onClick: printRegister }]}
             exportSpec={{ filename: "receipt-vouchers", headers: ["رقم السند","التاريخ","المستلم من","المستأجر","المبلغ","العملة","المبلغ (شيكل)","طريقة الدفع"],
-              getRows: () => [...filtered.map((v: any) => [v.voucherNumber, v.date, v.payerName, v.tenantName ?? "", Number(v.amount), v.currency, Number(v.amountILS), v.paymentMethod]), ["الإجمالي (شيكل)", null, null, null, null, null, filtered.reduce((sum, v) => sum + Number(v.amountILS), 0), null]] }}
+              getRows: () => [...filtered.map((v: any) => [v.voucherNumber, v.date, v.payerName, v.tenantName ?? "", Number(v.amount), v.currency, Number(v.amountILS), v.voided ? `${v.paymentMethod} (معكوس)` : v.paymentMethod]), ["الإجمالي (شيكل)", null, null, null, null, null, filtered.reduce((sum, v: any) => sum + (v.voided ? 0 : Number(v.amountILS)), 0), null]] }}
           />
           <PermissionButton onClick={openNew} className="flex items-center gap-2">
             <Plus size={16} />إصدار سند قبض
@@ -187,7 +187,7 @@ export default function ReceiptVouchers() {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="font-semibold text-emerald-600 rv-money"><span className="ltr-nums">{formatAmount(v.amountILS, "ILS")}</span></TableCell>
+                  <TableCell className="font-semibold text-emerald-600 rv-money"><span className="ltr-nums">{formatAmount(v.amountILS, "ILS")}{(v as any).voided ? " (معكوس)" : ""}</span></TableCell>
                   <TableCell className="text-muted-foreground text-sm">{v.notes ?? "—"}</TableCell>
                 </TableRow>
                 );

@@ -14,14 +14,14 @@ import { CreateReceiptVoucherBody, UpdateReceiptVoucherBody } from "@workspace/a
 import { validVoucherAmounts } from "../lib/voucherValidation";
 
 import {reverseScopedReceipt} from "../lib/scopedReceiptService";
-import {scopedReceiptVoided} from "../lib/scopedReceiptVoided";
+import {scopedReceiptVoided,scopedReceiptOrigin} from "../lib/scopedReceiptVoided";
 import {validDate} from "../lib/reportRead";
 const router = Router();
 
 const toNum = (v: unknown) => v != null ? Number(v) : null;
 
 router.get("/receipt-vouchers", authMiddleware, async (_req, res): Promise<void> => {
-  const vouchers = await db.select({voucher:receiptVouchersTable,voided:scopedReceiptVoided}).from(receiptVouchersTable).orderBy(sql`date desc, id desc`);
+  const vouchers = await db.select({voucher:receiptVouchersTable,voided:scopedReceiptVoided,scopedOrigin:scopedReceiptOrigin}).from(receiptVouchersTable).orderBy(sql`date desc, id desc`);
   const tenants = await db.select({ id: tenantsTable.id, name: tenantsTable.name }).from(tenantsTable);
   const contracts = await db.select({ id: contractsTable.id, contractNumber: contractsTable.contractNumber, unitId: contractsTable.unitId }).from(contractsTable);
   const units = await db.select({ id: unitsTable.id, unitNumber: unitsTable.unitNumber }).from(unitsTable);
@@ -34,8 +34,8 @@ router.get("/receipt-vouchers", authMiddleware, async (_req, res): Promise<void>
   const contractMap = Object.fromEntries(contracts.map(c => [c.id, { number: c.contractNumber, unitId: c.unitId }]));
   const unitMap = Object.fromEntries(units.map(u => [u.id, u.unitNumber]));
   const chequeByVoucher = Object.fromEntries(cheques.filter(c => c.receiptVoucherId != null).map(c => [c.receiptVoucherId as number, c]));
-  res.json(vouchers.map(({voucher:v,voided}) => ({
-    voided,
+  res.json(vouchers.map(({voucher:v,voided,scopedOrigin}) => ({
+    voided,canReverseScoped:scopedOrigin&&!voided,
     ...v,
     amount: Number(v.amount),
     exchangeRate: Number(v.exchangeRate),
@@ -161,12 +161,12 @@ router.post("/receipt-vouchers", authMiddleware, validateBody(CreateReceiptVouch
 
 router.get("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const [record] = await db.select({voucher:receiptVouchersTable,voided:scopedReceiptVoided}).from(receiptVouchersTable).where(eq(receiptVouchersTable.id,id));
+  const [record] = await db.select({voucher:receiptVouchersTable,voided:scopedReceiptVoided,scopedOrigin:scopedReceiptOrigin}).from(receiptVouchersTable).where(eq(receiptVouchersTable.id,id));
   const v=record?.voucher;
   if (!v) { res.status(404).json({ error: "Not found" }); return; }
   const [cheque] = await db.select({ id: chequesTable.id, status: chequesTable.status }).from(chequesTable).where(eq(chequesTable.receiptVoucherId, id));
   const [settlement]=await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,id));
-  res.json({ ...v,voided:record!.voided,contractSettlement:settlement??null,installmentProtected:!!settlement||!!(cheque&&(await db.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,cheque.id))).length), amount: Number(v.amount), exchangeRate: Number(v.exchangeRate), amountILS: Number(v.amountILS), previousBalance: toNum(v.previousBalance), newBalance: toNum(v.newBalance), chequeId: cheque?.id ?? null, chequeStatus: cheque?.status ?? null });
+  res.json({ ...v,voided:record!.voided,canReverseScoped:record!.scopedOrigin&&!record!.voided,contractSettlement:settlement??null,installmentProtected:!!settlement||!!(cheque&&(await db.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,cheque.id))).length), amount: Number(v.amount), exchangeRate: Number(v.exchangeRate), amountILS: Number(v.amountILS), previousBalance: toNum(v.previousBalance), newBalance: toNum(v.newBalance), chequeId: cheque?.id ?? null, chequeStatus: cheque?.status ?? null });
 });
 
 router.post("/receipt-vouchers/:id/reverse-scoped",authMiddleware,async(req,res):Promise<void>=>{

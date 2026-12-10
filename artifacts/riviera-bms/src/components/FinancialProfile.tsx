@@ -53,7 +53,7 @@ export function VoucherProfile({id,record,receipt,busy,blocked,onClose,onEdit,on
     <PermissionButton disabled={busy||!!v?.installmentProtected} onClick={onEdit}>تعديل السند</PermissionButton>
     <PermissionButton variant="destructive" disabled={busy||locked} onClick={onDelete}>إلغاء السند</PermissionButton>
     {receipt&&v?.voided&&<p role="status" className="text-xs text-destructive">سند معكوس — محفوظ للتدقيق ولا يمثل قبضاً قائماً.</p>}
-    {receipt&&v?.contractSettlement&&!v.voided&&["cash","bank_transfer"].includes(v.paymentMethod)&&<ScopedReceiptReversalPanel key={v.id} receipt={v}/>}
+    {receipt&&v?.contractSettlement&&v.canReverseScoped&&!v.voided&&["cash","bank_transfer"].includes(v.paymentMethod)&&<ScopedReceiptReversalPanel key={v.id} receipt={v}/>}
     {locked&&<p className="text-xs text-muted-foreground">{v?.installmentProtected?"السند مرتبط بدفعة محمية؛ استخدم سجل الشيك أو إجراء التصحيح المخصص حسب وسيلة الدفع.":"الشيك غير معلق؛ لا يمكن إلغاء السند وتخضع التعديلات لقيود التسوية الحالية."}</p>}
   </FinancialProfile>;
 }
