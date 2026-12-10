@@ -375,7 +375,8 @@ async function main(): Promise<void> {
     check((await req("POST",linkPath+"/"+endpoint,{expectedRevision:2,rows:linkRows})).status===409,"REC-INT-02 blocks "+endpoint+" with actual cheque");
   }
   for(const endpoint of ["reschedule","amendment"]){
-    check((await req("GET",linkPath+"/"+endpoint)).status===409,"REC-INT-02 blocks "+endpoint+" preview with actual cheque");
+    const protectedContext=await read(linkPath+"/"+endpoint);
+    check(protectedContext.locked.length===1&&protectedContext.locked[0].carriedInstallmentId===protectedId&&protectedContext.locked[0].carriedChargeId===null,"REC-INT-02 "+endpoint+" preview freezes original linked row without issuing charge");
   }
   check((await req("PATCH","/cheques/"+fixtureCheque.id,{status:"bounced"})).ok,"uncollected fixture cheque can bounce");
   check((await req("POST",linkPath+"/approve",{expectedRevision:2})).status===409,"bounced cheque still protects installment identity");
