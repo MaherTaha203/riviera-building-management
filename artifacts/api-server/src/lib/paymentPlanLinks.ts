@@ -36,6 +36,6 @@ export function hasUnresolvedInstallmentLinks(links:readonly InstallmentChequeLi
   return links.some(l=>l.planId!==activePlanId||l.planStatus!=="approved"||l.chequeType!=="incoming"||l.chequeTenantId!==contract.tenantId||
     (l.receiptVoucherId!=null&&(l.receiptTenantId!==contract.tenantId||(l.receiptContractId!=null&&l.receiptContractId!==contract.id))));
 }
-export const installmentLinkRevisionError = "للجدول دفعات مرتبطة بشيكات فعلية؛ يلزم إجراء مراجعة يحافظ على هوية الدفعات وارتباطاتها قبل تغيير الإصدار. إعادة تقديم الشيك لا تتطلب تغيير جدول الدفعات.";
+export const installmentLinkRevisionError = "للجدول دفعات مرتبطة بشيكات أو تسويات فعلية؛ يلزم إجراء مراجعة يحافظ على هويتها قبل تغيير الإصدار. إعادة تقديم الشيك لا تتطلب تغيير الجدول.";
 
 export async function hasScopedReceiptHistory(exec:Exec,contractId:number){return (await exec.select({id:receiptContractSettlementsTable.receiptVoucherId}).from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.contractId,contractId)).limit(1)).length>0;}

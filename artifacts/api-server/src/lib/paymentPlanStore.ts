@@ -46,7 +46,7 @@ export async function readPaymentPlans(contractId: number) {
   const links=await readContractInstallmentChequeLinks(db,contractId);
   const publicLinks=links.map(l=>({installmentId:l.installmentId,planRevision:l.planRevision,chequeId:l.chequeId,chequeNumber:l.chequeNumber,chequeStatus:l.chequeStatus,receiptVoucherId:l.receiptVoucherId}));
   const activeRows=active?(latest?.id===active.id?installments:await db.select().from(contractPaymentInstallmentsTable).where(eq(contractPaymentInstallmentsTable.planId,active.id)).orderBy(asc(contractPaymentInstallmentsTable.position))):[];
-  return { tenantId:contract.tenantId,activeInstallments:activeRows.map(r=>({id:r.id,dueDate:r.dueDate,amount:r.amount})),issuedCharges:issued, agreement:paymentAgreement(contract,active),latest,
+  return { tenantId:contract.tenantId,activeInstallments:activeRows.map(r=>({id:r.id,dueDate:r.dueDate,amount:r.amount,issued:issued.find(c=>c.installmentId===r.id)??null})),issuedCharges:issued, agreement:paymentAgreement(contract,active),latest,
     installments:installments.map(r=>({...r,issued:issued.find(c=>r.carriedChargeId!=null?c.id===r.carriedChargeId:c.installmentId===r.id)??null,
       linkedCheques:publicLinks.filter(l=>l.installmentId===r.id),identityProtected:links.some(l=>l.installmentId===r.id)})),
     revisions:plans,active,hasHistory:!!history,linkedCheques:publicLinks,
