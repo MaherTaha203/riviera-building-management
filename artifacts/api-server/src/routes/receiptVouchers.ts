@@ -161,10 +161,12 @@ router.post("/receipt-vouchers", authMiddleware, validateBody(CreateReceiptVouch
 
 router.get("/receipt-vouchers/:id", authMiddleware, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const [v] = await db.select().from(receiptVouchersTable).where(eq(receiptVouchersTable.id, id));
+  const [record] = await db.select({voucher:receiptVouchersTable,voided:scopedReceiptVoided}).from(receiptVouchersTable).where(eq(receiptVouchersTable.id,id));
+  const v=record?.voucher;
   if (!v) { res.status(404).json({ error: "Not found" }); return; }
   const [cheque] = await db.select({ id: chequesTable.id, status: chequesTable.status }).from(chequesTable).where(eq(chequesTable.receiptVoucherId, id));
-  res.json({ ...v, amount: Number(v.amount), exchangeRate: Number(v.exchangeRate), amountILS: Number(v.amountILS), previousBalance: toNum(v.previousBalance), newBalance: toNum(v.newBalance), chequeId: cheque?.id ?? null, chequeStatus: cheque?.status ?? null });
+  const [settlement]=await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,id));
+  res.json({ ...v,voided:record!.voided,contractSettlement:settlement??null,installmentProtected:!!settlement||!!(cheque&&(await db.select().from(installmentChequeLinksTable).where(eq(installmentChequeLinksTable.chequeId,cheque.id))).length), amount: Number(v.amount), exchangeRate: Number(v.exchangeRate), amountILS: Number(v.amountILS), previousBalance: toNum(v.previousBalance), newBalance: toNum(v.newBalance), chequeId: cheque?.id ?? null, chequeStatus: cheque?.status ?? null });
 });
 
 router.post("/receipt-vouchers/:id/reverse-scoped",authMiddleware,async(req,res):Promise<void>=>{

@@ -8,6 +8,7 @@ import { usePermissions, PermissionButton } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { formatAmount, formatDate } from "@/lib/format";
 import type { ReactNode } from "react";
+import {ScopedReceiptReversalPanel} from "./ScopedReceiptReversalPanel";
 
 export const payMethodLabels:Record<string,string>={cash:"نقداً",bank_transfer:"حوالة بنكية",cheque:"شيك",other:"أخرى"};
 export const chequeStatusColors:Record<string,"default"|"secondary"|"destructive"|"outline">={pending:"secondary",deposited:"secondary",cleared:"default",bounced:"destructive",cancelled:"outline"};
@@ -51,6 +52,8 @@ export function VoucherProfile({id,record,receipt,busy,blocked,onClose,onEdit,on
     <Button variant="outline" disabled={busy} onClick={onPrint}>طباعة</Button>
     <PermissionButton disabled={busy||!!v?.installmentProtected} onClick={onEdit}>تعديل السند</PermissionButton>
     <PermissionButton variant="destructive" disabled={busy||locked} onClick={onDelete}>إلغاء السند</PermissionButton>
+    {receipt&&v?.voided&&<p role="status" className="text-xs text-destructive">سند معكوس — محفوظ للتدقيق ولا يمثل قبضاً قائماً.</p>}
+    {receipt&&v?.contractSettlement&&!v.voided&&["cash","bank_transfer"].includes(v.paymentMethod)&&<ScopedReceiptReversalPanel key={v.id} receipt={v}/>}
     {locked&&<p className="text-xs text-muted-foreground">{v?.installmentProtected?"السند مرتبط بدفعة محمية؛ استخدم سجل الشيك أو إجراء التصحيح المخصص حسب وسيلة الدفع.":"الشيك غير معلق؛ لا يمكن إلغاء السند وتخضع التعديلات لقيود التسوية الحالية."}</p>}
   </FinancialProfile>;
 }
@@ -70,8 +73,8 @@ export function useVoucherRegister(rows:any[],receipt:boolean){
     {label:"التاريخ",render:(v:any)=><span className="ltr-nums">{fmtDate(v.date)}</span>},
     {label:receipt?"الدافع":"المستفيد",render:(v:any)=>receipt?v.payerName:v.beneficiaryName},
     ...(receipt?[]:[{label:"البند",render:(v:any)=>v.category}]),
-    {label:"المبلغ (شيكل)",render:(v:any)=><span className="ltr-nums">{fmtMoney(v.amountILS,"ILS")}</span>}
-  ]} rows={rows} footer={<tr><td colSpan={receipt?3:4}>الإجمالي</td><td className="ltr-nums">{fmtMoney(rows.reduce((s,v)=>s+Number(v.amountILS),0),"ILS")}</td></tr>}/>,{title:"سجل سندات "+(receipt?"القبض":"الصرف")});
+    {label:"المبلغ (شيكل)",render:(v:any)=><span className="ltr-nums">{fmtMoney(v.amountILS,"ILS")}{v.voided?" (معكوس)":""}</span>}
+  ]} rows={rows} footer={<tr><td colSpan={receipt?3:4}>الإجمالي</td><td className="ltr-nums">{fmtMoney(rows.reduce((s,v)=>s+(v.voided?0:Number(v.amountILS)),0),"ILS")}</td></tr>}/>,{title:"سجل سندات "+(receipt?"القبض":"الصرف")});
 }
 
 export function StatementSource({entry,children}:{entry:{referenceType:string;referenceId:number;chargeId?:number|null};children:ReactNode}){
