@@ -486,6 +486,49 @@ async function main(): Promise<void> {
   const reopened=await req("POST",fxPeriodPath+"/reopen");
   if(!reopened.ok)throw Error("REC FX reopen "+reopened.status+" "+await reopened.text());
 
+  // REC-INT-03/05 direct receipts: cash, bank and a reserved cheque can pay
+  // one installment in the same currency, without cross-contract FIFO.
+  const [directTenant]=await db.insert(tenantsTable).values({name:"REC DIRECT QA",phone:"0"}).returning();
+  const [directUnit]=await db.insert(unitsTable).values({unitNumber:"REC-DIRECT-"+Date.now(),floor:"1",area:"50",status:"occupied"}).returning();
+  const [directContract]=await db.insert(contractsTable).values({contractNumber:"REC-DIRECT-"+Date.now(),tenantId:directTenant.id,unitId:directUnit.id,startDate:fx.today,endDate:fxEnd.toISOString().slice(0,10),rentAmount:"100",rentAmountILS:"360",currency:"USD",exchangeRate:"3.6",rentBasis:"annual",paymentFrequency:"monthly",status:"active"}).returning();
+  const directPlanPath="/contracts/"+directContract.id+"/payment-plans";
+  const directApproval=await req("POST",directPlanPath+"/replace",{expectedRevision:0,rows:[{dueDate:fx.today,amount:"100"}]});
+  if(!directApproval.ok)throw Error("REC direct approval "+directApproval.status+" "+await directApproval.text());
+  const directInstallment=(await read(directPlanPath)).activeInstallments[0].id;
+  const directGen=await req("POST","/rent-charges/generate",{contractId:directContract.id,upToDate:fx.today});
+  if(!directGen.ok)throw Error("REC direct generation "+directGen.status+" "+await directGen.text());
+  const directCharge=(await directGen.json() as Array<{id:number}>)[0];
+  const directPath=directPlanPath+"/collect-direct";
+  const cashStart=Number((await read("/cash-fund")).balanceILS),bankStart=await fxBankBalance();
+  const directBody={installmentId:directInstallment,expectedActiveRevision:1,date:fx.today,currency:"USD",nominalCents:2500,bookedCents:9500,method:"cash",bankAccountId:null,requestKey:"rec-direct-cash",reason:"QA direct settlement"};
+  const directRace=await Promise.all([req("POST",directPath,directBody),req("POST",directPath,directBody)]);
+  if(directRace.some(r=>!r.ok))throw Error("REC direct cash "+(await Promise.all(directRace.map(r=>r.text()))).join(" | "));
+  const directResults=await Promise.all(directRace.map(r=>r.json())) as Array<{receiptVoucherId:number}>;
+  check(directRace.map(r=>r.status).sort().join(",")==="200,201"&&directResults[0].receiptVoucherId===directResults[1].receiptVoucherId,"REC-INT-05 direct cash concurrent creation is idempotent");
+  const directReceipt=directResults[0].receiptVoucherId;
+  check(Number((await read("/cash-fund")).balanceILS)===cashStart+95&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===90,"REC-INT-05 direct cash separates actual amount from contractual value");
+  check((await req("POST",directPath,{...directBody,bookedCents:9600})).status===409,"REC-INT-05 conflicting request key rejected");
+  const [directVoucher]=await db.insert(receiptVouchersTable).values({voucherNumber:"REC-DIRECT-QA-"+Date.now(),date:fx.today,payerName:"QA",tenantId:directTenant.id,amount:"40",amountILS:"148",currency:"USD",exchangeRate:"3.7",paymentMethod:"cheque",chequeNumber:"REC-DIRECT-QA",bankName:"QA",chequeDate:fx.today,dueDate:fx.today}).returning();
+  const [directCheque]=await db.insert(chequesTable).values({chequeNumber:"REC-DIRECT-QA",type:"incoming",tenantId:directTenant.id,amount:"40",amountILS:"148",currency:"USD",exchangeRate:"3.7",bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:fx.today,status:"pending",receiptVoucherId:directVoucher.id}).returning();
+  const directLink=await req("POST",directPlanPath+"/link-cheque",{chequeId:directCheque.id,receiptVoucherId:directVoucher.id,installmentId:directInstallment,expectedActiveRevision:1,reason:"QA split"});
+  if(!directLink.ok)throw Error("REC direct link "+directLink.status+" "+await directLink.text());
+  const bankBody={...directBody,method:"bank_transfer",bankAccountId:fxBank.id,requestKey:"rec-direct-bank",nominalCents:3500,bookedCents:11900};
+  check((await req("POST",directPath,{...bankBody,nominalCents:3600})).status===409,"REC-INT-05 protects nominal reservation for pending linked cheque");
+  const directBank=await req("POST",directPath,bankBody);
+  if(!directBank.ok)throw Error("REC direct bank "+directBank.status+" "+await directBank.text());
+  check(await fxBankBalance()===bankStart+119&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===216,"REC-INT-05 direct bank settlement respects protected installment");
+  check((await read("/account-statements?tenantId="+directTenant.id)).closingBalance===144,"REC-INT-07 cash and bank statement uses contractual not booked amount");
+  check((await req("PATCH","/receipt-vouchers/"+directReceipt,{notes:"blocked"})).status===409&&(await req("DELETE","/receipt-vouchers/"+directReceipt)).status===409,"REC-INT-05 direct settlement cannot be mutated or deleted via legacy voucher route");
+  check((await req("GET",directPlanPath+"/reschedule")).status===409,"REC-INT-05 direct settlement protects agreement revision");
+  await doEvent(directCheque,{...event(1,"presented"),eventDate:fx.today});
+  await doEvent(directCheque,{...event(1,"cleared",fxBank.id,14800),eventDate:fx.today});
+  check(await fxBankBalance()===bankStart+267&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===360&&(await read("/account-statements?tenantId="+directTenant.id)).closingBalance===0,"REC-INT-05 mixed cash bank cheque exact settlement");
+  const directCurrent=(await read("/contracts")).find((c:{id:number})=>c.id===directContract.id).contractualBalance;
+  check(directCurrent.remainingContractILS===0&&directCurrent.creditILS===0,"REC-INT-07 no false FX credit on mixed receipts");
+  check((await req("POST","/rent-charges/"+directCharge.id+"/adjustments",{requestKey:"direct-adjust",effectiveDate:fx.today,reason:"QA refuse",deltaCents:-100,expectedAmountCents:36000,expectedAllocatedCents:36000})).status===409,"REC-INT-05 protected settlement cannot be released through generic adjustment");
+  const repeatDirect=await req("POST","/rent-charges/generate",{contractId:directContract.id,upToDate:fx.today});
+  check(repeatDirect.ok&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===360,"REC-INT-05 generic FIFO cannot consume direct FX");
+
   // CTR-06: paid-charge discount and addition, no fabricated cash effect.
   const target=firstRows.slice().sort((a,b)=>a.id-b.id)[0];
   const pay=await req("POST","/receipt-vouchers",{date:fx.today,payerName:"CTR06 QA",tenantId:planTenant.id,contractId:planContract.id,amount:target.amountILS,amountILS:target.amountILS,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
