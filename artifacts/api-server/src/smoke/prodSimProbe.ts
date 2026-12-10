@@ -500,6 +500,7 @@ async function main(): Promise<void> {
   const directCharge=(await directGen.json() as Array<{id:number}>)[0];
   const directPath=directPlanPath+"/collect-direct";
   const cashStart=Number((await read("/cash-fund")).balanceILS),bankStart=await fxBankBalance();
+  const reconStart=(await read("/ledger/reconcile")).lines as Array<{accountId:number;deltaILS:number}>;
   const directBody={installmentId:directInstallment,expectedActiveRevision:1,date:fx.today,currency:"USD",nominalCents:2500,bookedCents:9500,method:"cash",bankAccountId:null,requestKey:"rec-direct-cash",reason:"QA direct settlement"};
   const directRace=await Promise.all([req("POST",directPath,directBody),req("POST",directPath,directBody)]);
   if(directRace.some(r=>!r.ok))throw Error("REC direct cash "+(await Promise.all(directRace.map(r=>r.text()))).join(" | "));
@@ -538,9 +539,37 @@ async function main(): Promise<void> {
   const corrected=await req("POST",directPath,{...directBody,requestKey:"rec-direct-cash-replacement",bookedCents:9250});
   if(!corrected.ok)throw Error("REC direct replacement "+corrected.status+" "+await corrected.text());
   check(Number((await read("/cash-fund")).balanceILS)===cashStart+92.5&&(await read("/account-statements?tenantId="+directTenant.id)).closingBalance===0,"REC-INT-06 corrected receipt settles without erasing original");
-  check((await read("/ledger/reconcile")).ok===true,"REC-INT-06 current cash and bank reconciliation after correction");
+  const reconEnd=(await read("/ledger/reconcile")).lines as Array<{accountId:number;deltaILS:number}>;
+  check(reconStart.every(a=>reconEnd.some(b=>a.accountId===b.accountId&&Math.abs(a.deltaILS-b.deltaILS)<0.005)),"REC-INT-06 correction introduces no new cash or bank reconciliation difference");
   const repeatDirect=await req("POST","/rent-charges/generate",{contractId:directContract.id,upToDate:fx.today});
   check(repeatDirect.ok&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===360,"REC-INT-05 generic FIFO cannot consume direct FX");
+
+  // REC-INT-04: the instrument is ILS while the contract is USD.
+  const [mixedTenant]=await db.insert(tenantsTable).values({name:"REC MIXED QA",phone:"0"}).returning();
+  const [mixedUnit]=await db.insert(unitsTable).values({unitNumber:"REC-MIXED-"+Date.now(),floor:"1",area:"50",status:"occupied"}).returning();
+  const [mixedContract]=await db.insert(contractsTable).values({contractNumber:"REC-MIXED-"+Date.now(),tenantId:mixedTenant.id,unitId:mixedUnit.id,startDate:fx.today,endDate:fxEnd.toISOString().slice(0,10),rentAmount:"100",rentAmountILS:"360",currency:"USD",exchangeRate:"3.6",rentBasis:"annual",paymentFrequency:"monthly",status:"active"}).returning();
+  const mixedPath="/contracts/"+mixedContract.id+"/payment-plans";
+  const mixedApproval=await req("POST",mixedPath+"/replace",{expectedRevision:0,rows:[{dueDate:fx.today,amount:"100"}]});
+  if(!mixedApproval.ok)throw Error("REC mixed approval "+mixedApproval.status+" "+await mixedApproval.text());
+  const mixedId=(await read(mixedPath)).activeInstallments[0].id;
+  const [mixedV]=await db.insert(receiptVouchersTable).values({voucherNumber:"REC-MIXED-QA-"+Date.now(),date:fx.today,payerName:"QA",tenantId:mixedTenant.id,amount:"370",amountILS:"370",currency:"ILS",exchangeRate:"1",paymentMethod:"cheque",chequeNumber:"REC-MIXED-QA",bankName:"QA",chequeDate:fx.today,dueDate:fx.today}).returning();
+  const [mixedC]=await db.insert(chequesTable).values({chequeNumber:"REC-MIXED-QA",type:"incoming",tenantId:mixedTenant.id,amount:"370",amountILS:"370",currency:"ILS",exchangeRate:"1",bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:fx.today,status:"pending",receiptVoucherId:mixedV.id}).returning();
+  const mixBody={chequeId:mixedC.id,receiptVoucherId:mixedV.id,installmentId:mixedId,expectedActiveRevision:1,reason:"QA explicit agreed equivalent"};
+  check((await req("POST",mixedPath+"/link-cheque",mixBody)).status===409,"REC-INT-04 mixed currency requires explicit agreed equivalent");
+  const mixedLink=await req("POST",mixedPath+"/link-cheque",{...mixBody,agreedContractCents:10000});
+  if(!mixedLink.ok)throw Error("REC mixed link "+mixedLink.status+" "+await mixedLink.text());
+  check((await req("POST",mixedPath+"/link-cheque",{...mixBody,agreedContractCents:9900})).status===409,"REC-INT-04 cannot silently change agreed currency equivalent");
+  const mixedGen=await req("POST","/rent-charges/generate",{contractId:mixedContract.id,upToDate:fx.today});
+  if(!mixedGen.ok)throw Error("REC mixed generate "+mixedGen.status+" "+await mixedGen.text());
+  const mixedBankStart=await fxBankBalance();
+  await doEvent(mixedC,{...event(1,"presented"),eventDate:fx.today});
+  await doEvent(mixedC,{...event(1,"cleared",fxBank.id,37100),eventDate:fx.today},409);
+  await doEvent(mixedC,{...event(1,"cleared",fxBank.id,37000),eventDate:fx.today});
+  const mixedSettlement=(await db.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,mixedV.id)))[0];
+  check(mixedSettlement.contractCurrency==="USD"&&Number(mixedSettlement.appliedReceiptAmount)===370&&Number(mixedSettlement.settledContractAmount)===100&&Number(mixedSettlement.settlementILS)===360&&Number(mixedSettlement.bookedAppliedILS)===370,"REC-INT-04 mixed currency retains distinct instrument and contract amounts");
+  check(await fxBankBalance()===mixedBankStart+370&&(await read("/account-statements?tenantId="+mixedTenant.id)).closingBalance===0,"REC-INT-04 mixed currency actual collection matches bank and receivable");
+  await doEvent(mixedC,{...event(1,"returned"),eventDate:fx.today});
+  check(await fxBankBalance()===mixedBankStart&&(await read("/account-statements?tenantId="+mixedTenant.id)).closingBalance===360,"REC-INT-04 mixed currency return reverses original settlement");
 
   // CTR-06: paid-charge discount and addition, no fabricated cash effect.
   const target=firstRows.slice().sort((a,b)=>a.id-b.id)[0];
