@@ -122,7 +122,7 @@ export function BottomNav() {
             const active = isActivePath(location, item.path);
             const Icon = item.icon;
             return (
-              <Link key={item.path} href={item.path}>
+              <Link key={item.path} href={item.path} aria-current={active ? "page" : undefined}>
                 <div
                   className={cn(
                     "flex flex-col items-center justify-center gap-1 w-[62px] rounded-[16px] cursor-pointer select-none",
@@ -187,7 +187,7 @@ export function BottomNav() {
                     const active = isActivePath(location, item.path);
                     const Icon = item.icon;
                     return (
-                      <Link key={item.path} href={item.path}>
+                      <Link key={item.path} href={item.path} aria-current={active ? "page" : undefined}>
                         <div
                           onClick={go}
                           className={cn(

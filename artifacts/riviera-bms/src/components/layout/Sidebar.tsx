@@ -75,7 +75,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     const isActive = location === item.path || location.startsWith(`${item.path}/`);
     const Icon = item.icon;
     return (
-      <Link href={item.path}>
+      <Link href={item.path} aria-current={isActive ? "page" : undefined}>
         <div
           onClick={onNavigate}
           className={cn(
@@ -127,7 +127,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       {/* Navigation — compact so all items fit; scrollbar hidden (no down-arrow) */}
-      <div className="flex-1 min-h-0 overflow-y-auto py-2.5 px-3 space-y-2.5 scrollbar-none">
+      <nav aria-label="التنقل" className="flex-1 min-h-0 overflow-y-auto py-2.5 px-3 space-y-2.5 scrollbar-none">
         <div className="space-y-0.5">
           {navItems.map((item) => <NavLink key={item.path} item={item} />)}
         </div>
@@ -143,7 +143,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             {adminItems.map((item) => <NavLink key={item.path} item={item} />)}
           </div>
         </div>
-      </div>
+      </nav>
 
       {/* Logout */}
       <div className="p-2.5 shrink-0">
