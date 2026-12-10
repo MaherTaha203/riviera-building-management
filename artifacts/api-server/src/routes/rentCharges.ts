@@ -72,7 +72,7 @@ router.post("/rent-charges/generate", authMiddleware, validateBody(GenerateRentC
     for (const row of rows) {
       const params = { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId };
       if (row.paymentInstallmentId != null && manual) {
-        await syncManualInstallmentLedger(tx,params,manual.slices.filter(s=>s.installmentId===row.paymentInstallmentId));
+        await syncManualInstallmentLedger(tx,params,manual.slices.filter(s=>s.installmentId===manual.installments.find(p=>(p.carriedInstallmentId??p.id)===row.paymentInstallmentId)?.id));
       } else await syncChargeLedger(tx,params);
     }
     // Charge issuance stays a manual decision, but once a charge exists, money

@@ -115,7 +115,7 @@ function DraftEditor({ data, contractId, onClose }: { data: PlanResponse; contra
       {data.active&&<InstallmentChequePanel contractId={contractId} tenantId={data.tenantId} currency={data.agreement.currency} activeRevision={data.active.revision} installments={data.activeInstallments??[]} links={data.linkedCheques??[]} reviewRequired={!!data.linkReviewRequired}/>}
       {data.active&&!data.linkReviewRequired&&<DirectReceiptPanel contractId={contractId} currency={data.agreement.currency} activeRevision={data.active.revision} rows={data.activeInstallments??[]}/>}
       {data.active&&!data.linkReviewRequired&&["ILS","USD","JOD"].includes(data.agreement.currency)&&<Suspense fallback={null}><CreditApplicationPanel contractId={contractId} currency={data.agreement.currency} activeRevision={data.active.revision} rows={data.activeInstallments??[]}/></Suspense>}
-      {data.scheduleRevisionBlocked&&<p role="status" className="text-xs">جدول محمي لوجود شيكات أو تسويات فعلية؛ إعادة التقديم من صفحة الشيكات.</p>}
+      {data.scheduleRevisionBlocked&&<p role="status" className="text-xs">تُحفظ هوية الدفعات المحمية؛ يمكن تعديل الجزء المستقبلي غير المحمي بعد المراجعة.</p>}
       {!viewer&&data.scheduleRevisionBlocked&&data.canRescheduleProtectedTail&&<Button variant="outline" size="sm" onClick={()=>setReschedule(true)}>تعديل الدفعات القادمة غير المرتبطة</Button>}
       {approved && !viewer && !revise && !data.hasHistory && !data.scheduleRevisionBlocked && <Button variant="outline" size="sm" onClick={()=>setRevise(true)}>إعداد مراجعة جديدة للجدول</Button>}
       {data.hasHistory && <p className="text-xs text-muted-foreground">للعقد استحقاقات سابقة؛ يمكن مراجعة الدفعات غير المولدة دون تغيير الاستحقاقات الصادرة.</p>}

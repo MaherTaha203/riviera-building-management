@@ -176,7 +176,12 @@ export async function approvedPaymentSchedule(exec: Exec, contract: ContractLike
   if (recognition.reduce((sum,p)=>sum+p.amountILSCents,0) !== paymentAmountCents(plan.totalILS)) {
     throw Object.assign(new Error("قيمة العقد تغيّرت عن جدول الدفعات المعتمد"), {status:409, expose:true});
   }
-  const installments = convertPaymentPlanToILS(validated, plan.totalILS).map((p,i)=>({...p,id:rows[i].id,carriedChargeId:rows[i].carriedChargeId}));
+  const originalIds=rows.flatMap(r=>r.carriedInstallmentId==null?[]:[r.carriedInstallmentId]);
+  if(originalIds.length){
+    const originals=await exec.select({row:contractPaymentInstallmentsTable,plan:contractPaymentPlansTable}).from(contractPaymentInstallmentsTable).innerJoin(contractPaymentPlansTable,eq(contractPaymentPlansTable.id,contractPaymentInstallmentsTable.planId)).where(inArray(contractPaymentInstallmentsTable.id,originalIds));
+    if(new Set(originalIds).size!==originalIds.length||rows.some(r=>r.carriedInstallmentId!=null&&!originals.some(o=>o.row.id===r.carriedInstallmentId&&o.row.carriedInstallmentId==null&&o.plan.contractId===contract.id&&o.plan.status==="superseded"&&o.plan.currency===plan.currency&&o.plan.revision<plan.revision&&o.row.dueDate===r.dueDate&&paymentAmountCents(o.row.amount)===paymentAmountCents(r.amount))))throw Object.assign(new Error("هوية الدفعة المحمولة غير مطابقة"),{status:409,expose:true});
+  }
+  const installments = convertPaymentPlanToILS(validated, plan.totalILS).map((p,i)=>({...p,id:rows[i].id,carriedChargeId:rows[i].carriedChargeId,carriedInstallmentId:rows[i].carriedInstallmentId}));
   const slices = matchPaymentRecognition(recognition,installments);
   return { plan, installments, slices };
 }
@@ -203,14 +208,14 @@ export async function generateChargesForContract(tx: Exec, contract: ContractLik
       eq(rentChargesTable.contractId,contract.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"),
     ));
     const carried = new Set(manual.installments.flatMap(p=>p.carriedChargeId==null?[]:[p.carriedChargeId]));
-    const ids = new Set(manual.installments.map(p=>p.id));
+    const ids = new Set(manual.installments.map(p=>p.carriedInstallmentId??p.id));
     if (live.some(r=>!carried.has(r.id)&&(r.installmentId==null||!ids.has(r.installmentId))) || [...carried].some(id=>!live.some(r=>r.id===id))) throw Object.assign(new Error("توجد استحقاقات لا تتوافق مع الجدول المعتمد؛ أوقف التوليد للمراجعة"),{status:409,expose:true});
     const taken = new Set(live.map(r=>r.installmentId));
-    const pending = manual.installments.filter(p=>p.carriedChargeId==null && p.dueDate>=fromDate && p.dueDate<=upToDate && !taken.has(p.id));
+    const pending = manual.installments.filter(p=>p.carriedChargeId==null && p.dueDate>=fromDate && p.dueDate<=upToDate && !taken.has(p.carriedInstallmentId??p.id));
     if (!pending.length) return [];
     return tx.insert(rentChargesTable).values(pending.map(p=>{
       const slices = manual.slices.filter(s=>s.installmentId===p.id);
-      return {contractId:contract.id,tenantId:contract.tenantId,paymentInstallmentId:p.id,
+      return {contractId:contract.id,tenantId:contract.tenantId,paymentInstallmentId:p.carriedInstallmentId??p.id,
         periodStart:slices[0].periodStart,periodEnd:slices[slices.length-1].periodEnd,dueDate:p.dueDate,
         amountILS:(p.amountILSCents/100).toFixed(2),createdBy:createdBy??null};
     })).returning();
