@@ -49,7 +49,7 @@ def api(page, method, path, body=None, status=200):
     if body is not None:
         kwargs["data"] = body
     result = page.request.fetch(API + path, **kwargs)
-    assert result.status == status, f"{method} {path}: HTTP {result.status} (expected {status})"
+    assert result.status == status, f"{method} {path}: HTTP {result.status} (expected {status}): {result.text()[:500]}"
     return result.json() if result.status != 204 else None
 
 def expect_expired(page):
@@ -1224,7 +1224,7 @@ def exercise_rec_int_collection(page):
         end=str(int(today[:4])+1)+"-12-31"
     tenant=api(page,"POST","/tenants",{"name":"QA-REC-INT-08","type":"individual","phone":"0000000000"},201)
     unit=api(page,"POST","/units",{"unitNumber":"QA-REC-INT-08","floor":"1","type":"office","area":25,"status":"vacant"},201)
-    c=api(page,"POST","/contracts/with-payment-plan",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":today,"endDate":end,"rentAmount":100,"rentBasis":"annual","currency":"USD","exchangeRate":3.6,"paymentFrequency":"annually","paymentCount":1,"initialPaymentRows":[{"dueDate":today,"amount":"100","paymentMethod":"cheque"}]},201)
+    c=api(page,"POST","/contracts/with-payment-plan",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":today,"endDate":end,"rentAmount":100,"rentBasis":"annual","currency":"USD","exchangeRate":3.6,"paymentFrequency":"monthly","paymentCount":None,"initialPaymentRows":[{"dueDate":today,"amount":"100","paymentMethod":"cheque"}]},201)
     cid=c["id"]
     bank=api(page,"POST","/bank-accounts",{"bankName":"QA REC INT 08","accountName":"QA","accountNumber":"QA-REC-INT-08","currency":"ILS"},201)
     v=api(page,"POST","/receipt-vouchers",{"date":today,"payerName":tenant["name"],"tenantId":tenant["id"],"amount":100,"currency":"USD","exchangeRate":3.7,"amountILS":370,"paymentMethod":"cheque","chequeNumber":"QA-REC-INT-08","bankName":"QA","chequeDate":today,"dueDate":today},201)
