@@ -129,7 +129,7 @@ export async function releaseScopedCredit(contractId:number,input:Release,user:J
   const plan=await approvedPaymentSchedule(tx,c);
   if(!plan||plan.plan.revision!==input.expectedActiveRevision)throw conflict("تغير الإصدار المعتمد");
   const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.contractId,c.id),eq(rentChargesTable.paymentInstallmentId,stableId),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
-  const row=plan.installments.find(r=>r.id===stableId||r.carriedChargeId===charge?.id);
+  const row=plan.installments.find(r=>r.id===stableId||r.carriedInstallmentId===stableId||r.carriedChargeId===charge?.id);
   if(!charge||!row||charge.tenantId!==c.tenantId||cents(charge.amountILS)!==row.amountILSCents||charge.dueDate!==row.dueDate)throw conflict("الاستحقاق الحالي غير مطابق");
   if((await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,charge.id))).length)throw conflict("استحقاق معدل يحتاج مراجعة");
   const totals=await scopedAllocationTotals(tx,charge,c,stableId);
@@ -199,7 +199,7 @@ async function releaseForeignCredit(tx:Tx,v:Voucher,c:Contract,input:Release,use
  const plan=await approvedPaymentSchedule(tx,c);
  if(!plan||plan.plan.revision!==input.expectedActiveRevision)throw conflict("تغير الإصدار المعتمد");
  const [charge]=await tx.select().from(rentChargesTable).where(and(eq(rentChargesTable.id,a.chargeId),eq(rentChargesTable.contractId,c.id),eq(rentChargesTable.kind,"rent"),ne(rentChargesTable.status,"cancelled"))).for("update");
- const row=plan.installments.find(r=>r.id===charge?.paymentInstallmentId||r.carriedChargeId===charge?.id);
+ const row=plan.installments.find(r=>r.id===charge?.paymentInstallmentId||(r.carriedInstallmentId!=null&&r.carriedInstallmentId===charge?.paymentInstallmentId)||r.carriedChargeId===charge?.id);
  if(!charge||!row||charge.tenantId!==c.tenantId||charge.paymentInstallmentId==null||cents(charge.amountILS)!==row.amountILSCents||charge.dueDate!==row.dueDate)throw conflict("الاستحقاق الحالي غير مطابق");
  if((await tx.select({id:chargeAdjustmentsTable.id}).from(chargeAdjustmentsTable).where(eq(chargeAdjustmentsTable.chargeId,charge.id))).length)throw conflict("استحقاق معدل يحتاج مراجعة");
  const totals=await scopedAllocationTotals(tx,charge,c,charge.paymentInstallmentId);
