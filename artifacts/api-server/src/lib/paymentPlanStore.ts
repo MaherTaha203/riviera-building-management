@@ -51,6 +51,7 @@ export async function readPaymentPlans(contractId: number) {
       linkedCheques:publicLinks.filter(l=>l.activeInstallmentId===r.id),identityProtected:links.some(l=>l.activeInstallmentId===r.id)})),
     revisions:plans,active,hasHistory:!!history,linkedCheques:publicLinks,
     canRescheduleProtectedTail:!!active&&activeRows.length>0&&links.every(l=>l.activeInstallmentId!=null)&&!activeRows.slice(-1).some(r=>r.carriedInstallmentId!=null||links.some(l=>l.activeInstallmentId===r.id)||issued.some(c=>r.carriedChargeId!=null?c.id===r.carriedChargeId:c.installmentId===(r.carriedInstallmentId??r.id))),
+    canAmendProtectedTail:!!active&&contract.currency==="ILS"&&links.every(l=>l.activeInstallmentId!=null),
     scheduleRevisionBlocked:links.length>0||await hasScopedReceiptHistory(db,contractId),linkReviewRequired:hasUnresolvedInstallmentLinks(links,contract,active?.id??null) };
 }
 

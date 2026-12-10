@@ -744,12 +744,23 @@ async function main(): Promise<void> {
   const [carryC]=await db.insert(chequesTable).values({chequeNumber:"REC-CARRY-QA",type:"incoming",tenantId:carryTenant.id,amount:"70",amountILS:"70",currency:"ILS",exchangeRate:"1",bankName:"QA",drawerName:"QA",chequeDate:fx.today,dueDate:fx.today,status:"pending",receiptVoucherId:carryV.id}).returning();
   const carryLink=await req("POST",carryPath+"/link-cheque",{chequeId:carryC.id,receiptVoucherId:carryV.id,installmentId:carryId,expectedActiveRevision:1,reason:"QA original identity"});
   if(!carryLink.ok)throw Error("REC carry link "+carryLink.status+" "+await carryLink.text());
-  check((await req("GET",carryPath+"/reschedule")).status===409,"REC-INT-02 unissued linked installment cannot be revised");
+  const unissued=(await read(carryPath+"/reschedule"));
+  check(unissued.locked.length===1&&unissued.locked[0].carriedChargeId===null&&unissued.locked[0].carriedInstallmentId===carryId,"REC-INT-02 unissued protected identity frozen without accrual");
+  const beforeCarry=await ledgerCount();
+  const firstCarryBody={expectedRevision:1,reason:"QA unissued protected future tail",rows:[{dueDate:later(35),amount:"150"},{dueDate:later(65),amount:"50"}]};
+  const firstCarryPreview=await req("POST",carryPath+"/reschedule/preview",firstCarryBody);
+  if(!firstCarryPreview.ok)throw Error("REC unissued carry preview "+firstCarryPreview.status+" "+await firstCarryPreview.text());
+  const firstCarryToken=(await firstCarryPreview.json() as {reviewToken:string}).reviewToken;
+  const firstCarryApply=await req("POST",carryPath+"/reschedule/apply",{...firstCarryBody,reviewToken:firstCarryToken});
+  if(!firstCarryApply.ok)throw Error("REC unissued carry apply "+firstCarryApply.status+" "+await firstCarryApply.text());
+  const carriedUnissued=await read(carryPath);
+  check(carriedUnissued.activeInstallments[0].id!==carryId&&carriedUnissued.linkedCheques[0].installmentId===carryId&&carriedUnissued.linkedCheques[0].activeInstallmentId===carriedUnissued.activeInstallments[0].id&&carriedUnissued.activeInstallments[0].issued===null&&await ledgerCount()===beforeCarry,"REC-INT-02 unissued carry creates no charge or ledger and preserves cheque");
   const cg=await req("POST","/rent-charges/generate",{contractId:carryContract.id,upToDate:fx.today});
   if(!cg.ok)throw Error("REC carry generation "+cg.status+" "+await cg.text());
   const originalCharge=(await cg.json() as Array<{id:number;paymentInstallmentId:number}>)[0];
+  check(originalCharge.paymentInstallmentId===carryId,"REC-INT-02 issuance after revision uses immutable original identity");
   const carryCount=await ledgerCount();
-  const rescheduleBody={expectedRevision:1,reason:"QA future tail only",rows:[{dueDate:later(35),amount:"150"},{dueDate:later(65),amount:"50"}]};
+  const rescheduleBody={expectedRevision:2,reason:"QA future tail only",rows:[{dueDate:later(40),amount:"125"},{dueDate:later(70),amount:"75"}]};
   const reviewCarry=await req("POST",carryPath+"/reschedule/preview",rescheduleBody);
   if(!reviewCarry.ok)throw Error("REC carry preview "+reviewCarry.status+" "+await reviewCarry.text());
   const carryToken=(await reviewCarry.json() as {reviewToken:string}).reviewToken;
@@ -759,14 +770,22 @@ async function main(): Promise<void> {
   check(newCarryId!==carryId&&newCarry.linkedCheques[0].installmentId===carryId&&newCarry.linkedCheques[0].activeInstallmentId===newCarryId&&newCarry.activeInstallments[0].issued.id===originalCharge.id&&newCarry.linkReviewRequired===false,"REC-INT-02 active revision carries immutable original installment and charge identity");
   check(await ledgerCount()===carryCount,"REC-INT-02 prospective reschedule posts no money or accrual");
   await doEvent(carryC,{...event(1,"presented"),eventDate:fx.today});await doEvent(carryC,{...event(1,"cleared",fxBank.id,7000),eventDate:fx.today});
-  const carryDirect=await req("POST",carryPath+"/collect-direct",{installmentId:newCarryId,expectedActiveRevision:2,date:fx.today,currency:"ILS",nominalCents:3000,bookedCents:3000,method:"cash",bankAccountId:null,requestKey:"carry-direct-qa",reason:"QA balance after revision"});
+  const carryDirect=await req("POST",carryPath+"/collect-direct",{installmentId:newCarryId,expectedActiveRevision:3,date:fx.today,currency:"ILS",nominalCents:3000,bookedCents:3000,method:"cash",bankAccountId:null,requestKey:"carry-direct-qa",reason:"QA balance after revision"});
   if(!carryDirect.ok)throw Error("REC carry direct "+carryDirect.status+" "+await carryDirect.text());
   const carryCharges=await read("/rent-charges?contractId="+carryContract.id);
   check(carryCharges.length===1&&carryCharges[0].id===originalCharge.id&&carryCharges[0].allocatedILS===100,"REC-INT-05 original cheque and direct receipt settle original charge after revision");
   const carryRepeat=await req("POST","/rent-charges/generate",{contractId:carryContract.id,upToDate:fx.today});
   check(carryRepeat.ok&&(await carryRepeat.json() as unknown[]).length===0,"REC-INT-02 carried charge is not generated twice");
 
-  // CTR-06: paid-charge discount and addition, no fabricated cash effect.
+  const amendCarry={expectedRevision:3,effectiveDate:later(150),newEndDate:fxEnd.toISOString().slice(0,10),remainingAmount:"250",reason:"QA protected future economic amendment",rows:[{dueDate:later(155),amount:"125"},{dueDate:later(185),amount:"125"}]};
+  const amendPreview=await req("POST",carryPath+"/amendment/preview",amendCarry);
+  if(!amendPreview.ok)throw Error("REC protected amendment preview "+amendPreview.status+" "+await amendPreview.text());
+  const amendToken=(await amendPreview.json() as {reviewToken:string}).reviewToken,amendCount=await ledgerCount();
+  const amendApplied=await req("POST",carryPath+"/amendment/apply",{...amendCarry,reviewToken:amendToken});
+  if(!amendApplied.ok)throw Error("REC protected amendment apply "+amendApplied.status+" "+await amendApplied.text());
+  const afterAmendCarry=await read(carryPath);
+  check(afterAmendCarry.activeInstallments[0].issued.id===originalCharge.id&&afterAmendCarry.linkedCheques[0].installmentId===carryId&&afterAmendCarry.linkReviewRequired===false&&await ledgerCount()===amendCount,"REC-INT-02 scoped economic amendment preserves issued charge, paid allocations and cheque identity");
+    // CTR-06: paid-charge discount and addition, no fabricated cash effect.
   const target=firstRows.slice().sort((a,b)=>a.id-b.id)[0];
   const pay=await req("POST","/receipt-vouchers",{date:fx.today,payerName:"CTR06 QA",tenantId:planTenant.id,contractId:planContract.id,amount:target.amountILS,amountILS:target.amountILS,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
   if(!pay.ok)throw new Error("CTR06 receipt fixture "+pay.status+" "+await pay.text());
