@@ -1175,8 +1175,8 @@ def exercise_receipt_attribution(page):
     def contract_for(tenant, suffix):
         unit=api(page,"POST","/units",{"unitNumber":"QA-REC-"+suffix,"floor":"1","type":"office","area":25,"status":"vacant"},201)
         return api(page,"POST","/contracts",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":"2096-01-01","endDate":"2096-02-29","rentAmount":1000,"currency":"ILS","exchangeRate":1,"paymentFrequency":"monthly","rentBasis":"annual","paymentCount":2},201)
-    tenant=api(page,"POST","/tenants",{"name":"QA-REC-tenant","type":"individual"},201)
-    other=api(page,"POST","/tenants",{"name":"QA-REC-other","type":"individual"},201)
+    tenant=api(page,"POST","/tenants",{"name":"QA-REC-tenant","type":"individual","phone":"0000000000"},201)
+    other=api(page,"POST","/tenants",{"name":"QA-REC-other","type":"individual","phone":"0000000000"},201)
     c=contract_for(tenant,"A")
     wrong=contract_for(other,"B")
     other_contract=contract_for(tenant,"C")
@@ -1184,7 +1184,7 @@ def exercise_receipt_attribution(page):
     v=api(page,"POST","/receipt-vouchers",{"date":"2096-01-01","payerName":tenant["name"],"tenantId":tenant["id"],"amount":300,"currency":"ILS","exchangeRate":1,"amountILS":300,"paymentMethod":"cash"},201)
     path="/receipt-vouchers/"+str(v["id"])
     def state():
-        return (api(page,"GET","/rent-charges"),api(page,"GET","/ledger/reconcile"),api(page,"GET","/reports/trial-balance"),api(page,"GET","/tenants"),api(page,"GET","/cheques"))
+        return (api(page,"GET","/rent-charges"),api(page,"GET","/ledger/reconcile")["lines"],api(page,"GET","/reports/trial-balance"),api(page,"GET","/tenants"),api(page,"GET","/cheques"))
     before=state()
     api(page,"PATCH",path,{"contractId":wrong["id"]},400)
     api(page,"PATCH",path,{"contractId":other_contract["id"]},409)
@@ -1197,6 +1197,23 @@ def exercise_receipt_attribution(page):
     api(page,"PATCH",path,{"contractId":other_contract["id"]},409)
     assert state()==before
     print("PASS REC-01: same-tenant contract attribution, wrong tenant/allocation rejection, idempotence and unchanged money/charges/ledger")
+    # REC-02: fix a legacy over-accrual rather than grant a contractual discount.
+    charge=next(r for r in api(page,"GET","/rent-charges") if r["contractId"]==c["id"] and r["dueDate"]=="2096-01-01")
+    charge_path="/rent-charges/"+str(charge["id"])
+    assert charge["allocatedILS"]==300 and charge["amountILS"]==500
+    api(page,"PATCH",charge_path,{"amountILS":635})
+    assert api(page,"GET",path)["amountILS"]==300
+    before_cash=api(page,"GET","/ledger/reconcile")["lines"]
+    corrected=api(page,"PATCH",charge_path,{"amountILS":500,"notes":"QA historical accrual correction; no contract discount"})
+    assert corrected["amountILS"]==500 and corrected["allocatedILS"]==300
+    assert api(page,"GET",charge_path+"/adjustments")==[]
+    assert api(page,"GET","/ledger/reconcile")["lines"]==before_cash
+    contract_now=next(row for row in api(page,"GET","/contracts") if row["id"]==c["id"])
+    assert contract_now["contractualBalance"]["netILS"]==1000
+    assert contract_now["contractualBalance"]["remainingContractILS"]==700
+    assert contract_now["contractualBalance"]["postedRentRemainingILS"]==700
+    assert api(page,"POST","/rent-charges/generate",{"contractId":c["id"],"upToDate":"2096-02-29"},201)==[]
+    print("PASS REC-02: historical correction preserves receipts, contract net and exact allocated amount; generation stays idempotent")
 
 WRITE_ROUTES = {"dashboard","cash-fund","units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
