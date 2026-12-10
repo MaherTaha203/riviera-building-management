@@ -40,6 +40,9 @@ jobs:
       - name: Full-contract outstanding regression
         run: node --experimental-strip-types --test scripts/test-contract-outstanding.mjs
 
+      - name: Reconciliation preview exact-cent regression
+        run: node --experimental-strip-types --test scripts/test-reconciliation-preview.mjs
+
       - name: Typecheck (all packages)
         run: pnpm run typecheck
 
