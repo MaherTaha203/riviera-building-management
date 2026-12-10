@@ -44,7 +44,7 @@ function RivieraLogo() {
       <div className="mt-2.5 font-['Inter_Variable',system-ui,sans-serif] text-[28px] font-bold leading-none tracking-[0.34em] text-[#1A1C21]">
         RIVIERA
       </div>
-      <div className="mt-1.5 font-['Inter_Variable',system-ui,sans-serif] text-[11px] font-semibold tracking-[0.42em] text-[#22A277]">
+      <div className="mt-1.5 font-['Inter_Variable',system-ui,sans-serif] text-[11px] font-semibold tracking-[0.42em] text-[#177B59]">
         BUILDING MANAGEMENT
       </div>
       <span className="my-[26px] h-px w-[72px] bg-gradient-to-l from-transparent via-[#22A277] to-transparent" />
@@ -129,7 +129,7 @@ export default function Login() {
 
   const inputBaseClass =
     "h-14 rounded-2xl border-[#E8ECEF] bg-white/70 ps-12 text-[15px] text-[#1E293B] " +
-    "placeholder:text-[#94A3B8] " +
+    "placeholder:text-[#64748B] " +
     "focus-visible:border-[#22A277] focus-visible:ring-4 focus-visible:ring-[#22A277]/15";
 
   return (
@@ -282,7 +282,7 @@ export default function Login() {
                     </div>
                     <p className="mt-3 text-center text-[13px] text-[#64748B]">{stageMsg}</p>
                     {elapsed >= 6 && (
-                      <p className="mt-1 text-center text-[11.5px] text-[#94A3B8]">
+                      <p className="mt-1 text-center text-[11.5px] text-[#64748B]">
                         قد يستغرق أول دخول بعد فترة خمول ما يصل إلى 40 ثانية — هذا طبيعي.
                       </p>
                     )}
