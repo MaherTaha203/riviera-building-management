@@ -1,6 +1,8 @@
 import {db,receiptAllocationsTable,receiptContractSettlementsTable,receiptVouchersTable,chequesTable,installmentChequeLinksTable,rentChargesTable} from "@workspace/db";
 import {eq,ne,and,sql} from "drizzle-orm";
 import {paymentAmountCents as cents} from "./paymentPlan";
+import {foreignCreditEvidence} from "./foreignCreditEvidence";
+import {auditLogTable} from "@workspace/db";
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 const conflict=(message:string)=>Object.assign(new Error(message),{status:409,expose:true});
 export function chequeContractMinor(c:{amount:string;currency:string;agreedContractAmount:string|null},currency:string){
@@ -24,6 +26,13 @@ export async function scopedAllocationTotals(tx:Tx,charge:typeof rentChargesTabl
    const [sum]=await tx.select({total:sql<string>`coalesce(sum(${receiptAllocationsTable.amountILS}),0)`}).from(receiptAllocationsTable).where(eq(receiptAllocationsTable.receiptVoucherId,v.id));
    if(cents(s.appliedReceiptAmount)!==applied||cents(s.settledContractAmount)!==applied||cents(s.bookedAppliedILS)!==applied||cents(s.unallocatedReceiptAmount)!==cents(s.unallocatedBookedILS)||applied+cents(s.unallocatedBookedILS)!==cents(v.amountILS)||cents(v.amount)!==cents(v.amountILS)||cents(sum.total)!==applied)throw conflict("الرصيد الدائن المخصص غير مطابق");
    directMinor+=allocation;settledMinor+=allocation;settledCents+=allocation;continue;
+  }
+  if(v.paymentMethod!=="cheque"&&contract.currency!=="ILS"&&r.chequeStatus==null&&["cash","bank_transfer"].includes(v.paymentMethod)&&(await tx.select({id:auditLogTable.id}).from(auditLogTable).where(and(eq(auditLogTable.entityId,v.id),eq(auditLogTable.entityType,"foreign_credit_application"))).limit(1)).length){
+   const evidence=await foreignCreditEvidence(tx,v,contract,s);
+   const active=evidence.active.filter(a=>a.chargeId===charge.id);
+   const minor=active.reduce((n,a)=>n+a.amountCents,0),amount=active.reduce((n,a)=>n+a.settlementCents,0);
+   if(amount!==cents(r.allocation.amountILS)||minor<=0)throw conflict("تخصيص رصيد العملة غير مطابق");
+   settledMinor+=minor;directMinor+=minor;settledCents+=amount;continue;
   }
   if(cents(s.settlementILS)!==cents(r.allocation.amountILS)||cents(s.appliedReceiptAmount)!==cents(v.amount)||cents(s.unallocatedReceiptAmount)!==0||cents(s.unallocatedBookedILS)!==0)throw conflict("تخصيص سابق غير مطابق يحتاج مراجعة");
   if(v.paymentMethod==="cheque"){if(r.chequeStatus!=="cleared"||r.installmentId!==installmentId||r.chequeCurrency!==v.currency||r.chequeAmount==null||cents(r.chequeAmount)!==cents(v.amount)||cents(s.settledContractAmount)!==chequeContractMinor({amount:r.chequeAmount,currency:r.chequeCurrency,agreedContractAmount:r.agreedContractAmount},contract.currency))throw conflict("ارتباط شيك سابق غير مطابق");}

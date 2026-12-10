@@ -269,7 +269,7 @@ export async function allocateReceiptFIFO(
   const open = await tx
     .select()
     .from(rentChargesTable)
-    .where(and(eq(rentChargesTable.tenantId, p.tenantId), eq(rentChargesTable.status, "open"), sql`not exists (select 1 from ${installmentChequeLinksTable} il where il.payment_installment_id=${rentChargesTable.paymentInstallmentId}) and not exists (select 1 from ${receiptAllocationsTable} a join ${receiptContractSettlementsTable} s on s.receipt_voucher_id=a.receipt_voucher_id where a.rent_charge_id=${rentChargesTable.id}) and not exists (select 1 from audit_log e where e.entity_type='receipt_credit_release' and (e.details::jsonb->>'chargeId')="rent_charges"."id"::text)`))
+    .where(and(eq(rentChargesTable.tenantId, p.tenantId), eq(rentChargesTable.status, "open"), sql`not exists (select 1 from ${installmentChequeLinksTable} il where il.payment_installment_id=${rentChargesTable.paymentInstallmentId}) and not exists (select 1 from ${receiptAllocationsTable} a join ${receiptContractSettlementsTable} s on s.receipt_voucher_id=a.receipt_voucher_id where a.rent_charge_id=${rentChargesTable.id}) and not exists (select 1 from audit_log e where (case when e.entity_type in ('receipt_credit_release','foreign_credit_release') then e.details::jsonb->>'chargeId' else null end)="rent_charges"."id"::text)`))
     .orderBy(asc(rentChargesTable.dueDate), asc(rentChargesTable.id));
 
   let allocated = 0;
@@ -377,7 +377,7 @@ export async function reconcileTenantCredit(tx: Exec, tenantId: number): Promise
   const open = await tx
     .select()
     .from(rentChargesTable)
-    .where(and(eq(rentChargesTable.tenantId, tenantId), eq(rentChargesTable.status, "open"), sql`not exists (select 1 from ${installmentChequeLinksTable} il where il.payment_installment_id=${rentChargesTable.paymentInstallmentId}) and not exists (select 1 from ${receiptAllocationsTable} a join ${receiptContractSettlementsTable} s on s.receipt_voucher_id=a.receipt_voucher_id where a.rent_charge_id=${rentChargesTable.id}) and not exists (select 1 from audit_log e where e.entity_type='receipt_credit_release' and (e.details::jsonb->>'chargeId')="rent_charges"."id"::text)`))
+    .where(and(eq(rentChargesTable.tenantId, tenantId), eq(rentChargesTable.status, "open"), sql`not exists (select 1 from ${installmentChequeLinksTable} il where il.payment_installment_id=${rentChargesTable.paymentInstallmentId}) and not exists (select 1 from ${receiptAllocationsTable} a join ${receiptContractSettlementsTable} s on s.receipt_voucher_id=a.receipt_voucher_id where a.rent_charge_id=${rentChargesTable.id}) and not exists (select 1 from audit_log e where (case when e.entity_type in ('receipt_credit_release','foreign_credit_release') then e.details::jsonb->>'chargeId' else null end)="rent_charges"."id"::text)`))
     .orderBy(asc(rentChargesTable.dueDate), asc(rentChargesTable.id));
   if (open.length === 0) return 0;
 

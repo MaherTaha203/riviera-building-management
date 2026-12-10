@@ -246,7 +246,7 @@ export async function reverseJournalEntry(
 export async function reverseMovement(
   tx: Exec,
   originalId: number,
-  opts: { reason?: string; createdBy?: number | null; periodId?: number | null; actualReturnDate?: string; actualReceiptCorrectionDate?:string } = {},
+  opts: { reason?: string; createdBy?: number | null; periodId?: number | null; actualReturnDate?: string; actualReceiptCorrectionDate?:string;actualCreditReleaseDate?:string } = {},
 ) {
   const [orig] = await tx.select().from(financialMovementsTable).where(eq(financialMovementsTable.id, originalId));
   if (!orig) throw new Error(`reverseMovement: movement ${originalId} not found`);
@@ -255,8 +255,9 @@ export async function reverseMovement(
   // reopened. Also re-stamps the reversal's period.
   // Actual bank return is a NEW economic event, not a retroactive edit.
   // Only the dedicated cheque lifecycle passes actualReturnDate.
-  const effectiveDate=opts.actualReturnDate??opts.actualReceiptCorrectionDate??orig.txnDate;
+  const effectiveDate=opts.actualReturnDate??opts.actualReceiptCorrectionDate??opts.actualCreditReleaseDate??orig.txnDate;
   if(opts.actualReceiptCorrectionDate&&(orig.sourceType!=="receipt"||!orig.idempotencyKey?.startsWith("scoped-receipt:")||effectiveDate<orig.txnDate))throw new Error("invalid scoped receipt correction date");
+  if(opts.actualCreditReleaseDate&&(orig.sourceType!=="receipt"||!orig.idempotencyKey?.startsWith("foreign-credit:")||effectiveDate<orig.txnDate))throw new Error("invalid credit release date");
   if(opts.actualReturnDate&&(orig.sourceType!=="cheque"||effectiveDate<orig.txnDate))throw new Error("invalid actual cheque return date");
   const periodId = await resolvePeriodForDate(tx, effectiveDate);
   const [rev] = await tx
@@ -265,7 +266,7 @@ export async function reverseMovement(
       sourceType: orig.sourceType,
       sourceId: orig.sourceId,
       accountId: orig.accountId,
-      periodId: opts.periodId ?? periodId ?? (opts.actualReturnDate||opts.actualReceiptCorrectionDate?null:orig.periodId),
+      periodId: opts.periodId ?? periodId ?? (opts.actualReturnDate||opts.actualReceiptCorrectionDate||opts.actualCreditReleaseDate?null:orig.periodId),
       txnDate: effectiveDate,
       amountILS: orig.amountILS,
       direction: orig.direction === "credit" ? "debit" : "credit",

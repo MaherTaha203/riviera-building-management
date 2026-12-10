@@ -119,12 +119,12 @@ async function statement(
   if(tenantId)directConds.push(eq(receiptVouchersTable.tenantId,tenantId));
   if(contractId)directConds.push(eq(receiptVouchersTable.contractId,contractId));
   if(to)directConds.push(lte(financialMovementsTable.txnDate,to));
-  const direct=await tx.select({id:receiptVouchersTable.id,number:receiptVouchersTable.voucherNumber,payer:receiptVouchersTable.payerName,date:financialMovementsTable.txnDate,direction:financialMovementsTable.direction,amount:financialMovementsTable.amountILS}).from(financialMovementsTable)
+  const direct=await tx.select({id:receiptVouchersTable.id,number:receiptVouchersTable.voucherNumber,payer:receiptVouchersTable.payerName,date:financialMovementsTable.txnDate,direction:financialMovementsTable.direction,amount:financialMovementsTable.amountILS,key:financialMovementsTable.idempotencyKey,reversesId:financialMovementsTable.reversesId,reference:financialMovementsTable.reference}).from(financialMovementsTable)
    .innerJoin(accountsTable,eq(accountsTable.id,financialMovementsTable.accountId))
    .innerJoin(receiptVouchersTable,eq(receiptVouchersTable.id,financialMovementsTable.sourceId))
    .innerJoin(receiptContractSettlementsTable,eq(receiptContractSettlementsTable.receiptVoucherId,receiptVouchersTable.id))
    .where(and(...directConds)).orderBy(asc(financialMovementsTable.id));
-  for(const d of direct){const collection=isReceivable?d.direction==="debit":d.direction==="credit";rows.push({date:d.date,credit:collection?Number(d.amount):0,debit:collection?0:Number(d.amount),description:d.number+" - "+d.payer+(collection?"":" - عكس سند القبض"),referenceType:"receipt_voucher",referenceId:d.id,chequeStatus:null});}
+  for(const d of direct){const collection=isReceivable?d.direction==="debit":d.direction==="credit";rows.push({date:d.date,credit:collection?Number(d.amount):0,debit:collection?0:Number(d.amount),description:d.number+" - "+d.payer+(d.reference==="credit application"?" - تسوية فرق العملة":collection?"":" - عكس سند القبض"),referenceType:"receipt_voucher",referenceId:d.id,chequeStatus:null});}
   // Rent charges (debit entries): the accrual that makes the rent a debt on the
   // tenant, whatever they paid before or after it was generated. A cancelled
   // charge is excluded — its ledger accrual is reversed, so it is no longer a
