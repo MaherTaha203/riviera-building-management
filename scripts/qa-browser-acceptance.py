@@ -1285,6 +1285,51 @@ def exercise_rec_int_collection(page):
     print("PASS REC-INT-08: browser link review and double-click guard, collection, return, same-cheque retry with different actual ILS")
 
 
+def exercise_rec_int_direct(page):
+    today=page.evaluate("new Date().toISOString().slice(0,10)")
+    end=str(int(today[:4])+1)+today[4:7]+"-28"
+    tenant=api(page,"POST","/tenants",{"name":"QA-REC-DIRECT","type":"individual","phone":"0000000000"},201)
+    unit=api(page,"POST","/units",{"unitNumber":"QA-REC-DIRECT","floor":"1","type":"office","area":25,"status":"vacant"},201)
+    c=api(page,"POST","/contracts/with-payment-plan",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":today,"endDate":end,"rentAmount":100,"rentBasis":"annual","currency":"USD","exchangeRate":3.6,"paymentFrequency":"monthly","paymentCount":None,"initialPaymentRows":[{"dueDate":today,"amount":"100","paymentMethod":"cash"}]},201)
+    cid=c["id"]
+    planpath=f"/contracts/{cid}/payment-plans"
+    row=api(page,"GET",planpath)["activeInstallments"][0]
+    api(page,"POST","/rent-charges/generate",{"contractId":cid,"upToDate":today},201)
+    bank=api(page,"POST","/bank-accounts",{"bankName":"QA REC DIRECT","accountName":"QA","accountNumber":"QA-REC-DIRECT","currency":"ILS"},201)
+    cash=lambda:api(page,"GET","/cash-fund")["balanceILS"]
+    due=lambda:api(page,"GET",f"/account-statements?tenantId={tenant['id']}")["closingBalance"]
+    before_cash=cash()
+    def open_panel():
+        page.goto(FRONT+f"/contracts?contractId={cid}")
+        page.get_by_test_id("contract-center").get_by_role("button",name="تعديل بيانات العقد",exact=True).click()
+        dialog=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="تعديل بيانات العقد",exact=True))
+        dialog.get_by_role("button",name="اتفاق الدفعات",exact=True).click()
+        panel=dialog.get_by_test_id("direct-receipt-panel")
+        panel.get_by_text("تسجيل دفعة مباشرة (نقد أو حوالة)",exact=True).click()
+        return panel
+    def collect(method,nominal,booked):
+        panel=open_panel()
+        panel.get_by_label("الدفعة للتحصيل المباشر").select_option(str(row["id"]))
+        panel.get_by_label("المبلغ المباشر بعملة العقد").fill(str(nominal))
+        panel.get_by_label("المبلغ المباشر بالشيكل").fill(str(booked))
+        panel.get_by_label("طريقة الدفع المباشر").select_option(method)
+        if method=="bank_transfer":
+            panel.get_by_label("الحساب للدفعة المباشرة").select_option(str(bank["id"]))
+        panel.get_by_label("سبب القبض المباشر").fill("QA scoped "+method)
+        receipt_count=len(api(page,"GET","/receipt-vouchers"))
+        panel.get_by_role("button",name="مراجعة القبض المباشر",exact=True).click()
+        assert len(api(page,"GET","/receipt-vouchers"))==receipt_count
+        panel.get_by_role("button",name="تأكيد القبض المباشر",exact=True).evaluate("(b)=>{b.click();b.click()}")
+        expect(page.get_by_text(re.compile("تم تسجيل سند القبض #"))).to_be_visible(timeout=30000)
+        assert len(api(page,"GET","/receipt-vouchers"))==receipt_count+1
+    collect("cash",40,152)
+    assert cash()==before_cash+152 and due()==216
+    collect("bank_transfer",60,210)
+    assert cash()==before_cash+152 and api(page,"GET",f"/bank-accounts/{bank['id']}")["balanceILS"]==210 and due()==0
+    assert api(page,"GET",f"/rent-charges?contractId={cid}")[0]["allocatedILS"]==360
+    print("PASS REC-INT-08 direct receipt UI: reviewed cash and bank allocation, double-click prevention and exact FX balances")
+
+
 WRITE_ROUTES = {"dashboard","cash-fund","units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
@@ -1458,6 +1503,7 @@ def main():
                     exercise_sim_integrated_workflow(page)
                     exercise_receipt_attribution(page)
                     exercise_rec_int_collection(page)
+                    exercise_rec_int_direct(page)
                 inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

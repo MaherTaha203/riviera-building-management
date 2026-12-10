@@ -506,6 +506,7 @@ async function main(): Promise<void> {
   const directResults=await Promise.all(directRace.map(r=>r.json())) as Array<{receiptVoucherId:number}>;
   check(directRace.map(r=>r.status).sort().join(",")==="200,201"&&directResults[0].receiptVoucherId===directResults[1].receiptVoucherId,"REC-INT-05 direct cash concurrent creation is idempotent");
   const directReceipt=directResults[0].receiptVoucherId;
+  check((await req("POST","/rent-charges/"+directCharge.id+"/adjustments",{requestKey:"rec-direct-adjust-before-link",effectiveDate:fx.today,reason:"QA scoped refusal",deltaCents:-100,expectedAmountCents:36000,expectedAllocatedCents:9000})).status===409,"REC-INT-05 scoped cash alone protects charge adjustment");
   check(Number((await read("/cash-fund")).balanceILS)===cashStart+95&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===90,"REC-INT-05 direct cash separates actual amount from contractual value");
   check((await req("POST",directPath,{...directBody,bookedCents:9600})).status===409,"REC-INT-05 conflicting request key rejected");
   const [directVoucher]=await db.insert(receiptVouchersTable).values({voucherNumber:"REC-DIRECT-QA-"+Date.now(),date:fx.today,payerName:"QA",tenantId:directTenant.id,amount:"40",amountILS:"148",currency:"USD",exchangeRate:"3.7",paymentMethod:"cheque",chequeNumber:"REC-DIRECT-QA",bankName:"QA",chequeDate:fx.today,dueDate:fx.today}).returning();
@@ -525,7 +526,7 @@ async function main(): Promise<void> {
   check(await fxBankBalance()===bankStart+267&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===360&&(await read("/account-statements?tenantId="+directTenant.id)).closingBalance===0,"REC-INT-05 mixed cash bank cheque exact settlement");
   const directCurrent=(await read("/contracts")).find((c:{id:number})=>c.id===directContract.id).contractualBalance;
   check(directCurrent.remainingContractILS===0&&directCurrent.creditILS===0,"REC-INT-07 no false FX credit on mixed receipts");
-  check((await req("POST","/rent-charges/"+directCharge.id+"/adjustments",{requestKey:"direct-adjust",effectiveDate:fx.today,reason:"QA refuse",deltaCents:-100,expectedAmountCents:36000,expectedAllocatedCents:36000})).status===409,"REC-INT-05 protected settlement cannot be released through generic adjustment");
+  check((await req("POST","/rent-charges/"+directCharge.id+"/adjustments",{requestKey:"rec-direct-adjust-001",effectiveDate:fx.today,reason:"QA refuse",deltaCents:-100,expectedAmountCents:36000,expectedAllocatedCents:36000})).status===409,"REC-INT-05 protected settlement cannot be released through generic adjustment");
   const repeatDirect=await req("POST","/rent-charges/generate",{contractId:directContract.id,upToDate:fx.today});
   check(repeatDirect.ok&&(await read("/rent-charges?contractId="+directContract.id))[0].allocatedILS===360,"REC-INT-05 generic FIFO cannot consume direct FX");
 
