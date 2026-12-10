@@ -179,7 +179,7 @@ router.patch("/rent-charges/:id", authMiddleware, validateBody(UpdateRentChargeB
     const [row] = await tx.update(rentChargesTable).set(updates).where(eq(rentChargesTable.id, id)).returning();
     // Re-sync the accrual entry to the (possibly new) amount / due date / status.
     if (row) await syncChargeLedger(tx, { chargeId: row.id, tenantId: row.tenantId, amountILS: row.amountILS, txnDate: row.dueDate, status: row.status, kind: row.kind, createdBy: user.userId });
-    if (row) await logAction(user, "UPDATE", "rent_charge", id, undefined, tx);
+    if (row) await logAction(user, "UPDATE", "rent_charge", id, JSON.stringify({operation:"legacy_accrual_correction",before:{amountILS:existing.amountILS,dueDate:existing.dueDate,allocatedILS:existing.allocatedILS},after:{amountILS:row.amountILS,dueDate:row.dueDate,allocatedILS:row.allocatedILS},reason:req.body.notes??null}), tx);
     return row ?? null;
   });
   if (!updated) { res.status(404).json({ error: "Not found" }); return; }
