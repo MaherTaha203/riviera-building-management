@@ -37,14 +37,15 @@ export async function reviewScopedCredits(contractId:number){
   if(!c)throw fail(404,"العقد غير موجود");
   const vouchers=await tx.select().from(receiptVouchersTable).where(and(eq(receiptVouchersTable.tenantId,c.tenantId),or(isNull(receiptVouchersTable.contractId),eq(receiptVouchersTable.contractId,c.id))));
   const candidates=[];
+  const creditBalances:Record<number,number>={};
   for(const v of vouchers){
-   try{const e=await creditEvidence(tx,v,c);if(e.available>0)candidates.push({receiptVoucherId:v.id,voucherNumber:v.voucherNumber,date:v.date,availableCents:e.available,eligible:true});}
+   try{const e=await creditEvidence(tx,v,c);creditBalances[v.id]=e.available;if(e.available>0)candidates.push({receiptVoucherId:v.id,voucherNumber:v.voucherNumber,date:v.date,availableCents:e.available,eligible:true});}
    catch(e){if((e as {status?:number}).status!==409)throw e;candidates.push({receiptVoucherId:v.id,voucherNumber:v.voucherNumber,date:v.date,availableCents:null,eligible:false,reason:(e as Error).message});}
   }
   const events=await tx.select({id:auditLogTable.id,receiptVoucherId:auditLogTable.entityId,type:auditLogTable.entityType,details:auditLogTable.details}).from(auditLogTable).where(or(eq(auditLogTable.entityType,"receipt_credit_application"),eq(auditLogTable.entityType,"receipt_credit_release")));
   const parsed=events.flatMap(event=>{try{return [{...event,data:JSON.parse(event.details??"")}];}catch{return [];}});
   const applications=parsed.filter(e=>e.type==="receipt_credit_application"&&e.data?.contractId===c.id&&!parsed.some(r=>r.type==="receipt_credit_release"&&r.data?.applicationId===e.id)).map(e=>({id:e.id,receiptVoucherId:e.receiptVoucherId,installmentId:e.data.installmentId,amountCents:e.data.amountCents,date:e.data.date}));
-  return {contractId,currency:c.currency,candidates,applications};
+  return {contractId,currency:c.currency,candidates,applications,creditBalances};
  });
 }
 type Apply={receiptVoucherId:number;installmentId:number;expectedActiveRevision:number;expectedAvailableCents:number;amountCents:number;date:string;requestKey:string;reason:string};
