@@ -38,3 +38,9 @@ test("unsubmitted scheduled attempt can be cancelled without money or reopening"
  assert.equal(call("bounced",[request],cancelled).ledgerEffect,"none");
  assert.equal(call("bounced",[request,cancelled],ev(2,"requested","2027-03-25")).status,"bounced");
 });
+
+test("initial physical presentation is allowed only for an unsubmitted pending cheque",()=>{
+ assert.equal(call("pending",[],presented).ledgerEffect,"none");
+ assert.throws(()=>call("bounced",[],presented));
+ assert.throws(()=>call("pending",[],ev(2,"presented","2027-03-18",1)));
+});

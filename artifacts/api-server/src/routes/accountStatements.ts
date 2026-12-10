@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable, chargeAdjustmentsTable } from "@workspace/db";
+import { db, receiptVouchersTable, paymentVouchersTable, tenantsTable, chequesTable, rentChargesTable, chargeAdjustmentsTable, installmentChequeLinksTable, financialMovementsTable, accountsTable } from "@workspace/db";
 import { readReport, validateReportDates } from "../lib/reportRead";
 import { eq, lte, ne, and, sql, type SQL } from "drizzle-orm";
 import { authMiddleware } from "../lib/auth";
@@ -74,6 +74,7 @@ async function statement(
   const receiptConds: SQL[] = [];
   if (tenantId) receiptConds.push(eq(receiptVouchersTable.tenantId, tenantId));
   if (contractId) receiptConds.push(eq(receiptVouchersTable.contractId, contractId));
+  receiptConds.push(sql`not exists(select 1 from ${installmentChequeLinksTable} il where il.cheque_id=${chequesTable.id})`);
   const effectiveDate = sql<string>`case when ${receiptVouchersTable.paymentMethod} = 'cheque' and ${chequesTable.status} = 'cleared' then ${chequesTable.dueDate} else ${receiptVouchersTable.date} end`;
   if (to) receiptConds.push(lte(effectiveDate, to));
   const receipts = await tx.select({ voucher: receiptVouchersTable, effectiveDate, status: chequesTable.status })
@@ -93,6 +94,24 @@ async function statement(
       referenceId: v.id,
       chequeStatus,
     });
+  }
+
+  // For explicitly linked cheques, the ledger contains immutable actual-date
+  // collection and return events, including reversed attempts. Never infer
+  // their historical balance from today's cheque status or original due date.
+  const eventConds:SQL[]=[eq(financialMovementsTable.sourceType,"cheque"),eq(financialMovementsTable.status,"posted"),isReceivable?eq(accountsTable.code,"1100"):eq(accountsTable.kind,"bank")];
+  if(tenantId)eventConds.push(eq(receiptVouchersTable.tenantId,tenantId));
+  if(contractId)eventConds.push(eq(receiptVouchersTable.contractId,contractId));
+  if(to)eventConds.push(lte(financialMovementsTable.txnDate,to));
+  const history=await tx.select({receiptId:receiptVouchersTable.id,voucherNumber:receiptVouchersTable.voucherNumber,payerName:receiptVouchersTable.payerName,date:financialMovementsTable.txnDate,direction:financialMovementsTable.direction,amount:financialMovementsTable.amountILS,reversesId:financialMovementsTable.reversesId}).from(financialMovementsTable)
+    .innerJoin(accountsTable,eq(accountsTable.id,financialMovementsTable.accountId))
+    .innerJoin(chequesTable,eq(chequesTable.id,financialMovementsTable.sourceId))
+    .innerJoin(installmentChequeLinksTable,eq(installmentChequeLinksTable.chequeId,chequesTable.id))
+    .innerJoin(receiptVouchersTable,eq(receiptVouchersTable.id,chequesTable.receiptVoucherId))
+    .where(and(...eventConds));
+  for(const h of history){
+    const collection=isReceivable?h.direction==="debit":h.direction==="credit";
+    rows.push({date:h.date,credit:collection?Number(h.amount):0,debit:collection?0:Number(h.amount),description:`${h.voucherNumber} - ${h.payerName} - ${collection?"تحصيل الشيك":"ارتجاع الشيك"}`,referenceType:"receipt_voucher",referenceId:h.receiptId,chequeStatus:collection?"cleared":"bounced"});
   }
 
   // Rent charges (debit entries): the accrual that makes the rent a debt on the

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable, financialMovementsTable, installmentChequeLinksTable } from "@workspace/db";
+import { db, chequesTable, tenantsTable, receiptVouchersTable, paymentVouchersTable, financialMovementsTable, installmentChequeLinksTable, chequeCollectionAttemptsTable } from "@workspace/db";
 import { eq, isNull, and, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -10,6 +10,8 @@ import { validateBody } from "../lib/validate";
 import { generateReceiptVoucherNumber } from "../lib/vouchers";
 import { validVoucherAmounts } from "../lib/voucherValidation";
 import { validDate } from "../lib/reportRead";
+import { collectionEvents, recordCollectionEvent } from "../lib/chequeCollectionService";
+import type { AttemptEventType } from "../lib/chequeRetryPolicy";
 import { CreateChequeBody, UpdateChequeBody, LegacyLinkChequeBody } from "@workspace/api-zod";
 
 const router = Router();
@@ -257,6 +259,21 @@ router.post("/cheques/:id/receipt", authMiddleware, async (req,res): Promise<voi
   if(result.kind==="created"||result.kind==="existing")res.status(result.kind==="created"?201:200).json({receiptVoucherId:result.receiptVoucherId});
 });
 
+router.get("/cheques/:id/collection-events",authMiddleware,async(req,res):Promise<void>=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<=0||id>2147483647){res.status(400).json({error:"معرف الشيك غير صالح"});return;}
+  res.json(await collectionEvents(id));
+});
+router.post("/cheques/:id/collection-events",authMiddleware,async(req,res):Promise<void>=>{
+  const id=Number(req.params.id),b=req.body;
+  const positive=(n:unknown)=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0&&n<=2147483647;
+  if(!positive(id)||!b||!positive(b.attemptNumber)||!["requested","presented","cleared","bounced","returned","cancelled"].includes(b.eventType)||!validDate(b.eventDate)||typeof b.requestKey!=="string"||!b.requestKey.trim()||b.requestKey.length>120||typeof b.reason!=="string"||!b.reason.trim()||b.reason.length>1000||(b.bankAccountId!=null&&!positive(b.bankAccountId))){
+    res.status(400).json({error:"بيانات محاولة التحصيل غير صالحة"});return;
+  }
+  const result=await recordCollectionEvent(id,{attemptNumber:b.attemptNumber,eventType:b.eventType as AttemptEventType,eventDate:b.eventDate,requestKey:b.requestKey.trim(),reason:b.reason.trim(),bankAccountId:b.bankAccountId??null},(req as typeof req&{user:JwtPayload}).user);
+  res.status(result.duplicate?200:201).json(result);
+});
+
 router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), async (req, res): Promise<void> => {
   const user = (req as typeof req & { user: JwtPayload }).user;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
@@ -292,7 +309,8 @@ router.patch("/cheques/:id", authMiddleware, validateBody(UpdateChequeBody), asy
       // Until dedicated settlement/retry integration is ready, do not let
       // legacy FIFO or generic edits bypass the protected identity.
       const permitted=Object.keys(req.body).every(k=>k==="notes"||k==="status");
-      const safeStatus=status==null||status===existing.status||existing.status==="pending"&&status==="bounced";
+      const [attempt]=await tx.select({id:chequeCollectionAttemptsTable.id}).from(chequeCollectionAttemptsTable).where(eq(chequeCollectionAttemptsTable.chequeId,id)).limit(1);
+      const safeStatus=status==null||status===existing.status||(!attempt&&existing.status==="pending"&&status==="bounced");
       if(!permitted||!safeStatus||existing.status==="cleared")return {kind:"installmentProtected" as const};
     }
     const isLinked = existing.receiptVoucherId != null || existing.paymentVoucherId != null;

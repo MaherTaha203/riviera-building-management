@@ -27,6 +27,9 @@ export function reviewChequeRetry({status,originalDueDate,history,event,today,li
     requireRule(status==="bounced"&&(!previous||["bounced","returned","cancelled"].includes(previous.eventType)),"only a returned cheque can be scheduled again");
     requireRule(event.attemptNumber===(previous?.attemptNumber??0)+1,"incorrect attempt number");
     requireRule(event.eventDate>=today&&event.eventDate>=originalDueDate,"retry date cannot be in the past");
+  }else if(event.eventType==="presented"&&!previous){
+    requireRule(status==="pending"&&event.attemptNumber===1&&event.eventDate<=today&&event.eventDate>=originalDueDate&&event.bankAccountId!=null,"invalid initial presentation");
+    next="pending";
   }else{
     requireRule(!!previous&&event.attemptNumber===previous.attemptNumber,"no active retry attempt");
     requireRule(event.eventDate<=today&&event.eventDate>=originalDueDate,"actual event date invalid");

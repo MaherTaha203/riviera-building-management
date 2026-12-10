@@ -103,10 +103,11 @@ async function main() {
                   from rent_charges where status <> 'cancelled'`),
     // Receipts with a live cash effect (non-cheque, or a cleared cheque), less
     // whatever receipt_allocations has already applied to a charge.
-    pool.query(`select coalesce(sum(rv.amount_ils), 0)::numeric
+    pool.query(`select coalesce(sum(coalesce(s.settlement_ils+s.unallocated_booked_ils,rv.amount_ils)), 0)::numeric
                      - coalesce((select sum(ra.amount_ils) from receipt_allocations ra), 0)::numeric as credit
                   from receipt_vouchers rv
                   left join cheques c on c.receipt_voucher_id = rv.id
+                  left join receipt_contract_settlements s on s.receipt_voucher_id=rv.id
                  where rv.payment_method <> 'cheque' or c.status = 'cleared'`),
     pool.query(`select count(*)::int as n, coalesce(sum(amount_ils), 0)::numeric as total
                   from receipt_vouchers where tenant_id is null`),
