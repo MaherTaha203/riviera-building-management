@@ -1215,6 +1215,76 @@ def exercise_receipt_attribution(page):
     assert api(page,"POST","/rent-charges/generate",{"contractId":c["id"],"upToDate":"2096-02-29"},201)==[]
     print("PASS REC-02: historical correction preserves receipts, contract net and exact allocated amount; generation stays idempotent")
 
+def exercise_rec_int_collection(page):
+    # Isolated end-to-end UI: link an existing instrument, confirm actual
+    # collection, return and re-present without changing the original receipt.
+    today=page.evaluate("new Date().toISOString().slice(0,10)")
+    end=str(int(today[:4])+1)+today[4:7]+"-28"
+    if end <= today:
+        end=str(int(today[:4])+1)+"-12-31"
+    tenant=api(page,"POST","/tenants",{"name":"QA-REC-INT-08","type":"individual","phone":"0000000000"},201)
+    unit=api(page,"POST","/units",{"unitNumber":"QA-REC-INT-08","floor":"1","type":"office","area":25,"status":"vacant"},201)
+    c=api(page,"POST","/contracts/with-payment-plan",{"tenantId":tenant["id"],"unitId":unit["id"],"startDate":today,"endDate":end,"rentAmount":100,"rentBasis":"annual","currency":"USD","exchangeRate":3.6,"paymentFrequency":"annually","paymentCount":1,"initialPaymentRows":[{"dueDate":today,"amount":"100","paymentMethod":"cheque"}]},201)
+    cid=c["id"]
+    bank=api(page,"POST","/bank-accounts",{"bankName":"QA REC INT 08","accountName":"QA","accountNumber":"QA-REC-INT-08","currency":"ILS"},201)
+    v=api(page,"POST","/receipt-vouchers",{"date":today,"payerName":tenant["name"],"tenantId":tenant["id"],"amount":100,"currency":"USD","exchangeRate":3.7,"amountILS":370,"paymentMethod":"cheque","chequeNumber":"QA-REC-INT-08","bankName":"QA","chequeDate":today,"dueDate":today},201)
+    cheque=next(ch for ch in api(page,"GET","/cheques") if ch["receiptVoucherId"]==v["id"])
+    planpath=f"/contracts/{cid}/payment-plans"
+    installment=api(page,"GET",planpath)["activeInstallments"][0]
+    page.goto(FRONT+f"/contracts?contractId={cid}")
+    page.get_by_test_id("contract-center").get_by_role("button",name="تعديل بيانات العقد",exact=True).click()
+    dialog=page.get_by_role("dialog").filter(has=page.get_by_role("heading",name="تعديل بيانات العقد",exact=True))
+    dialog.get_by_role("button",name="اتفاق الدفعات",exact=True).click()
+    panel=dialog.get_by_test_id("installment-cheque-panel")
+    panel.get_by_text("ربط شيك وسند موجودين",exact=True).click()
+    panel.get_by_label("الدفعة للربط").select_option(str(installment["id"]))
+    panel.get_by_label("الشيك للربط").select_option(str(cheque["id"]))
+    panel.get_by_label("سبب الربط").fill("QA explicit association")
+    panel.get_by_role("button",name="مراجعة الربط",exact=True).click()
+    assert api(page,"GET",planpath)["linkedCheques"]==[]
+    panel.get_by_role("button",name="تأكيد الربط",exact=True).evaluate("(b)=>{b.click();b.click()}")
+    expect(dialog.get_by_text("جدول الدفعات محمي",exact=True)).to_be_visible(timeout=30000)
+    assert len(api(page,"GET",planpath)["linkedCheques"])==1
+    issued=api(page,"POST","/rent-charges/generate",{"contractId":cid,"upToDate":today},201)
+    assert len(issued)==1 and issued[0]["amountILS"]==360
+    page.goto(FRONT+f"/cheques?chequeId={cheque['id']}")
+    events_path=f"/cheques/{cheque['id']}/collection-events"
+    panel=page.get_by_test_id("cheque-collection-panel")
+    expect(panel).to_be_visible(timeout=30000)
+    balance=lambda:api(page,"GET",f"/bank-accounts/{bank['id']}")["balanceILS"]
+    due=lambda:api(page,"GET",f"/account-statements?tenantId={tenant['id']}")["closingBalance"]
+    def event(action,expected_count,actual=None):
+        panel.get_by_label("إجراء التحصيل").select_option(action)
+        panel.get_by_label("تاريخ الإجراء").fill(today)
+        if action=="presented":
+            panel.get_by_label("حساب التسوية البنكي").select_option(str(bank["id"]))
+        if actual is not None:
+            panel.get_by_label("المبلغ الفعلي المحصل بالشيكل").fill(str(actual))
+        panel.get_by_label("سبب الإجراء").fill("QA "+action)
+        panel.get_by_role("button",name="مراجعة الإجراء",exact=True).click()
+        assert len(api(page,"GET",events_path)["events"])==expected_count-1
+        panel.get_by_role("button",name="تأكيد الإجراء",exact=True).evaluate("(b)=>{b.click();b.click()}")
+        expect(panel.get_by_label("إجراء التحصيل")).to_have_value("",timeout=30000)
+        assert len(api(page,"GET",events_path)["events"])==expected_count
+    event("presented",1)
+    assert balance()==0 and due()==360
+    event("cleared",2,370)
+    assert balance()==370 and due()==0
+    event("returned",3)
+    assert balance()==0 and due()==360
+    event("requested",4)
+    assert balance()==0 and due()==360
+    event("presented",5)
+    event("cleared",6,375)
+    assert balance()==375 and due()==0
+    history=api(page,"GET",events_path)
+    assert len(history["events"])==6 and history["settlement"]["bookedAppliedILS"]=="375.00"
+    original=api(page,"GET",f"/receipt-vouchers/{v['id']}")
+    assert original["amountILS"]==370 and original["contractId"]==cid
+    assert all(e["originalDueDate"]==today for e in history["events"])
+    print("PASS REC-INT-08: browser link review and double-click guard, collection, return, same-cheque retry with different actual ILS")
+
+
 WRITE_ROUTES = {"dashboard","cash-fund","units","tenants","contracts","receipt-vouchers","payment-vouchers","bank-accounts","cheques","receivables","arrears","transfers","documents","financial-periods","settings"}
 
 def inspect_routes(page, role="admin", visual=False):
@@ -1387,6 +1457,7 @@ def main():
                     exercise_prospective_rescheduling(page)
                     exercise_sim_integrated_workflow(page)
                     exercise_receipt_attribution(page)
+                    exercise_rec_int_collection(page)
                 inspect_routes(page,visual=(engine == pw.chromium))
                 if engine == pw.chromium:
                     exercise_roles(page,browser,viewport)

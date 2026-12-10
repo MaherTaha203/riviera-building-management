@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable, receiptAllocationsTable, rentChargesTable, installmentChequeLinksTable } from "@workspace/db";
+import { db, receiptVouchersTable, tenantsTable, contractsTable, unitsTable, chequesTable, receiptAllocationsTable, rentChargesTable, installmentChequeLinksTable, receiptContractSettlementsTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import { authMiddleware, type JwtPayload } from "../lib/auth";
 import { logAction } from "../lib/audit";
@@ -23,6 +23,10 @@ router.get("/receipt-vouchers", authMiddleware, async (_req, res): Promise<void>
   const contracts = await db.select({ id: contractsTable.id, contractNumber: contractsTable.contractNumber, unitId: contractsTable.unitId }).from(contractsTable);
   const units = await db.select({ id: unitsTable.id, unitNumber: unitsTable.unitNumber }).from(unitsTable);
   const cheques = await db.select({ id: chequesTable.id, receiptVoucherId: chequesTable.receiptVoucherId, status: chequesTable.status }).from(chequesTable);
+  const links=await db.select({chequeId:installmentChequeLinksTable.chequeId}).from(installmentChequeLinksTable);
+  const protectedIds=new Set(links.map(l=>l.chequeId));
+  const settlements=await db.select().from(receiptContractSettlementsTable);
+  const settlementOf=new Map(settlements.map(s=>[s.receiptVoucherId,s]));
   const tenantMap = Object.fromEntries(tenants.map(t => [t.id, t.name]));
   const contractMap = Object.fromEntries(contracts.map(c => [c.id, { number: c.contractNumber, unitId: c.unitId }]));
   const unitMap = Object.fromEntries(units.map(u => [u.id, u.unitNumber]));
@@ -39,6 +43,7 @@ router.get("/receipt-vouchers", authMiddleware, async (_req, res): Promise<void>
     unitNumber: v.contractId ? unitMap[contractMap[v.contractId]?.unitId ?? 0] ?? null : null,
     chequeId: chequeByVoucher[v.id]?.id ?? null,
     chequeStatus: chequeByVoucher[v.id]?.status ?? null,
+    installmentProtected:protectedIds.has(chequeByVoucher[v.id]?.id??0),contractSettlement:settlementOf.get(v.id)??null,
   })));
 });
 
