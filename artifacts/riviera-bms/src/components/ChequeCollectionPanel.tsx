@@ -35,7 +35,7 @@ export function ChequeCollectionPanel({cheque,banks}:{cheque:{id:number;status:s
    lock.current=true;setBusy(true);
    try{
      await customFetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({attemptNumber:attempt,eventType:action,eventDate:day,reason:reason.trim(),bankAccountId:bankId,requestKey:attempt+"-"+action,actualBookedCents:action==="cleared"?actualCents:null})});
-     toast({title:"تم تسجيل الإجراء مع حفظ تاريخ الشيك"});setAction("");setReason("");setReview(false);await invalidateFinancial(qc);
+     await invalidateFinancial(qc);setAction("");setReason("");setReview(false);toast({title:"تم تسجيل الإجراء مع حفظ تاريخ الشيك"});
    }catch(e){toast({title:"تعذر تسجيل الإجراء",description:e instanceof Error?e.message:"راجع سجل المحاولات",variant:"destructive"});setReview(false);await history.refetch();}
    finally{lock.current=false;setBusy(false);}
  };
@@ -46,7 +46,7 @@ export function ChequeCollectionPanel({cheque,banks}:{cheque:{id:number;status:s
    {events.map(e=><div key={e.id} className="border-b pb-1 text-xs"><strong>محاولة {e.attemptNumber} — {labels[e.eventType]}</strong><div>{e.eventDate} · {e.reason}{e.actualBookedILS!=null&&<> · {e.actualBookedILS} ₪</>}</div></div>)}
    {history.data?.settlement&&<p className="text-xs">تسوية الدفعة: {history.data.settlement.settlementILS} ₪ · التحصيل الفعلي: {history.data.settlement.bookedAppliedILS} ₪ · فرق الصرف: {(Number(history.data.settlement.bookedAppliedILS)-Number(history.data.settlement.settlementILS)).toFixed(2)} ₪</p>}
    {canWrite&&history.data?.linked&&options.length>0&&<div className="space-y-2">
-     <label className="block text-xs">الإجراء<select aria-label="إجراء التحصيل" className="w-full rounded border bg-background p-2" value={action} disabled={review||busy} onChange={e=>setAction(e.target.value as EventType|"")}><option value="">اختر الإجراء</option>{options.map(o=><option key={o} value={o}>{labels[o]}</option>)}</select></label>
+     <label className="block text-xs">الإجراء<select aria-label="إجراء التحصيل" className="w-full rounded border bg-background p-2" value={action} disabled={review||busy||history.isFetching} onChange={e=>setAction(e.target.value as EventType|"")}><option value="">اختر الإجراء</option>{options.map(o=><option key={o} value={o}>{labels[o]}</option>)}</select></label>
      {action&&<>
        <label className="block text-xs">{action==="requested"?"تاريخ إعادة التقديم المخطط":"التاريخ الفعلي"}<Input aria-label="تاريخ الإجراء" type="date" dir="ltr" value={day} disabled={review||busy} onChange={e=>setDay(e.target.value)}/></label>
        {action==="presented"&&<label className="block text-xs">حساب التسوية البنكي<select aria-label="حساب التسوية البنكي" className="w-full rounded border bg-background p-2" value={bank} disabled={review||busy} onChange={e=>setBank(e.target.value)}><option value="">اختر الحساب</option>{banks.map(b=><option key={b.id} value={b.id}>{b.bankName} — {b.accountName}</option>)}</select></label>}

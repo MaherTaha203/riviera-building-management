@@ -1254,7 +1254,9 @@ def exercise_rec_int_collection(page):
     balance=lambda:api(page,"GET",f"/bank-accounts/{bank['id']}")["balanceILS"]
     due=lambda:api(page,"GET",f"/account-statements?tenantId={tenant['id']}")["closingBalance"]
     def event(action,expected_count,actual=None):
+        expect(panel.get_by_label("إجراء التحصيل")).to_be_enabled(timeout=30000)
         panel.get_by_label("إجراء التحصيل").select_option(action)
+        expect(panel.get_by_label("إجراء التحصيل")).to_have_value(action)
         panel.get_by_label("تاريخ الإجراء").fill(today)
         if action=="presented":
             panel.get_by_label("حساب التسوية البنكي").select_option(str(bank["id"]))

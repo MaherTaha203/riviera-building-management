@@ -76,7 +76,7 @@ export async function reviewLegacyClearedCheque(contractId:number,input:Input,us
   await tx.update(rentChargesTable).set({allocatedILS:money(next),status:next===row.amountILSCents?"settled":"open"}).where(eq(rentChargesTable.id,charge.id));
   // Record only the historical event actually evidenced by the ledger, never invent presentation.
   await tx.insert(chequeCollectionAttemptsTable).values({chequeId:ch.id,attemptNumber:1,eventType:"cleared",eventDate:input.collectionDate,originalDueDate:ch.dueDate,requestKey:"historical-adoption",reason:"تحصيل تاريخي مثبت: "+input.reason,bankAccountId:input.bankAccountId,actualBookedILS:money(input.actualBookedCents),createdBy:user.userId});
-  await logAction(user,"UPDATE","legacy_cheque_adoption",ch.id,JSON.stringify({identity,reviewToken:token,originalMovementIds:movements.map(m=>m.id),...result,chargeId:charge.id}),tx);
+  await logAction(user,"UPDATE","legacy_cheque_adoption",ch.id,JSON.stringify({identity,originalMovementIds:movements.map(m=>m.id),...result,chargeId:charge.id}),tx);
   return {...result,chargeId:charge.id,alreadyAdopted:false};
  });
 }
