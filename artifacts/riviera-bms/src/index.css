@@ -1,3 +1,4 @@
+@import "@fontsource-variable/cairo/wght.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
@@ -89,8 +90,8 @@
 }
 
 :root {
-  --app-font-sans: 'Cairo', 'Inter', system-ui, sans-serif;
-  --app-font-serif: 'Cairo', Georgia, serif;
+  --app-font-sans: 'Cairo Variable', system-ui, sans-serif;
+  --app-font-serif: 'Cairo Variable', Georgia, serif;
   --app-font-mono: ui-monospace, Menlo, monospace;
   --radius: 0.85rem;
 

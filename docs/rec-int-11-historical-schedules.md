@@ -27,3 +27,5 @@ Release gates: isolated synthetic CI; separately approved current-data rehearsal
 application API tests of subsequent credit release, cheque return/recollection,
 report balances and repeated generation; then explicit production approval.
 Current-data Neon rehearsal was not completed; no live financial rebase has run.
+
+Additional regression: CI-only real HTTP calls after a synthetic rebase (edited ILS receipt, historical FX release/reapply, cheque return/recollection, pending collection and duplicate issuance). The ILS history validator requires complete exact reversal pairs and a single current receipt pair. No change to production authorization.

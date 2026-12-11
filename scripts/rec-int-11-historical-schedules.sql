@@ -79,6 +79,15 @@ BEGIN
      (SELECT count(DISTINCT entry_id) FROM financial_movements f WHERE source_type=src AND source_id=sid AND status='posted' AND reverses_id IS NULL AND NOT EXISTS(SELECT 1 FROM financial_movements r WHERE r.reverses_id=f.id))<>1 OR
      (SELECT coalesce(sum(a.amount_ils),0) FROM receipt_allocations a JOIN rent_charges z ON z.id=a.rent_charge_id WHERE a.receipt_voucher_id=v.id AND z.contract_id=c.id AND z.status<>'cancelled')<>v.amount_ils OR
      EXISTS(SELECT 1 FROM receipt_allocations a JOIN rent_charges z ON z.id=a.rent_charge_id WHERE a.receipt_voucher_id=v.id AND (z.contract_id<>c.id OR z.status='cancelled')) THEN RAISE EXCEPTION 'Original collection or allocation mismatch for voucher %',v.id; END IF;
+  -- Validate the complete history of edited ILS receipts. Every original
+  -- pair must be exactly balanced; each reversal must match its original,
+  -- and a pair may be either fully reversed or wholly active.
+  IF c.currency='ILS' AND src='receipt' AND (
+   EXISTS(SELECT 1 FROM financial_movements f WHERE f.source_type=src AND f.source_id=sid AND (f.status<>'posted' OR f.entry_id IS NULL OR f.txn_date<>v.date OR f.related_party_type IS DISTINCT FROM 'tenant' OR f.related_party_id IS DISTINCT FROM c.tenant_id OR f.account_id NOT IN (ar,money_id) OR f.amount_ils<=0 OR f.direction NOT IN ('credit','debit')))
+   OR EXISTS(SELECT 1 FROM financial_movements f LEFT JOIN financial_movements o ON o.id=f.reverses_id WHERE f.source_type=src AND f.source_id=sid AND f.reverses_id IS NOT NULL AND (o.id IS NULL OR o.source_type<>src OR o.source_id<>sid OR o.reverses_id IS NOT NULL OR o.entry_id IS DISTINCT FROM f.entry_id OR o.account_id<>f.account_id OR o.amount_ils<>f.amount_ils OR o.direction=f.direction OR o.txn_date<>f.txn_date OR o.related_party_id IS DISTINCT FROM f.related_party_id))
+   OR EXISTS(SELECT 1 FROM financial_movements f WHERE f.source_type=src AND f.source_id=sid AND f.reverses_id IS NOT NULL GROUP BY f.reverses_id HAVING count(*)<>1)
+   OR EXISTS(SELECT 1 FROM financial_movements f WHERE f.source_type=src AND f.source_id=sid AND f.reverses_id IS NULL GROUP BY f.entry_id HAVING count(*)<>2 OR count(*) FILTER(WHERE f.account_id=money_id AND f.direction='credit')<>1 OR count(*) FILTER(WHERE f.account_id=ar AND f.direction='debit')<>1 OR min(f.amount_ils)<>max(f.amount_ils) OR count(*) FILTER(WHERE EXISTS(SELECT 1 FROM financial_movements r WHERE r.reverses_id=f.id)) NOT IN(0,2))
+  ) THEN RAISE EXCEPTION 'Edited ILS receipt history is not an exact reversal chain'; END IF;
   -- Foreign cash evidence reader requires the original pair, not a history of
   -- edits. ILS cash may have properly reversed historical pairs.
   IF c.currency<>'ILS' AND (SELECT count(*) FROM financial_movements WHERE source_type=src AND source_id=sid)<>2 THEN RAISE EXCEPTION 'Foreign collection has complex history'; END IF;
@@ -167,7 +176,9 @@ BEGIN
    VALUES(src,sid,ar,settlement_date,abs(delta),CASE WHEN delta>0 THEN 'credit' ELSE 'debit' END,'tenant',c.tenant_id,'posted',journal,p_actor,'REC-INT-11 historical FX','credit application',key||':0'),
          (src,sid,fxaccount,settlement_date,abs(delta),CASE WHEN delta>0 THEN 'debit' ELSE 'credit' END,'tenant',c.tenant_id,'posted',journal,p_actor,'REC-INT-11 historical FX','credit application',key||':1');
   END IF;
-  IF src='receipt' AND c.currency<>'ILS' THEN
+  IF src='receipt' AND c.currency='ILS' THEN
+   INSERT INTO audit_log(action,entity_type,entity_id,user_id,user_name,details) VALUES('UPDATE','receipt_credit_application',vid,p_actor,'REC-INT-11 historical reconciliation',jsonb_build_object('contractId',c.id,'receiptVoucherId',vid,'installmentId',iid,'expectedActiveRevision',rev+1,'expectedAvailableCents',((v.amount-nominal_used)*100)::bigint,'amountCents',(x.nominal*100)::bigint,'date',settlement_date,'requestKey','rec-int11-'||c.id||'-'||x.ord,'reason','reviewed historical rebase')::text);
+  ELSIF src='receipt' AND c.currency<>'ILS' THEN
    INSERT INTO audit_log(action,entity_type,entity_id,user_id,user_name,details) VALUES('UPDATE','foreign_credit_application',vid,p_actor,'REC-INT-11 historical reconciliation',jsonb_build_object('contractId',c.id,'receiptVoucherId',vid,'installmentId',iid,'chargeId',cid,'amountCents',(x.nominal*100)::bigint,'bookedCents',(booked*100)::bigint,'settlementCents',(installment_ils*100)::bigint,'date',settlement_date,'requestKey','rec-int11-'||c.id||'-'||x.ord,'request','reviewed historical rebase')::text);
   END IF;
   fx_total:=fx_total+delta;received:=received+installment_ils;paid_count:=paid_count+1;

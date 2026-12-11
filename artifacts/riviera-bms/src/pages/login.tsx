@@ -1,20 +1,11 @@
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import * as z from "zod";
+import "@fontsource/playfair-display/latin-700.css";
+import "./login.css";
+import { useEffect, useState, type FormEvent } from "react";
 import { useLogin } from "@workspace/api-client-react";
 import { setToken, setUser } from "@/lib/auth";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { pmark } from "@/lib/perf";
@@ -39,14 +30,6 @@ function warmBackend(): void {
   }
 }
 
-// NOTE: Validation schema and field names are intentionally unchanged.
-const loginSchema = z.object({
-  username: z.string().min(1, "اسم المستخدم مطلوب"),
-  password: z.string().min(1, "كلمة المرور مطلوبة"),
-});
-
-type LoginFormValues = z.infer<typeof loginSchema>;
-
 /**
  * Riviera brand lockup — Concept 1 (Champagne Luxury) reference:
  * Playfair Display solid-gold monogram, spaced RIVIERA wordmark, gold tag,
@@ -58,10 +41,10 @@ function RivieraLogo() {
       <div className="font-['Playfair_Display',Georgia,serif] text-[64px] font-bold leading-none text-[#22A277]">
         R
       </div>
-      <div className="mt-2.5 font-[Inter] text-[28px] font-bold leading-none tracking-[0.34em] text-[#1A1C21]">
+      <div className="mt-2.5 font-['Inter_Variable',system-ui,sans-serif] text-[28px] font-bold leading-none tracking-[0.34em] text-[#1A1C21]">
         RIVIERA
       </div>
-      <div className="mt-1.5 font-[Inter] text-[11px] font-semibold tracking-[0.42em] text-[#22A277]">
+      <div className="mt-1.5 font-['Inter_Variable',system-ui,sans-serif] text-[11px] font-semibold tracking-[0.42em] text-[#177B59]">
         BUILDING MANAGEMENT
       </div>
       <span className="my-[26px] h-px w-[72px] bg-gradient-to-l from-transparent via-[#22A277] to-transparent" />
@@ -84,13 +67,6 @@ export default function Login() {
   const [elapsed, setElapsed] = useState(0);
   const isPending = loginMutation.isPending;
 
-  // Prefetch the lazy dashboard chunk while the user is on the login page, so
-  // after a successful sign-in there is no second "loading" flash waiting on
-  // the code to download. Fire-and-forget; ignore failures.
-  useEffect(() => {
-    void import("@/pages/dashboard").catch(() => {});
-  }, []);
-
   // Tick the elapsed counter only while the request is in flight.
   useEffect(() => {
     if (!isPending) {
@@ -111,16 +87,22 @@ export default function Login() {
     elapsed >= 4 ? "جارٍ تجهيز الخادم…" :
     "جاري تسجيل الدخول…";
 
-  const form = useForm<LoginFormValues>({
-    resolver: zodResolver(loginSchema),
-    defaultValues: {
-      username: "",
-      password: "",
-    },
-  });
+  const [errors, setErrors] = useState({ username: false, password: false });
 
-  // ── Authentication logic preserved exactly as the original implementation. ──
-  const onSubmit = (data: LoginFormValues) => {
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const data = {
+      username: String(fields.get("username") ?? ""),
+      password: String(fields.get("password") ?? ""),
+    };
+    const missing = { username: !data.username, password: !data.password };
+    setErrors(missing);
+    if (missing.username || missing.password) {
+      form.querySelector<HTMLInputElement>(missing.username ? "#login-username" : "#login-password")?.focus();
+      return;
+    }
     pmark("login:click");
     pmark("login:request");
     loginMutation.mutate(
@@ -143,15 +125,15 @@ export default function Login() {
         },
       }
     );
-  };
+  }
 
   const inputBaseClass =
     "h-14 rounded-2xl border-[#E8ECEF] bg-white/70 ps-12 text-[15px] text-[#1E293B] " +
-    "placeholder:text-[#94A3B8] " +
+    "placeholder:text-[#64748B] " +
     "focus-visible:border-[#22A277] focus-visible:ring-4 focus-visible:ring-[#22A277]/15";
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-[#F7F8FA]">
+    <main className="relative min-h-screen w-full overflow-hidden bg-[#F7F8FA]">
       {/* ── Decorative background — Concept 1 geometry (washes, blobs, gold rings) ── */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
         {/* layered radial washes */}
@@ -208,127 +190,109 @@ export default function Login() {
                   انتهت صلاحية جلسة الدخول. يرجى تسجيل الدخول مجدداً.
                 </p>
               )}
-              <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
-                  {/* Username */}
-                  <FormField
-                    control={form.control}
-                    name="username"
-                    render={({ field }) => (
-                      <FormItem className="space-y-1.5">
-                        <FormLabel className="text-sm font-medium text-[#334155]">
-                          اسم المستخدم
-                        </FormLabel>
-                        <FormControl>
-                          <div className="relative">
-                            <User
-                              className="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]"
-                              aria-hidden="true"
-                            />
-                            <Input
-                              placeholder="أدخل اسم المستخدم"
-                              autoComplete="username"
-                              className={inputBaseClass}
-                              {...field}
-                              onFocus={warmBackend}
-                            />
-                          </div>
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+              <form noValidate onSubmit={onSubmit} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="login-username" className="text-sm font-medium text-[#334155]">
+                    اسم المستخدم
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
+                    <Input
+                      id="login-username"
+                      name="username"
+                      required
+                      placeholder="أدخل اسم المستخدم"
+                      autoComplete="username"
+                      className={inputBaseClass}
+                      aria-invalid={errors.username}
+                      aria-describedby={errors.username ? "login-username-error" : undefined}
+                      onFocus={warmBackend}
+                      onChange={event => {
+                        if (errors.username && event.target.value) setErrors(current => ({ ...current, username: false }));
+                      }}
+                    />
+                  </div>
+                  {errors.username && <p id="login-username-error" role="alert" className="text-sm text-destructive">اسم المستخدم مطلوب</p>}
+                </div>
 
-                  {/* Password */}
-                  <FormField
-                    control={form.control}
-                    name="password"
-                    render={({ field }) => (
-                      <FormItem className="space-y-1.5">
-                        <FormLabel className="text-sm font-medium text-[#334155]">
-                          كلمة المرور
-                        </FormLabel>
-                        <FormControl>
-                          <div className="relative">
-                            <Lock
-                              className="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]"
-                              aria-hidden="true"
-                            />
-                            <Input
-                              type={showPassword ? "text" : "password"}
-                              placeholder="أدخل كلمة المرور"
-                              autoComplete="current-password"
-                              className={cn(inputBaseClass, "pe-12")}
-                              {...field}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowPassword((v) => !v)}
-                              aria-label={
-                                showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"
-                              }
-                              aria-pressed={showPassword}
-                              className="absolute end-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#94A3B8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22A277]/40"
-                            >
-                              {showPassword ? (
-                                <EyeOff className="h-5 w-5" />
-                              ) : (
-                                <Eye className="h-5 w-5" />
-                              )}
-                            </button>
-                          </div>
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                <div className="space-y-1.5">
+                  <label htmlFor="login-password" className="text-sm font-medium text-[#334155]">
+                    كلمة المرور
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
+                    <Input
+                      id="login-password"
+                      name="password"
+                      required
+                      type={showPassword ? "text" : "password"}
+                      placeholder="أدخل كلمة المرور"
+                      autoComplete="current-password"
+                      className={cn(inputBaseClass, "pe-12")}
+                      aria-invalid={errors.password}
+                      aria-describedby={errors.password ? "login-password-error" : undefined}
+                      onFocus={warmBackend}
+                      onChange={event => {
+                        if (errors.password && event.target.value) setErrors(current => ({ ...current, password: false }));
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(value => !value)}
+                      aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                      className="absolute end-3 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#64748B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#177B59]"
+                    >
+                      {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
+                    </button>
+                  </div>
+                  {errors.password && <p id="login-password-error" role="alert" className="text-sm text-destructive">كلمة المرور مطلوبة</p>}
+                </div>
 
-                  {/* Primary submit — static brand color */}
-                  <Button
-                    type="submit"
-                    disabled={loginMutation.isPending}
-                    className={cn(
-                      "mt-1 h-11 w-full rounded-[6px] bg-[#22A277] text-base font-semibold text-white",
-                    )}
-                  >
-                    {isPending ? (
-                      <>
-                        <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" />
-                        جاري الدخول...
-                      </>
-                    ) : (
-                      <>
-                        <LogIn className="h-5 w-5" />
-                        تسجيل الدخول
-                      </>
-                    )}
-                  </Button>
-
-                  {/* Phase 1 — indeterminate progress + honest staged status.
-                      Shown only while the request is in flight. */}
-                  {isPending && (
-                    <div aria-live="polite">
-                      <div
-                        className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-[#E8ECEF]"
-                        role="progressbar"
-                        aria-label="جاري المعالجة"
-                      >
-                        <div className="rv-indeterminate-bar h-full w-1/3 rounded-full bg-[#22A277]" />
-                      </div>
-                      <p className="mt-3 text-center text-[13px] text-[#64748B]">{stageMsg}</p>
-                      {elapsed >= 6 && (
-                        <p className="mt-1 text-center text-[11.5px] text-[#94A3B8]">
-                          قد يستغرق أول دخول بعد فترة خمول ما يصل إلى 40 ثانية — هذا طبيعي.
-                        </p>
-                      )}
-                    </div>
+                {/* Primary submit — static brand color */}
+                <Button
+                  type="submit"
+                  disabled={loginMutation.isPending}
+                  className={cn(
+                    "mt-1 h-11 w-full rounded-[6px] bg-[#177B59] text-base font-semibold text-white",
                   )}
-                </form>
-              </Form>
+                >
+                  {isPending ? (
+                    <>
+                      <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" />
+                      جاري الدخول...
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="h-5 w-5" />
+                      تسجيل الدخول
+                    </>
+                  )}
+                </Button>
+
+                {/* Phase 1 — indeterminate progress + honest staged status.
+                    Shown only while the request is in flight. */}
+                {isPending && (
+                  <div aria-live="polite">
+                    <div
+                      className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-[#E8ECEF]"
+                      role="progressbar"
+                      aria-label="جاري المعالجة"
+                    >
+                      <div className="rv-indeterminate-bar h-full w-1/3 rounded-full bg-[#22A277]" />
+                    </div>
+                    <p className="mt-3 text-center text-[13px] text-[#64748B]">{stageMsg}</p>
+                    {elapsed >= 6 && (
+                      <p className="mt-1 text-center text-[11.5px] text-[#64748B]">
+                        قد يستغرق أول دخول بعد فترة خمول ما يصل إلى 40 ثانية — هذا طبيعي.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </form>
             </div>
           </div>
         </section>
       </div>
-    </div>
+    </main>
   );
 }

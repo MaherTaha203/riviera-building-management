@@ -55,7 +55,7 @@
   --p-pos: #15803d;
   --p-neg: #b3261e;
 
-  font-family: "Cairo", "Inter", sans-serif;
+  font-family: var(--app-font-sans);
   color: var(--p-ink);
   direction: rtl;
   font-size: 12px;

@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
   useListTenants, useListUnits, useListContracts, useListReceiptVouchers,
   useListPaymentVouchers, useListCheques, useListBankAccounts, useGetExchangeRates,
-  useGetDashboardNotices,
+  useGetDashboardNotices, getGetExchangeRatesQueryKey,
+  getListTenantsQueryKey, getListUnitsQueryKey, getListContractsQueryKey,
+  getListReceiptVouchersQueryKey, getListPaymentVouchersQueryKey,
+  getListChequesQueryKey, getListBankAccountsQueryKey,
 } from "@workspace/api-client-react";
 import { usePermissions } from "@/lib/permissions";
 import { pmark } from "@/lib/perf";
@@ -39,18 +42,31 @@ function matches(q: string, ...fields: Array<unknown>): boolean {
 function GlobalSearch() {
   const [, navigate] = useLocation();
   const [q, setQ] = useState("");
-  const [armed, setArmed] = useState(false); // fetch lists only once the box is used
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
-  const enabled = { query: { enabled: armed } } as any;
-  const { data: tenants = [] } = useListTenants(enabled);
-  const { data: units = [] } = useListUnits(enabled);
-  const { data: contracts = [] } = useListContracts(enabled);
-  const { data: receipts = [] } = useListReceiptVouchers(enabled);
-  const { data: payments = [] } = useListPaymentVouchers(enabled);
-  const { data: cheques = [] } = useListCheques(undefined, enabled);
-  const { data: banks = [] } = useListBankAccounts(enabled);
+  const searchId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const searching = open && q.trim().length >= 2;
+  const searchOptions = (queryKey: readonly unknown[]) => ({ query: { queryKey, enabled: searching } });
+  const tenantsQuery = useListTenants(searchOptions(getListTenantsQueryKey()));
+  const unitsQuery = useListUnits(searchOptions(getListUnitsQueryKey()));
+  const contractsQuery = useListContracts(searchOptions(getListContractsQueryKey()));
+  const receiptsQuery = useListReceiptVouchers(searchOptions(getListReceiptVouchersQueryKey()));
+  const paymentsQuery = useListPaymentVouchers(searchOptions(getListPaymentVouchersQueryKey()));
+  const chequesQuery = useListCheques(undefined, searchOptions(getListChequesQueryKey()));
+  const banksQuery = useListBankAccounts(searchOptions(getListBankAccountsQueryKey()));
+
+  const { data: tenants } = tenantsQuery;
+  const { data: units } = unitsQuery;
+  const { data: contracts } = contractsQuery;
+  const { data: receipts } = receiptsQuery;
+  const { data: payments } = paymentsQuery;
+  const { data: cheques } = chequesQuery;
+  const { data: banks } = banksQuery;
+  const queries = [tenantsQuery, unitsQuery, contractsQuery, receiptsQuery, paymentsQuery, chequesQuery, banksQuery];
+  const loading = queries.some((query) => query.isPending && query.isFetching);
+  const failed = queries.some((query) => query.isError);
 
   // Close the results panel when clicking anywhere else.
   useEffect(() => {
@@ -72,19 +88,19 @@ function GlobalSearch() {
         if (h) { out.push(h); if (++n >= 5) break; }
       }
     };
-    take(tenants as any[], (t: any) =>
+    take(tenants ?? [], (t: any) =>
       matches(query, t.name, t.phone, t.idNumber) ? { group: "المستأجرون", icon: Users, path: "/tenants?tenantId="+t.id, title: t.name, subtitle: t.phone ?? "", key: `t${t.id}` } : null);
-    take(units as any[], (u: any) =>
+    take(units ?? [], (u: any) =>
       matches(query, u.unitNumber, u.floor, u.type) ? { group: "الوحدات", icon: Home, path: "/units?unitId="+u.id, title: `وحدة ${u.unitNumber}`, subtitle: u.status === "occupied" ? "مؤجرة" : "شاغرة", key: `u${u.id}` } : null);
-    take(contracts as any[], (c: any) =>
+    take(contracts ?? [], (c: any) =>
       matches(query, c.contractNumber, c.tenantName, c.unitNumber) ? { group: "العقود", icon: FileText, path: "/contracts?contractId="+c.id, title: c.contractNumber, subtitle: c.tenantName ?? "", key: `c${c.id}` } : null);
-    take(receipts as any[], (v: any) =>
+    take(receipts ?? [], (v: any) =>
       matches(query, v.voucherNumber, v.payerName) ? { group: "سندات القبض", icon: Receipt, path: "/receipt-vouchers?voucherId="+v.id, title: v.voucherNumber, subtitle: v.payerName ?? "", key: `r${v.id}` } : null);
-    take(payments as any[], (v: any) =>
+    take(payments ?? [], (v: any) =>
       matches(query, v.voucherNumber, v.beneficiaryName, v.category) ? { group: "سندات الصرف", icon: CreditCard, path: "/payment-vouchers?voucherId="+v.id, title: v.voucherNumber, subtitle: v.beneficiaryName ?? "", key: `p${v.id}` } : null);
-    take(cheques as any[], (ch: any) =>
+    take(cheques ?? [], (ch: any) =>
       matches(query, ch.chequeNumber, ch.drawerName, ch.bankName) ? { group: "الشيكات", icon: Files, path: "/cheques?chequeId="+ch.id, title: `شيك ${ch.chequeNumber}`, subtitle: ch.bankName ?? "", key: `q${ch.id}` } : null);
-    take(banks as any[], (b: any) =>
+    take(banks ?? [], (b: any) =>
       matches(query, b.accountName, b.accountNumber, b.bankName) ? { group: "الحسابات البنكية", icon: Landmark, path: "/bank-accounts?bankId="+b.id, title: b.accountName, subtitle: b.bankName ?? "", key: `b${b.id}` } : null);
     return out;
   }, [q, tenants, units, contracts, receipts, payments, cheques, banks]);
@@ -105,27 +121,46 @@ function GlobalSearch() {
   };
 
   return (
-    <div ref={boxRef} className="relative w-full max-w-[360px]">
+    <div
+      ref={boxRef}
+      role="search"
+      className="relative w-full max-w-[360px]"
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={event => {
+        if (event.key === "Escape" && searching) {
+          inputRef.current?.focus();
+          setOpen(false);
+        }
+      }}
+    >
       <Search size={16} className="absolute start-3.5 top-1/2 -translate-y-1/2 text-white/50 pointer-events-none" />
       <input
+        ref={inputRef}
+        type="search"
+        aria-label="بحث شامل"
+        aria-controls={searching ? searchId : undefined}
         value={q}
         onChange={e => { setQ(e.target.value); setOpen(true); }}
-        onFocus={() => { setArmed(true); setOpen(true); }}
+        onFocus={() => setOpen(true)}
         placeholder="بحث شامل... (مستأجر، وحدة، عقد، سند، شيك)"
-        className="w-full h-10 rounded-full border border-white/10 bg-white/[0.08] text-[12.5px] text-white placeholder:text-white/45 pr-10 pl-4 outline-none focus:border-primary focus:bg-white/[0.13]"
+        className="w-full h-10 rounded-full border border-white/10 bg-white/[0.08] text-[12.5px] text-white placeholder:text-white/45 pr-10 pl-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white focus:border-primary focus:bg-white/[0.13]"
         data-global-search
       />
-      {open && q.trim().length >= 2 && (
-        <div className="absolute top-full mt-1 right-0 left-0 z-50 rounded-md border bg-popover text-popover-foreground shadow-md max-h-96 overflow-y-auto">
-          {groups.length === 0 ? (
-            <div className="p-4 text-sm text-muted-foreground text-center">لا توجد نتائج</div>
-          ) : groups.map(([group, rows]) => (
+      {searching && (
+        <div id={searchId} aria-busy={loading} className="absolute top-full mt-1 right-0 left-0 z-50 rounded-md border bg-popover text-popover-foreground shadow-md max-h-96 overflow-y-auto">
+          <div role="status" className={groups.length ? "sr-only" : "p-4 text-sm text-muted-foreground text-center"}>
+            {loading ? "جارٍ البحث…" : failed ? "تعذّر تحميل بعض نتائج البحث" : hits.length ? `عدد نتائج البحث: ${hits.length}` : "لا توجد نتائج"}
+          </div>
+          {groups.map(([group, rows]) => (
             <div key={group} className="py-1">
               <div className="px-3 py-1 text-[11px] font-semibold text-muted-foreground">{group}</div>
               {rows.map(h => {
                 const Icon = h.icon;
                 return (
                   <button
+                    type="button"
                     key={h.key}
                     onClick={() => go(h)}
                     className="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-start"
@@ -215,9 +250,11 @@ function NotificationsBell() {
       <PopoverTrigger asChild>
         <button
           className="relative h-9 w-9 rounded-full flex items-center justify-center text-white/70"
+          type="button"
+          aria-label="التنبيهات"
           title="التنبيهات"
         >
-          <Bell size={16} />
+          <Bell size={16} aria-hidden="true" />
           {notices.length > 0 && (
             <span className="absolute -top-1 -left-1 min-w-[16px] h-4 px-1 rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold flex items-center justify-center leading-none ltr-nums">
               {notices.length > 99 ? "99+" : notices.length}
@@ -280,12 +317,21 @@ function HeaderClock() {
 // the upstream is unavailable); `source` tells us which, so we can show an
 // honest "live vs manual" dot. refetchInterval keeps a long-open tab current.
 function FxChips() {
+  const [visible, setVisible] = useState(() => window.matchMedia("(min-width: 80rem)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 80rem)");
+    const update = () => setVisible(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const { data: rates } = useGetExchangeRates({
-    query: { refetchInterval: 30 * 60 * 1000, refetchOnWindowFocus: true },
-  } as any);
+    query: { queryKey: getGetExchangeRatesQueryKey(), enabled: visible, refetchInterval: 30 * 60 * 1000, refetchOnWindowFocus: true },
+  });
   // Diagnostics: header is "ready" once its own data (rates) has resolved.
   useEffect(() => { if (rates) pmark("dash:header"); }, [rates]);
-  const isLive = (rates as any)?.source === "auto";
+  if (!visible || !rates) return null;
+  const isLive = rates.source === "auto";
   const chip = (cur: string, val: unknown) => (
     <div className="flex items-center gap-1.5 leading-none select-none">
       <span className="text-[9.5px] font-bold tracking-wider text-secondary">{cur}</span>
