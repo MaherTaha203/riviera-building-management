@@ -37,6 +37,7 @@ import { db, pool, usersTable, tenantsTable, unitsTable, contractsTable, receipt
 import { and, eq, sql } from "drizzle-orm";
 import app from "../app";
 import { hashPassword } from "../lib/hash";
+import { readFileSync } from "node:fs";
 import { contractChargeSchedule } from "../lib/receivables";
 
 const PORT = Number(process.env.PROBE_PORT ?? 8099);
@@ -730,6 +731,64 @@ async function main(): Promise<void> {
   check(await fxBankBalance()===historicalBank-370&&(await read("/account-statements?tenantId="+legacyTenant.id)).closingBalance===360,"REC-INT-06 adopted legacy cheque return reverses original and FX exactly");
   await doEvent(legacyCheque,{...event(2,"requested",null),eventDate:fx.today});await doEvent(legacyCheque,{...event(2,"presented"),eventDate:fx.today});await doEvent(legacyCheque,{...event(2,"cleared",fxBank.id,37500),eventDate:fx.today});
   check(await fxBankBalance()===historicalBank+5&&(await read("/account-statements?tenantId="+legacyTenant.id)).closingBalance===0,"REC-INT-06 adopted historical cheque recollection preserves history and settles once");
+
+  // Explicit CI-only integration: actual rebase SQL followed by real API
+  // requests, against synthetic tenants only. No production manifest.
+  if(process.env.REC_INT11_TEST==="1"){
+   const script=readFileSync(new URL("../../../../scripts/rec-int-11-historical-schedules.sql",import.meta.url),"utf8");
+   const [actor]=await db.select({id:usersTable.id}).from(usersTable).where(eq(usersTable.username,"probe"));
+   const rebase=async(manifest:unknown)=>db.transaction(async tx=>{
+    await tx.execute(sql.raw(script));
+    return tx.execute(sql`select pg_temp.rec_int11_rebase(${JSON.stringify(manifest)}::jsonb,${actor.id})`);
+   });
+   const must=async<T=unknown>(method:string,path:string,body:unknown):Promise<T>=>{
+    const r=await req(method,path,body);if(!r.ok)throw Error("REC11 "+method+" "+path+" "+r.status+" "+await r.text());return await r.json() as T;
+   };
+   const fixture=async(currency:"ILS"|"USD",amount:string,amountILS:string,tag:string)=>{
+    const [t]=await db.insert(tenantsTable).values({name:"REC11 "+tag,phone:"0"}).returning();
+    const [u]=await db.insert(unitsTable).values({unitNumber:"REC11-"+tag+"-"+Date.now(),floor:"1",area:"50",status:"occupied"}).returning();
+    const [c]=await db.insert(contractsTable).values({contractNumber:"REC11-"+tag+"-"+Date.now(),tenantId:t.id,unitId:u.id,startDate:fxDay,endDate:fxEnd.toISOString().slice(0,10),rentAmount:amount,rentAmountILS:amountILS,currency,exchangeRate:currency==="ILS"?"1":"3.6",rentBasis:"annual",paymentFrequency:"monthly",paymentCount:1,status:"active"}).returning();
+    await must("POST","/rent-charges/generate",{contractId:c.id,upToDate:fx.today});
+    return {c,t,path:"/contracts/"+c.id+"/payment-plans"};
+   };
+   const moneyFingerprint=async()=>String((await db.execute(sql`select md5(coalesce(string_agg(to_jsonb(f)::text,'|' order by f.id),'')) hash from financial_movements f join accounts a on a.id=f.account_id where a.kind in ('cash','bank')`)).rows[0].hash);
+   const ils=await fixture("ILS","200","200","EDITED");
+   const ir=await must<{id:number}>("POST","/receipt-vouchers",{date:fxDay,payerName:"QA edited",tenantId:ils.t.id,contractId:ils.c.id,amount:180,amountILS:180,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
+   await must("PATCH","/receipt-vouchers/"+ir.id,{amount:200,amountILS:200});
+   const editedFingerprint=await moneyFingerprint();
+   await rebase({contract_id:ils.c.id,currency:"ILS",total:200,total_ils:200,expected_revision:0,rows:[{due:fxDay,amount:200,receipt_id:ir.id}]});
+   const ip=await read(ils.path),ic=await read(ils.path+"/credit-review");
+   const ia=ic.applications.find((a:{receiptVoucherId:number})=>a.receiptVoucherId===ir.id);
+   check(!!ia&&ic.creditBalances[ir.id]===0&&await moneyFingerprint()===editedFingerprint,"REC-INT-11 edited ILS history is auditable and money unchanged");
+   if(!ia)throw Error("REC11 missing edited ILS application evidence");
+   await must("POST",ils.path+"/release-credit",{receiptVoucherId:ir.id,applicationId:ia.id,expectedActiveRevision:1,expectedAvailableCents:0,date:fx.today,requestKey:"rec11-ils-release",reason:"QA release"});
+   await must("POST",ils.path+"/apply-credit",{receiptVoucherId:ir.id,installmentId:ip.activeInstallments[0].id,expectedActiveRevision:1,expectedAvailableCents:20000,amountCents:20000,date:fx.today,requestKey:"rec11-ils-reapply",reason:"QA reapply"});
+   check(await moneyFingerprint()===editedFingerprint&&(await read("/account-statements?tenantId="+ils.t.id)).closingBalance===0,"REC-INT-11 edited ILS release/reapply preserves original collection");
+
+   const us=await fixture("USD","200","720","MIXED");
+   const ur=await must<{id:number}>("POST","/receipt-vouchers",{date:fxDay,payerName:"QA cash USD",tenantId:us.t.id,contractId:us.c.id,amount:100,amountILS:370,currency:"USD",exchangeRate:3.7,paymentMethod:"cash"});
+   const cr=await must<{id:number}>("POST","/receipt-vouchers",{date:fx.today,payerName:"QA cheque USD",tenantId:us.t.id,contractId:us.c.id,amount:50,amountILS:185,currency:"USD",exchangeRate:3.7,paymentMethod:"cheque",chequeNumber:"REC11-CLEARED",bankName:"QA",bankAccountId:fxBank.id,chequeDate:fxDay,dueDate:fx.today});
+   const [cleared]=await db.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId,cr.id));
+   await must("PATCH","/cheques/"+cleared.id,{status:"cleared",bankAccountId:fxBank.id});
+   const [pending]=await db.insert(chequesTable).values({chequeNumber:"REC11-PENDING",type:"incoming",tenantId:us.t.id,amount:"50",amountILS:"185",currency:"USD",exchangeRate:"3.7",bankName:"QA",drawerName:"QA",chequeDate:fxDay,dueDate:fx.today,status:"pending"}).returning();
+   const before=await moneyFingerprint(),bankBefore=await fxBankBalance();
+   await rebase({contract_id:us.c.id,currency:"USD",total:200,total_ils:720,expected_revision:0,rows:[{due:fxDay,amount:50,receipt_id:ur.id},{due:fxDay,amount:50,receipt_id:ur.id},{due:fx.today,amount:50,cheque_id:cleared.id,cheque_number:cleared.chequeNumber,cheque_due:fx.today,expected_status:"cleared"},{due:fx.today,amount:50,cheque_id:pending.id,cheque_number:pending.chequeNumber,cheque_due:fx.today,expected_status:"pending"}]});
+   const up=await read(us.path),uc=await read(us.path+"/credit-review");
+   check(up.activeInstallments.length===4&&up.linkedCheques.length===2&&up.linkReviewRequired===false&&uc.creditBalances[ur.id]===0&&await moneyFingerprint()===before&&(await read("/account-statements?tenantId="+us.t.id)).closingBalance===180,"REC-INT-11 full mixed rebase exact balance, links and recognition");
+   const genCount=await ledgerCount();
+   const generated=await must<unknown[]>("POST","/rent-charges/generate",{contractId:us.c.id,upToDate:fx.today});
+   check(generated.length===0&&await ledgerCount()===genCount,"REC-INT-11 repeat generation issues no duplicate accrual");
+   const ua=uc.applications.find((a:{receiptVoucherId:number})=>a.receiptVoucherId===ur.id);
+   if(!ua)throw Error("REC11 missing historical foreign application");
+   await must("POST",us.path+"/release-credit",{receiptVoucherId:ur.id,applicationId:ua.id,expectedActiveRevision:1,expectedAvailableCents:0,date:fx.today,requestKey:"rec11-us-release",reason:"QA release"});
+   await must("POST",us.path+"/apply-credit",{receiptVoucherId:ur.id,installmentId:ua.installmentId,expectedActiveRevision:1,expectedAvailableCents:5000,amountCents:5000,date:fx.today,requestKey:"rec11-us-reapply",reason:"QA reapply"});
+   check(await moneyFingerprint()===before&&(await read("/account-statements?tenantId="+us.t.id)).closingBalance===180,"REC-INT-11 historical FX release/reapply changes no money");
+   await doEvent(cleared,{...event(1,"returned"),eventDate:fx.today});
+   check(await fxBankBalance()===bankBefore-185&&(await read("/account-statements?tenantId="+us.t.id)).closingBalance===360,"REC-INT-11 rebased cleared cheque return reverses actual and FX");
+   await doEvent(cleared,{...event(2,"requested",null),eventDate:fx.today});await doEvent(cleared,{...event(2,"presented"),eventDate:fx.today});await doEvent(cleared,{...event(2,"cleared",fxBank.id,18500),eventDate:fx.today});
+   await doEvent(pending,{...event(1,"presented"),eventDate:fx.today});await doEvent(pending,{...event(1,"cleared",fxBank.id,18500),eventDate:fx.today});
+   check(await fxBankBalance()===bankBefore+185&&(await read("/account-statements?tenantId="+us.t.id)).closingBalance===0,"REC-INT-11 rebased pending and returned cheques collect exactly once");
+  }
 
   // REC-INT-02: carry a financially protected issued charge into a new
   // prospective revision without reassigning its original cheque identity.

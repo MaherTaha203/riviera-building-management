@@ -17,6 +17,27 @@ const money=(v:number)=>(v/100).toFixed(2);
 type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Voucher=typeof receiptVouchersTable.$inferSelect;
 type Contract=typeof contractsTable.$inferSelect;
+/** Validate every original and reversal, not merely the net amount. An edited
+ * legacy direct receipt may have several complete, fully reversed pairs. */
+function exactDirectReceiptEvidence(movements:typeof financialMovementsTable.$inferSelect[],moneyId:number,ar:number,v:Voucher){
+ const originals=movements.filter(m=>m.reversesId==null);
+ const byId=new Map(originals.map(m=>[m.id,m]));
+ const reversed=new Set<number>();
+ if(movements.some(m=>m.status!=="posted"||m.entryId==null||m.txnDate!==v.date||m.relatedPartyType!=="tenant"||m.relatedPartyId!==v.tenantId||![moneyId,ar].includes(m.accountId)||cents(m.amountILS)<=0||!["credit","debit"].includes(m.direction)))return false;
+ for(const r of movements.filter(m=>m.reversesId!=null)){
+  const original=byId.get(r.reversesId!);
+  if(!original||reversed.has(original.id)||r.entryId!==original.entryId||r.accountId!==original.accountId||r.direction===original.direction||cents(r.amountILS)!==cents(original.amountILS))return false;
+  reversed.add(original.id);
+ }
+ const groups=new Map<string,typeof originals>();
+ for(const m of originals){const list=groups.get(m.entryId!)??[];list.push(m);groups.set(m.entryId!,list);}
+ let active=0;
+ for(const rows of groups.values()){
+  if(rows.length!==2||!rows.some(m=>m.accountId===moneyId&&m.direction==="credit")||!rows.some(m=>m.accountId===ar&&m.direction==="debit")||cents(rows[0].amountILS)!==cents(rows[1].amountILS)||reversed.has(rows[0].id)!==reversed.has(rows[1].id))return false;
+  if(!reversed.has(rows[0].id)){active++;if(cents(rows[0].amountILS)!==cents(v.amountILS))return false;}
+ }
+ return active===1;
+}
 async function creditEvidence(tx:Tx,v:Voucher,c:Contract){
  if(c.currency!=="ILS"||v.currency!=="ILS"||Number(v.exchangeRate)!==1||cents(v.amount)!==cents(v.amountILS)||v.tenantId!==c.tenantId||(v.contractId!=null&&v.contractId!==c.id)||!["cash","bank_transfer"].includes(v.paymentMethod))throw conflict("الرصيد يجب أن يكون قبضاً مباشراً بالشيكل لنفس المستأجر والعقد");
  if((await tx.select({id:chequesTable.id}).from(chequesTable).where(eq(chequesTable.receiptVoucherId,v.id))).length)throw conflict("رصيد شيك يحتاج مصالحة مستقلة");
@@ -24,7 +45,7 @@ async function creditEvidence(tx:Tx,v:Voucher,c:Contract){
  const moneyId=v.paymentMethod==="cash"?await resolveCashAccountId(tx):v.bankAccountId==null?null:await resolveBankAccountId(tx,v.bankAccountId);
  const ar=await requireSystemAccountId(tx,SYSTEM_ACCOUNTS.RECEIVABLE);
  const amount=cents(v.amountILS);
- if(moneyId==null||movements.length!==2||new Set(movements.map(m=>m.entryId)).size!==1||movements.some(m=>m.reversesId!=null||m.status!=="posted"||m.txnDate!==v.date||m.relatedPartyType!=="tenant"||m.relatedPartyId!==v.tenantId||cents(m.amountILS)!==amount)||!movements.some(m=>m.accountId===moneyId&&m.direction==="credit")||!movements.some(m=>m.accountId===ar&&m.direction==="debit"))throw conflict("قيد القبض الأصلي يحتاج تدقيقاً؛ لا يُفترض رصيد من قيمة السند فقط");
+ if(moneyId==null||!exactDirectReceiptEvidence(movements,moneyId,ar,v))throw conflict("قيد القبض الأصلي يحتاج تدقيقاً؛ لا يُفترض رصيد من قيمة السند فقط");
  const [s]=await tx.select().from(receiptContractSettlementsTable).where(eq(receiptContractSettlementsTable.receiptVoucherId,v.id));
  const alloc=await tx.select({amount:receiptAllocationsTable.amountILS,contractId:rentChargesTable.contractId,tenantId:rentChargesTable.tenantId,status:rentChargesTable.status,kind:rentChargesTable.kind,installmentId:rentChargesTable.paymentInstallmentId}).from(receiptAllocationsTable).innerJoin(rentChargesTable,eq(rentChargesTable.id,receiptAllocationsTable.rentChargeId)).where(eq(receiptAllocationsTable.receiptVoucherId,v.id));
  const applied=alloc.reduce((n,r)=>n+cents(r.amount),0);
