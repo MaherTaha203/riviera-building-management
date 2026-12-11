@@ -9,7 +9,7 @@ DECLARE c contracts%ROWTYPE; v receipt_vouchers%ROWTYPE; ch cheques%ROWTYPE;
  q rent_charges%ROWTYPE; m financial_movements%ROWTYPE; x record; y record;
  ar integer; income integer; fxaccount integer; cash_id integer; money_id integer;
  pid integer; iid integer; cid integer; vid integer; rev integer; n integer;
- total numeric; total_ils numeric; installment_ils numeric; booked numeric; delta numeric;
+ agreement_total numeric; agreement_ils numeric; installment_ils numeric; booked numeric; delta numeric;
  nominal_used numeric; booked_used numeric; fx_total numeric:=0; received numeric:=0;
  recognition jsonb; old_alloc jsonb; old_charges jsonb; key text; journal text;
  money_hash text; receipts_hash text; revenue_after jsonb; bank_count integer;
@@ -25,20 +25,20 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM users u WHERE u.id=p_actor AND ((u.id>0 AND u.role IN ('admin','manager')) OR (u.id=0 AND u.role='system' AND u.username='__rec_int_maintenance__'))) THEN RAISE EXCEPTION 'Explicit maintenance or approving identity required'; END IF;
  SELECT * INTO c FROM contracts WHERE id=(p->>'contract_id')::int;
  IF NOT FOUND OR c.status<>'active' OR c.currency IS DISTINCT FROM p->>'currency' THEN RAISE EXCEPTION 'Contract identity changed'; END IF;
- total:=(p->>'total')::numeric; total_ils:=(p->>'total_ils')::numeric;
+ agreement_total:=(p->>'total')::numeric; agreement_ils:=(p->>'total_ils')::numeric;
  SELECT coalesce(max(revision),0) INTO rev FROM contract_payment_plans WHERE contract_id=c.id;
  IF rev<>(p->>'expected_revision')::int THEN RAISE EXCEPTION 'Stale plan revision'; END IF;
- IF (c.rent_basis='annual' AND (c.rent_amount<>total OR c.rent_amount_ils<>total_ils))
- OR (c.rent_basis<>'annual' AND (total/c.rent_amount<>trunc(total/c.rent_amount) OR round(total/c.rent_amount*c.rent_amount_ils,2)<>total_ils))
- OR EXISTS(SELECT 1 FROM contract_payment_plans a WHERE a.contract_id=c.id AND a.status='approved' AND (a.total<>total OR a.total_ils<>total_ils OR a.currency<>c.currency))
+ IF (c.rent_basis='annual' AND (c.rent_amount<>agreement_total OR c.rent_amount_ils<>agreement_ils))
+ OR (c.rent_basis<>'annual' AND (agreement_total/c.rent_amount<>trunc(agreement_total/c.rent_amount) OR round(agreement_total/c.rent_amount*c.rent_amount_ils,2)<>agreement_ils))
+ OR EXISTS(SELECT 1 FROM contract_payment_plans a WHERE a.contract_id=c.id AND a.status='approved' AND (a.total<>agreement_total OR a.total_ils<>agreement_ils OR a.currency<>c.currency))
  THEN RAISE EXCEPTION 'Contract agreement changed'; END IF;
- IF total<=0 OR total_ils<=0 OR (SELECT sum((j->>'amount')::numeric) FROM jsonb_array_elements(p->'rows') j)<>total OR
+ IF agreement_total<=0 OR agreement_ils<=0 OR (SELECT sum((j->>'amount')::numeric) FROM jsonb_array_elements(p->'rows') j)<>agreement_total OR
     EXISTS(SELECT 1 FROM jsonb_array_elements(p->'rows') j WHERE (j->>'amount')::numeric<=0 OR (j->>'due')::date NOT BETWEEN c.start_date AND c.end_date OR ((j->>'amount')::numeric*100)<>trunc((j->>'amount')::numeric*100) OR (j->>'receipt_id' IS NOT NULL AND j->>'cheque_id' IS NOT NULL))
  THEN RAISE EXCEPTION 'Schedule is outside agreement'; END IF;
  IF EXISTS(SELECT 1 FROM (SELECT (j->>'due')::date due,lag((j->>'due')::date) over(order by ord) prev FROM jsonb_array_elements(p->'rows') WITH ORDINALITY z(j,ord)) t WHERE due<prev) THEN RAISE EXCEPTION 'Rows not chronological'; END IF;
  IF EXISTS(SELECT 1 FROM receipt_contract_settlements WHERE contract_id=c.id) OR EXISTS(SELECT 1 FROM installment_cheque_links l JOIN contract_payment_installments i ON i.id=l.payment_installment_id JOIN contract_payment_plans a ON a.id=i.plan_id WHERE a.contract_id=c.id) OR EXISTS(SELECT 1 FROM charge_adjustments a JOIN rent_charges z ON z.id=a.charge_id WHERE z.contract_id=c.id) OR EXISTS(SELECT 1 FROM rent_charges z WHERE z.contract_id=c.id AND z.status<>'cancelled' AND (z.kind<>'rent' OR z.tenant_id<>c.tenant_id))
  THEN RAISE EXCEPTION 'Existing protected history or adjustments require dedicated review'; END IF;
- IF (SELECT coalesce(sum(z.amount_ils),0) FROM rent_charges z WHERE z.contract_id=c.id AND z.status<>'cancelled')<>total_ils THEN RAISE EXCEPTION 'Existing full accrual does not match contract'; END IF;
+ IF (SELECT coalesce(sum(z.amount_ils),0) FROM rent_charges z WHERE z.contract_id=c.id AND z.status<>'cancelled')<>agreement_ils THEN RAISE EXCEPTION 'Existing full accrual does not match contract'; END IF;
  IF EXISTS(SELECT 1 FROM financial_periods WHERE status='closed') THEN RAISE EXCEPTION 'Closed periods require separate review'; END IF;
  SELECT id INTO ar FROM accounts WHERE code='1100'; SELECT id INTO income FROM accounts WHERE code='4000'; SELECT id INTO cash_id FROM accounts WHERE code='1000';
  IF ar IS NULL OR income IS NULL OR cash_id IS NULL THEN RAISE EXCEPTION 'Missing chart'; END IF;
@@ -52,7 +52,7 @@ BEGIN
  FROM financial_movements f JOIN rent_charges z ON z.id=f.source_id
  WHERE f.source_type='rent_charge' AND z.contract_id=c.id AND z.status<>'cancelled' AND f.account_id=income
  GROUP BY f.txn_date HAVING sum(CASE WHEN f.direction='debit' THEN f.amount_ils ELSE -f.amount_ils END)<>0) t) a;
- IF recognition IS NULL OR (SELECT sum((j->>'amountILSCents')::numeric) FROM jsonb_array_elements(recognition) j)<>total_ils*100 OR EXISTS(SELECT 1 FROM jsonb_array_elements(recognition) j WHERE (j->>'amountILSCents')::numeric<=0 OR (j->>'periodStart')::date<c.start_date OR (j->>'periodEnd')::date>c.end_date OR (j->>'periodStart')::date>(j->>'periodEnd')::date) THEN RAISE EXCEPTION 'Recognition evidence invalid'; END IF;
+ IF recognition IS NULL OR (SELECT sum((j->>'amountILSCents')::numeric) FROM jsonb_array_elements(recognition) j)<>agreement_ils*100 OR EXISTS(SELECT 1 FROM jsonb_array_elements(recognition) j WHERE (j->>'amountILSCents')::numeric<=0 OR (j->>'periodStart')::date<c.start_date OR (j->>'periodEnd')::date>c.end_date OR (j->>'periodStart')::date>(j->>'periodEnd')::date) THEN RAISE EXCEPTION 'Recognition evidence invalid'; END IF;
  -- The manifest must explain every existing voucher and every instrument
  -- of this tenant (single active contract only). No FIFO guessing.
  IF (SELECT count(*) FROM contracts WHERE tenant_id=c.tenant_id AND status='active')<>1 OR EXISTS(SELECT 1 FROM receipt_vouchers a WHERE a.tenant_id=c.tenant_id AND a.contract_id IS DISTINCT FROM c.id) THEN RAISE EXCEPTION 'Ambiguous tenant contract'; END IF;
@@ -99,11 +99,11 @@ BEGIN
  END LOOP;
  UPDATE contract_payment_plans SET status='superseded' WHERE contract_id=c.id AND status='approved';
  INSERT INTO contract_payment_plans(contract_id,revision,status,currency,exchange_rate,total,total_ils,recognition_snapshot,revision_reason,created_by)
- VALUES(c.id,rev+1,'approved',c.currency,c.exchange_rate,total,total_ils,recognition,'REC-INT-11 reviewed historical rebase; original recognition preserved',p_actor) RETURNING id INTO pid;
+ VALUES(c.id,rev+1,'approved',c.currency,c.exchange_rate,agreement_total,agreement_ils,recognition,'REC-INT-11 reviewed historical rebase; original recognition preserved',p_actor) RETURNING id INTO pid;
  -- Cumulative exact-cent apportionment, matching the application algorithm.
  FOR x IN SELECT j,ord, (j->>'amount')::numeric nominal,
-    floor(sum((j->>'amount')::numeric) over(order by ord)*total_ils*100/total)::bigint hi,
-    floor((sum((j->>'amount')::numeric) over(order by ord)-(j->>'amount')::numeric)*total_ils*100/total)::bigint lo
+    floor(sum((j->>'amount')::numeric) over(order by ord)*agreement_ils*100/agreement_total)::bigint hi,
+    floor((sum((j->>'amount')::numeric) over(order by ord)-(j->>'amount')::numeric)*agreement_ils*100/agreement_total)::bigint lo
     FROM jsonb_array_elements(p->'rows') WITH ORDINALITY z(j,ord) ORDER BY ord LOOP
   installment_ils:=(x.hi-x.lo)/100.0;
   IF installment_ils<=0 THEN RAISE EXCEPTION 'Zero converted payment'; END IF;
@@ -177,7 +177,7 @@ BEGIN
  -- are excluded by the recorded ID set. Ledger cash/bank rows unchanged.
  IF money_hash IS DISTINCT FROM (SELECT md5(coalesce(string_agg(to_jsonb(f)::text,'|' ORDER BY f.id),'')) FROM financial_movements f JOIN accounts a ON a.id=f.account_id WHERE a.kind IN('cash','bank')) OR receipts_hash IS DISTINCT FROM (SELECT md5(coalesce(string_agg(to_jsonb(a)::text,'|' ORDER BY a.id),'')) FROM receipt_vouchers a WHERE a.contract_id=c.id AND NOT EXISTS(SELECT 1 FROM cheques h WHERE h.receipt_voucher_id=a.id AND h.status='pending')) THEN RAISE EXCEPTION 'Money or original receipt changed'; END IF;
  SELECT jsonb_agg(jsonb_build_object('periodStart',dt,'periodEnd',coalesce(next_dt-1,c.end_date),'amountILSCents',(amt*100)::bigint) ORDER BY dt) INTO revenue_after FROM (SELECT dt,amt,lead(dt) over(order by dt) next_dt FROM (SELECT f.txn_date dt,sum(CASE WHEN f.direction='debit' THEN f.amount_ils ELSE -f.amount_ils END) amt FROM financial_movements f JOIN rent_charges z ON z.id=f.source_id WHERE f.source_type='rent_charge' AND z.contract_id=c.id AND f.account_id=income GROUP BY f.txn_date HAVING sum(CASE WHEN f.direction='debit' THEN f.amount_ils ELSE -f.amount_ils END)<>0) t) a;
- IF recognition IS DISTINCT FROM revenue_after OR (SELECT sum(z.amount_ils) FROM rent_charges z WHERE z.contract_id=c.id AND z.status<>'cancelled')<>total_ils OR EXISTS(SELECT 1 FROM rent_charges z WHERE z.contract_id=c.id AND z.allocated_ils<>(SELECT coalesce(sum(a.amount_ils),0) FROM receipt_allocations a WHERE a.rent_charge_id=z.id)) OR EXISTS(SELECT 1 FROM financial_movements f WHERE f.status='posted' GROUP BY f.entry_id HAVING sum(CASE WHEN f.direction='credit' THEN f.amount_ils ELSE -f.amount_ils END)<>0) OR EXISTS(SELECT 1 FROM receipt_contract_settlements WHERE contract_id=c.id AND (unallocated_receipt_amount<>0 OR unallocated_booked_ils<>0)) THEN RAISE EXCEPTION 'Recognition, ledger or allocation invariant failed'; END IF;
+ IF recognition IS DISTINCT FROM revenue_after OR (SELECT sum(z.amount_ils) FROM rent_charges z WHERE z.contract_id=c.id AND z.status<>'cancelled')<>agreement_ils OR EXISTS(SELECT 1 FROM rent_charges z WHERE z.contract_id=c.id AND z.allocated_ils<>(SELECT coalesce(sum(a.amount_ils),0) FROM receipt_allocations a WHERE a.rent_charge_id=z.id)) OR EXISTS(SELECT 1 FROM financial_movements f WHERE f.status='posted' GROUP BY f.entry_id HAVING sum(CASE WHEN f.direction='credit' THEN f.amount_ils ELSE -f.amount_ils END)<>0) OR EXISTS(SELECT 1 FROM receipt_contract_settlements WHERE contract_id=c.id AND (unallocated_receipt_amount<>0 OR unallocated_booked_ils<>0)) THEN RAISE EXCEPTION 'Recognition, ledger or allocation invariant failed'; END IF;
  INSERT INTO audit_log(action,entity_type,entity_id,user_id,user_name,details) VALUES('UPDATE','historical_schedule_rebase',c.id,p_actor,'REC-INT-11 historical reconciliation',jsonb_build_object('oldCharges',old_charges,'oldAllocations',old_alloc,'oldRevision',rev,'newPlanId',pid,'manifest',p,'recognition',recognition,'fx',fx_total)::text);
- RETURN jsonb_build_object('contract_id',c.id,'revision',rev+1,'rows',jsonb_array_length(p->'rows'),'paid_rows',paid_count,'pending_cheques',pending_count,'cleared_cheques',cleared_count,'settled_ils',received,'remaining_ils',total_ils-received,'fx_ils',fx_total,'money_unchanged',true,'recognition_unchanged',true);
+ RETURN jsonb_build_object('contract_id',c.id,'revision',rev+1,'rows',jsonb_array_length(p->'rows'),'paid_rows',paid_count,'pending_cheques',pending_count,'cleared_cheques',cleared_count,'settled_ils',received,'remaining_ils',agreement_ils-received,'fx_ils',fx_total,'money_unchanged',true,'recognition_unchanged',true);
 END $$;
