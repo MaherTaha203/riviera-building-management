@@ -741,8 +741,8 @@ async function main(): Promise<void> {
     await tx.execute(sql.raw(script));
     return tx.execute(sql`select pg_temp.rec_int11_rebase(${JSON.stringify(manifest)}::jsonb,${actor.id})`);
    });
-   const must=async(method:string,path:string,body:unknown)=>{
-    const r=await req(method,path,body);if(!r.ok)throw Error("REC11 "+method+" "+path+" "+r.status+" "+await r.text());return r.json();
+   const must=async<T=unknown>(method:string,path:string,body:unknown):Promise<T>=>{
+    const r=await req(method,path,body);if(!r.ok)throw Error("REC11 "+method+" "+path+" "+r.status+" "+await r.text());return await r.json() as T;
    };
    const fixture=async(currency:"ILS"|"USD",amount:string,amountILS:string,tag:string)=>{
     const [t]=await db.insert(tenantsTable).values({name:"REC11 "+tag,phone:"0"}).returning();
@@ -753,7 +753,7 @@ async function main(): Promise<void> {
    };
    const moneyFingerprint=async()=>String((await db.execute(sql`select md5(coalesce(string_agg(to_jsonb(f)::text,'|' order by f.id),'')) hash from financial_movements f join accounts a on a.id=f.account_id where a.kind in ('cash','bank')`)).rows[0].hash);
    const ils=await fixture("ILS","200","200","EDITED");
-   const ir=await must("POST","/receipt-vouchers",{date:fxDay,payerName:"QA edited",tenantId:ils.t.id,contractId:ils.c.id,amount:180,amountILS:180,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
+   const ir=await must<{id:number}>("POST","/receipt-vouchers",{date:fxDay,payerName:"QA edited",tenantId:ils.t.id,contractId:ils.c.id,amount:180,amountILS:180,currency:"ILS",exchangeRate:1,paymentMethod:"cash"});
    await must("PATCH","/receipt-vouchers/"+ir.id,{amount:200,amountILS:200});
    const editedFingerprint=await moneyFingerprint();
    await rebase({contract_id:ils.c.id,currency:"ILS",total:200,total_ils:200,expected_revision:0,rows:[{due:fxDay,amount:200,receipt_id:ir.id}]});
@@ -766,8 +766,8 @@ async function main(): Promise<void> {
    check(await moneyFingerprint()===editedFingerprint&&(await read("/account-statements?tenantId="+ils.t.id)).closingBalance===0,"REC-INT-11 edited ILS release/reapply preserves original collection");
 
    const us=await fixture("USD","200","720","MIXED");
-   const ur=await must("POST","/receipt-vouchers",{date:fxDay,payerName:"QA cash USD",tenantId:us.t.id,contractId:us.c.id,amount:100,amountILS:370,currency:"USD",exchangeRate:3.7,paymentMethod:"cash"});
-   const cr=await must("POST","/receipt-vouchers",{date:fx.today,payerName:"QA cheque USD",tenantId:us.t.id,contractId:us.c.id,amount:50,amountILS:185,currency:"USD",exchangeRate:3.7,paymentMethod:"cheque",chequeNumber:"REC11-CLEARED",bankName:"QA",bankAccountId:fxBank.id,chequeDate:fxDay,dueDate:fx.today});
+   const ur=await must<{id:number}>("POST","/receipt-vouchers",{date:fxDay,payerName:"QA cash USD",tenantId:us.t.id,contractId:us.c.id,amount:100,amountILS:370,currency:"USD",exchangeRate:3.7,paymentMethod:"cash"});
+   const cr=await must<{id:number}>("POST","/receipt-vouchers",{date:fx.today,payerName:"QA cheque USD",tenantId:us.t.id,contractId:us.c.id,amount:50,amountILS:185,currency:"USD",exchangeRate:3.7,paymentMethod:"cheque",chequeNumber:"REC11-CLEARED",bankName:"QA",bankAccountId:fxBank.id,chequeDate:fxDay,dueDate:fx.today});
    const [cleared]=await db.select().from(chequesTable).where(eq(chequesTable.receiptVoucherId,cr.id));
    await must("PATCH","/cheques/"+cleared.id,{status:"cleared",bankAccountId:fxBank.id});
    const [pending]=await db.insert(chequesTable).values({chequeNumber:"REC11-PENDING",type:"incoming",tenantId:us.t.id,amount:"50",amountILS:"185",currency:"USD",exchangeRate:"3.7",bankName:"QA",drawerName:"QA",chequeDate:fxDay,dueDate:fx.today,status:"pending"}).returning();
@@ -776,7 +776,7 @@ async function main(): Promise<void> {
    const up=await read(us.path),uc=await read(us.path+"/credit-review");
    check(up.activeInstallments.length===4&&up.linkedCheques.length===2&&up.linkReviewRequired===false&&uc.creditBalances[ur.id]===0&&await moneyFingerprint()===before&&(await read("/account-statements?tenantId="+us.t.id)).closingBalance===180,"REC-INT-11 full mixed rebase exact balance, links and recognition");
    const genCount=await ledgerCount();
-   const generated=await must("POST","/rent-charges/generate",{contractId:us.c.id,upToDate:fx.today});
+   const generated=await must<unknown[]>("POST","/rent-charges/generate",{contractId:us.c.id,upToDate:fx.today});
    check(generated.length===0&&await ledgerCount()===genCount,"REC-INT-11 repeat generation issues no duplicate accrual");
    const ua=uc.applications.find((a:{receiptVoucherId:number})=>a.receiptVoucherId===ur.id);
    if(!ua)throw Error("REC11 missing historical foreign application");
