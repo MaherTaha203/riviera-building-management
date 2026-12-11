@@ -9,7 +9,7 @@ DECLARE c contracts%ROWTYPE; v receipt_vouchers%ROWTYPE; ch cheques%ROWTYPE;
  q rent_charges%ROWTYPE; m financial_movements%ROWTYPE; x record; y record;
  ar integer; income integer; fxaccount integer; cash_id integer; money_id integer;
  pid integer; iid integer; cid integer; vid integer; rev integer; n integer;
- total numeric; total_ils numeric; amount_ils numeric; booked numeric; delta numeric;
+ total numeric; total_ils numeric; installment_ils numeric; booked numeric; delta numeric;
  nominal_used numeric; booked_used numeric; fx_total numeric:=0; received numeric:=0;
  recognition jsonb; old_alloc jsonb; old_charges jsonb; key text; journal text;
  money_hash text; receipts_hash text; revenue_after jsonb; bank_count integer;
@@ -28,6 +28,10 @@ BEGIN
  total:=(p->>'total')::numeric; total_ils:=(p->>'total_ils')::numeric;
  SELECT coalesce(max(revision),0) INTO rev FROM contract_payment_plans WHERE contract_id=c.id;
  IF rev<>(p->>'expected_revision')::int THEN RAISE EXCEPTION 'Stale plan revision'; END IF;
+ IF (c.rent_basis='annual' AND (c.rent_amount<>total OR c.rent_amount_ils<>total_ils))
+ OR (c.rent_basis<>'annual' AND (total/c.rent_amount<>trunc(total/c.rent_amount) OR round(total/c.rent_amount*c.rent_amount_ils,2)<>total_ils))
+ OR EXISTS(SELECT 1 FROM contract_payment_plans a WHERE a.contract_id=c.id AND a.status='approved' AND (a.total<>total OR a.total_ils<>total_ils OR a.currency<>c.currency))
+ THEN RAISE EXCEPTION 'Contract agreement changed'; END IF;
  IF total<=0 OR total_ils<=0 OR (SELECT sum((j->>'amount')::numeric) FROM jsonb_array_elements(p->'rows') j)<>total OR
     EXISTS(SELECT 1 FROM jsonb_array_elements(p->'rows') j WHERE (j->>'amount')::numeric<=0 OR (j->>'due')::date NOT BETWEEN c.start_date AND c.end_date OR ((j->>'amount')::numeric*100)<>trunc((j->>'amount')::numeric*100) OR (j->>'receipt_id' IS NOT NULL AND j->>'cheque_id' IS NOT NULL))
  THEN RAISE EXCEPTION 'Schedule is outside agreement'; END IF;
@@ -55,7 +59,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM cheques a WHERE a.tenant_id=c.tenant_id AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p->'rows') j WHERE (j->>'cheque_id')::int=a.id)) OR (SELECT count(*) FROM jsonb_array_elements(p->'rows') j WHERE j->>'cheque_id' IS NOT NULL)<>(SELECT count(DISTINCT j->>'cheque_id') FROM jsonb_array_elements(p->'rows') j WHERE j->>'cheque_id' IS NOT NULL) THEN RAISE EXCEPTION 'Instrument mapping incomplete or repeated'; END IF;
  FOR x IN SELECT j FROM jsonb_array_elements(p->'rows') j WHERE j->>'cheque_id' IS NOT NULL LOOP
   SELECT * INTO ch FROM cheques WHERE id=(x.j->>'cheque_id')::int;
-  IF NOT FOUND OR ch.tenant_id<>c.tenant_id OR ch.currency<>c.currency OR ch.amount<>(x.j->>'amount')::numeric OR ch.type<>'incoming' OR ch.status NOT IN('pending','cleared') OR ch.payment_voucher_id IS NOT NULL OR EXISTS(SELECT 1 FROM cheque_collection_attempts a WHERE a.cheque_id=ch.id) THEN RAISE EXCEPTION 'Invalid cheque evidence'; END IF;
+  IF NOT FOUND OR ch.tenant_id<>c.tenant_id OR ch.currency<>c.currency OR ch.amount<>(x.j->>'amount')::numeric OR ch.cheque_number IS DISTINCT FROM x.j->>'cheque_number' OR ch.due_date IS DISTINCT FROM (x.j->>'cheque_due')::date OR ch.status IS DISTINCT FROM x.j->>'expected_status' OR ch.type<>'incoming' OR ch.status NOT IN('pending','cleared') OR ch.payment_voucher_id IS NOT NULL OR EXISTS(SELECT 1 FROM cheque_collection_attempts a WHERE a.cheque_id=ch.id) THEN RAISE EXCEPTION 'Invalid cheque evidence'; END IF;
   IF ch.status='pending' AND (ch.receipt_voucher_id IS NOT NULL OR ch.bank_account_id IS NOT NULL OR ch.cheque_date>register_date OR EXISTS(SELECT 1 FROM financial_movements f WHERE f.source_type='cheque' AND f.source_id=ch.id)) THEN RAISE EXCEPTION 'Pending cheque already has posting or voucher'; END IF;
   IF ch.status='cleared' AND (ch.receipt_voucher_id IS NULL OR ch.bank_account_id IS NULL) THEN RAISE EXCEPTION 'Cleared cheque has no evidence'; END IF;
  END LOOP;
@@ -101,15 +105,15 @@ BEGIN
     floor(sum((j->>'amount')::numeric) over(order by ord)*total_ils*100/total)::bigint hi,
     floor((sum((j->>'amount')::numeric) over(order by ord)-(j->>'amount')::numeric)*total_ils*100/total)::bigint lo
     FROM jsonb_array_elements(p->'rows') WITH ORDINALITY z(j,ord) ORDER BY ord LOOP
-  amount_ils:=(x.hi-x.lo)/100.0;
-  IF amount_ils<=0 THEN RAISE EXCEPTION 'Zero converted payment'; END IF;
+  installment_ils:=(x.hi-x.lo)/100.0;
+  IF installment_ils<=0 THEN RAISE EXCEPTION 'Zero converted payment'; END IF;
   INSERT INTO contract_payment_installments(plan_id,position,due_date,amount,payment_method)
    VALUES(pid,x.ord,(x.j->>'due')::date,x.nominal,CASE WHEN x.j->>'cheque_id' IS NOT NULL THEN 'cheque' WHEN x.j->>'receipt_id' IS NOT NULL THEN (SELECT payment_method FROM receipt_vouchers WHERE id=(x.j->>'receipt_id')::int) ELSE NULL END) RETURNING id INTO iid;
   SELECT min((j->>'periodStart')::date),max((j->>'periodEnd')::date) INTO first_date,last_date FROM (
     SELECT j,sum((j->>'amountILSCents')::bigint) over(order by ord) hi,sum((j->>'amountILSCents')::bigint) over(order by ord)-(j->>'amountILSCents')::bigint lo FROM jsonb_array_elements(recognition) WITH ORDINALITY z(j,ord)) t WHERE least(t.hi,x.hi)>greatest(t.lo,x.lo);
   IF first_date IS NULL THEN RAISE EXCEPTION 'Recognition crosswalk missing'; END IF;
   INSERT INTO rent_charges(contract_id,tenant_id,period_start,period_end,due_date,amount_ils,allocated_ils,status,kind,payment_installment_id,created_by,notes)
-   VALUES(c.id,c.tenant_id,first_date,last_date,(x.j->>'due')::date,amount_ils,0,'open','rent',iid,p_actor,'REC-INT-11 historical rebase') RETURNING id INTO cid;
+   VALUES(c.id,c.tenant_id,first_date,last_date,(x.j->>'due')::date,installment_ils,0,'open','rent',iid,p_actor,'REC-INT-11 historical rebase') RETURNING id INTO cid;
   FOR y IN SELECT (j->>'periodStart')::date dt,(least(t.hi,x.hi)-greatest(t.lo,x.lo))/100.0 amt FROM (
     SELECT j,sum((j->>'amountILSCents')::bigint) over(order by ord) hi,sum((j->>'amountILSCents')::bigint) over(order by ord)-(j->>'amountILSCents')::bigint lo FROM jsonb_array_elements(recognition) WITH ORDINALITY z(j,ord)) t WHERE least(t.hi,x.hi)>greatest(t.lo,x.lo) LOOP
    journal:=gen_random_uuid()::text;
@@ -146,12 +150,12 @@ BEGIN
   SELECT coalesce(settled_contract_amount,0),coalesce(booked_applied_ils,0) INTO nominal_used,booked_used FROM receipt_contract_settlements WHERE receipt_voucher_id=vid;
   nominal_used:=coalesce(nominal_used,0);booked_used:=coalesce(booked_used,0);
   booked:=floor((nominal_used+x.nominal)*v.amount_ils*100/v.amount)/100-booked_used;
-  delta:=booked-amount_ils;
+  delta:=booked-installment_ils;
   IF booked<=0 OR nominal_used+x.nominal>v.amount OR (c.currency='ILS' AND delta<>0) THEN RAISE EXCEPTION 'Settlement exceeds source'; END IF;
-  INSERT INTO receipt_allocations(receipt_voucher_id,rent_charge_id,amount_ils) VALUES(vid,cid,amount_ils);
-  UPDATE rent_charges SET allocated_ils=amount_ils,status='settled' WHERE id=cid;
+  INSERT INTO receipt_allocations(receipt_voucher_id,rent_charge_id,amount_ils) VALUES(vid,cid,installment_ils);
+  UPDATE rent_charges SET allocated_ils=installment_ils,status='settled' WHERE id=cid;
   INSERT INTO receipt_contract_settlements(receipt_voucher_id,contract_id,contract_currency,effective_date,applied_receipt_amount,unallocated_receipt_amount,settled_contract_amount,booked_applied_ils,settlement_ils,unallocated_booked_ils,created_by)
-   VALUES(vid,c.id,c.currency,settlement_date,x.nominal,v.amount-x.nominal,x.nominal,booked,amount_ils,v.amount_ils-booked,p_actor)
+   VALUES(vid,c.id,c.currency,settlement_date,x.nominal,v.amount-x.nominal,x.nominal,booked,installment_ils,v.amount_ils-booked,p_actor)
    ON CONFLICT(receipt_voucher_id) DO UPDATE SET applied_receipt_amount=receipt_contract_settlements.applied_receipt_amount+excluded.applied_receipt_amount,unallocated_receipt_amount=receipt_contract_settlements.unallocated_receipt_amount-excluded.applied_receipt_amount,settled_contract_amount=receipt_contract_settlements.settled_contract_amount+excluded.settled_contract_amount,booked_applied_ils=receipt_contract_settlements.booked_applied_ils+excluded.booked_applied_ils,settlement_ils=receipt_contract_settlements.settlement_ils+excluded.settlement_ils,unallocated_booked_ils=receipt_contract_settlements.unallocated_booked_ils-excluded.booked_applied_ils;
   key:='rec-int11-'||c.id||'-'||x.ord;
   IF delta<>0 THEN
@@ -164,9 +168,9 @@ BEGIN
          (src,sid,fxaccount,settlement_date,abs(delta),CASE WHEN delta>0 THEN 'debit' ELSE 'credit' END,'tenant',c.tenant_id,'posted',journal,p_actor,'REC-INT-11 historical FX','credit application',key||':1');
   END IF;
   IF src='receipt' AND c.currency<>'ILS' THEN
-   INSERT INTO audit_log(action,entity_type,entity_id,user_id,user_name,details) VALUES('UPDATE','foreign_credit_application',vid,p_actor,'REC-INT-11 historical reconciliation',jsonb_build_object('contractId',c.id,'receiptVoucherId',vid,'installmentId',iid,'chargeId',cid,'amountCents',(x.nominal*100)::bigint,'bookedCents',(booked*100)::bigint,'settlementCents',(amount_ils*100)::bigint,'date',settlement_date,'requestKey','rec-int11-'||c.id||'-'||x.ord,'request','reviewed historical rebase')::text);
+   INSERT INTO audit_log(action,entity_type,entity_id,user_id,user_name,details) VALUES('UPDATE','foreign_credit_application',vid,p_actor,'REC-INT-11 historical reconciliation',jsonb_build_object('contractId',c.id,'receiptVoucherId',vid,'installmentId',iid,'chargeId',cid,'amountCents',(x.nominal*100)::bigint,'bookedCents',(booked*100)::bigint,'settlementCents',(installment_ils*100)::bigint,'date',settlement_date,'requestKey','rec-int11-'||c.id||'-'||x.ord,'request','reviewed historical rebase')::text);
   END IF;
-  fx_total:=fx_total+delta;received:=received+amount_ils;paid_count:=paid_count+1;
+  fx_total:=fx_total+delta;received:=received+installment_ils;paid_count:=paid_count+1;
  END LOOP;
  UPDATE tenants SET balance=balance-fx_total WHERE id=c.tenant_id;
  -- The original receipt records must be byte-identical; new pending vouchers
