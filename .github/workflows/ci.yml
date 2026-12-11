@@ -165,6 +165,8 @@ jobs:
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/rec-int-11-metadata.sql -f scripts/test-rec-int-11-metadata.sql
       - name: Historical legacy accrual correction guard (synthetic, rolled back)
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/rec-int-11-accrual.sql -f scripts/test-rec-int-11-accrual.sql
+      - name: Historical schedule rebase guard (synthetic, rolled back)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/rec-int-11-historical-schedules.sql -f scripts/test-rec-int-11-historical-schedules.sql
 
       - name: Ledger dual-write smoke
         run: pnpm --filter @workspace/api-server run smoke:ledger
