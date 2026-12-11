@@ -2,7 +2,7 @@
 -- instrument, one pending instrument. All rows rolled back. No customer data.
 DO $qa$
 DECLARE f integer:=-170011201; g integer:=-170011202; h integer:=-170011203;
- actor integer:=-170011204; ar integer; inc integer; cash integer; bank integer; bank_legacy integer;
+ actor integer:=170011204; ar integer; inc integer; cash integer; bank integer; bank_legacy integer;
  label text:='REC-INT11-REBASE-QA'; j text; result jsonb; manifest jsonb; refused boolean:=false;
 BEGIN
  BEGIN
@@ -13,7 +13,7 @@ BEGIN
   SELECT id INTO inc FROM accounts WHERE code='4000';
   SELECT id INTO cash FROM accounts WHERE code='1000';
   INSERT INTO users(id,username,name,password_hash,role) VALUES(actor,label,label,'fixture-no-login','manager');
-  INSERT INTO bank_accounts(id,bank_name,account_number,account_name,balance,currency) VALUES(f,label,label,label,185,'ILS');
+  INSERT INTO bank_accounts(id,bank_name,account_number,account_name,balance_ils,currency) VALUES(f,label,label,label,185,'ILS');
   INSERT INTO accounts(id,name,type,kind,legacy_bank_account_id) VALUES(-170011215,label,'asset','bank',f) RETURNING id INTO bank;
   INSERT INTO tenants(id,name,phone,balance) VALUES(f,label,'000',555);
   INSERT INTO units(id,unit_number,floor,area) VALUES(f,label,'1',1);
