@@ -203,7 +203,6 @@ jobs:
       - name: HTTP endpoint probe (dashboard + financial pages + write paths)
         env:
           SESSION_SECRET: ci-endpoint-probe-secret
-        env:
           REC_INT11_TEST: "1"
         run: pnpm --filter @workspace/api-server run smoke:endpoints
 
